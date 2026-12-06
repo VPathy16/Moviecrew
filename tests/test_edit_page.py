@@ -146,6 +146,14 @@ def test_javascript_tests_pass():
     node = shutil.which('node')
     if node is None:
         pytest.skip('node is not on PATH')
-    result = subprocess.run([node, '--test', 'tests/js/'], cwd=REPO, capture_output=True, text=True, timeout=300)
+    # Files are named one by one and the reporter is fixed: newer Node no
+    # longer takes a directory here, and its default reporter differs when
+    # output is not a terminal, so neither may be left to the Node version.
+    files = sorted(str(path.relative_to(REPO)) for path in (REPO / 'tests' / 'js').glob('*.test.mjs'))
+    assert files, 'no JavaScript test files were found'
+    result = subprocess.run([node, '--test', '--test-reporter=tap', *files], cwd=REPO,
+                            capture_output=True, text=True, timeout=300)
     assert result.returncode == 0, result.stdout[-6000:] + result.stderr[-3000:]
     assert re.search(r'^# fail 0$', result.stdout, re.M), result.stdout[-3000:]
+    passed = re.search(r'^# pass (\d+)$', result.stdout, re.M)
+    assert passed and int(passed.group(1)) > 0, result.stdout[-3000:]
