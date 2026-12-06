@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#17191d">
+<title>Final edit · MovieCrew</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2064%2064%22%20fill%3D%22none%22%20stroke%3D%22%23F27656%22%20stroke-width%3D%226%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M9%2023%2027%2030V53L9%2046Z%22%2F%3E%3Cpath%20d%3D%22M27%2024V10L45%2017V40L35%2036%22%2F%3E%3Cpath%20d%3D%22M45%2027%2055%2022V46L43%2052%22%2F%3E%3C%2Fsvg%3E">
+<link rel="stylesheet" href="/edit/static/edit.css">
+<script type="module" src="/edit/static/app.js"></script>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <defs>
+    <symbol id="i-mark" viewBox="0 0 64 64"><g fill="none" stroke="currentColor" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 23 27 30V53L9 46Z"/><path d="M27 24V10L45 17V40L35 36"/><path d="M45 27 55 22V46L43 52"/></g></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path fill="currentColor" d="M8 5.5v13l10.5-6.5z"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24"><path fill="currentColor" d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z"/></symbol>
+    <symbol id="i-back" viewBox="0 0 24 24"><path fill="currentColor" d="M6 5h2v14H6zM19 5.5v13L9.5 12z"/></symbol>
+    <symbol id="i-fwd" viewBox="0 0 24 24"><path fill="currentColor" d="M16 5h2v14h-2zM5 5.5v13l9.5-6.5z"/></symbol>
+    <symbol id="i-undo" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M9 7 4 12l5 5M4 12h10a6 6 0 0 1 0 12"/></symbol>
+    <symbol id="i-redo" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="m15 7 5 5-5 5M20 12H10a6 6 0 0 0 0 12"/></symbol>
+    <symbol id="i-blade" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M12 3v18M7 7l5-4 5 4"/></symbol>
+    <symbol id="i-delete" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/></symbol>
+    <symbol id="i-zoom-in" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M10.5 4.5a6 6 0 1 1 0 12 6 6 0 0 1 0-12zM15 15l5 5M10.5 8v5M8 10.5h5"/></symbol>
+    <symbol id="i-zoom-out" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M10.5 4.5a6 6 0 1 1 0 12 6 6 0 0 1 0-12zM15 15l5 5M8 10.5h5"/></symbol>
+    <symbol id="i-fit" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M4 9V5h4M20 9V5h-4M4 15v4h4M20 15v4h-4"/></symbol>
+    <symbol id="i-skim" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M12 3v18M7 12h-3M20 12h-3"/></symbol>
+  </defs>
+</svg>
+
+<div id="landing" class="landing" hidden>
+  <header class="landing-head">
+    <svg class="mark" aria-hidden="true"><use href="#i-mark"/></svg>
+    <span class="brand">MovieCrew</span>
+  </header>
+  <main class="landing-body">
+    <h1>Final edit</h1>
+    <p id="landing-message" class="muted">Choose a film to edit.</p>
+    <ul id="landing-films" class="landing-films"></ul>
+    <p><a href="/studio">Open the studio</a></p>
+  </main>
+</div>
+
+<div id="editor" class="editor" hidden>
+  <header class="toolbar">
+    <a class="brand-link" id="studio-link" href="/studio" title="Back to the studio">
+      <svg class="mark" aria-hidden="true"><use href="#i-mark"/></svg>
+      <span class="sr-only">Back to the studio</span>
+    </a>
+    <div class="film-title">
+      <span class="eyebrow">Final edit</span>
+      <span id="film-title">Film</span>
+    </div>
+    <div class="tool-group" aria-label="History">
+      <button type="button" class="icon" id="undo" aria-label="Undo" title="Undo (⌘Z)"><svg aria-hidden="true"><use href="#i-undo"/></svg></button>
+      <button type="button" class="icon" id="redo" aria-label="Redo" title="Redo (⇧⌘Z)"><svg aria-hidden="true"><use href="#i-redo"/></svg></button>
+    </div>
+    <div class="tool-group" aria-label="Edit">
+      <button type="button" class="icon" id="blade" aria-label="Blade at playhead" title="Blade at playhead (⌘B)"><svg aria-hidden="true"><use href="#i-blade"/></svg></button>
+      <button type="button" class="icon" id="delete" aria-label="Delete selected clip" title="Delete selected clip (Delete)"><svg aria-hidden="true"><use href="#i-delete"/></svg></button>
+    </div>
+    <div class="tool-group" aria-label="Timeline zoom">
+      <button type="button" class="icon" id="zoom-out" aria-label="Zoom out" title="Zoom out (⌘−)"><svg aria-hidden="true"><use href="#i-zoom-out"/></svg></button>
+      <button type="button" class="icon" id="zoom-in" aria-label="Zoom in" title="Zoom in (⌘=)"><svg aria-hidden="true"><use href="#i-zoom-in"/></svg></button>
+      <button type="button" class="icon" id="zoom-fit" aria-label="Zoom to fit" title="Zoom to fit (⇧Z)"><svg aria-hidden="true"><use href="#i-fit"/></svg></button>
+      <button type="button" class="icon toggle" id="skim" aria-pressed="true" aria-label="Skimming" title="Skimming (S)"><svg aria-hidden="true"><use href="#i-skim"/></svg></button>
+    </div>
+    <div class="tool-group canvas-group" aria-label="Canvas">
+      <label class="compact">Aspect
+        <select id="canvas-aspect">
+          <option value="16:9">16:9</option>
+          <option value="9:16">9:16</option>
+          <option value="1:1">1:1</option>
+        </select>
+      </label>
+      <label class="compact">Fit
+        <select id="canvas-fit">
+          <option value="contain">Letterbox</option>
+          <option value="cover">Crop</option>
+        </select>
+      </label>
+      <label class="compact">Size
+        <select id="canvas-resolution">
+          <option value="480p">480p</option>
+          <option value="720p">720p</option>
+          <option value="1080p">1080p</option>
+          <option value="1440p">1440p</option>
+          <option value="4K">4K</option>
+        </select>
+      </label>
+    </div>
+    <div class="tool-group export-group">
+      <button type="button" class="primary" id="export">Export film</button>
+      <span id="export-status" class="export-status"></span>
+      <a id="export-link" class="export-link" hidden>Download</a>
+    </div>
+    <div class="tool-group help-group">
+      <button type="button" class="icon help" id="help-toggle" aria-expanded="false" aria-controls="help" aria-label="Keyboard shortcuts" title="Keyboard shortcuts">?</button>
+      <div id="help" class="help-popover" role="dialog" aria-label="Keyboard shortcuts" hidden>
+        <h2>Keyboard shortcuts</h2>
+        <dl id="help-list"></dl>
+        <p class="muted small">Shortcuts pause while you type in a field. Buttons activate with Enter.</p>
+      </div>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <section id="browser" class="panel browser" aria-labelledby="browser-title">
+      <h2 id="browser-title" class="panel-title">Media</h2>
+      <ul id="browser-list" class="browser-list" role="listbox" aria-label="Finished videos"></ul>
+      <p id="browser-empty" class="empty" hidden></p>
+      <div class="browser-actions">
+        <button type="button" id="append">Append to storyline</button>
+        <button type="button" id="insert">Insert at playhead</button>
+        <button type="button" id="add-take">Add as take to selected clip</button>
+      </div>
+    </section>
+
+    <section id="viewer" class="panel viewer" aria-label="Viewer">
+      <div id="viewer-stage" class="viewer-stage">
+        <div id="viewer-canvas" class="viewer-canvas">
+          <video id="player-a" muted playsinline preload="auto" aria-hidden="true"></video>
+          <video id="player-b" muted playsinline preload="auto" aria-hidden="true"></video>
+          <div id="viewer-overlay" class="viewer-overlay" hidden>
+            <p id="viewer-message" role="status"></p>
+            <button type="button" id="viewer-retry" hidden>Retry</button>
+          </div>
+        </div>
+      </div>
+      <div class="viewer-controls">
+        <span id="viewer-mode" class="viewer-mode"></span>
+        <output id="timecode" class="timecode" aria-label="Playhead timecode">00:00:00:00</output>
+        <div class="transport-buttons">
+          <button type="button" class="icon" id="step-back" aria-label="Back one frame" title="Back one frame (←)"><svg aria-hidden="true"><use href="#i-back"/></svg></button>
+          <button type="button" class="icon play" id="play" aria-label="Play" title="Play / pause (Space)"><svg aria-hidden="true" class="when-paused"><use href="#i-play"/></svg><svg aria-hidden="true" class="when-playing"><use href="#i-pause"/></svg></button>
+          <button type="button" class="icon" id="step-fwd" aria-label="Forward one frame" title="Forward one frame (→)"><svg aria-hidden="true"><use href="#i-fwd"/></svg></button>
+        </div>
+        <span id="film-duration" class="film-duration"></span>
+      </div>
+    </section>
+
+    <section id="inspector" class="panel inspector" aria-labelledby="inspector-title">
+      <h2 id="inspector-title" class="panel-title">Inspector</h2>
+      <div id="inspector-body"></div>
+    </section>
+
+    <section id="timeline" class="timeline" aria-label="Timeline">
+      <div id="tl-scroll" class="tl-scroll">
+        <div id="tl-content" class="tl-content">
+          <canvas id="tl-ruler" class="tl-ruler" aria-label="Time ruler: drag to move the playhead"></canvas>
+          <div id="tl-track" class="tl-track" role="listbox" aria-label="Primary storyline" aria-orientation="horizontal"></div>
+          <div id="tl-marker" class="tl-marker" hidden></div>
+          <div id="tl-skimmer" class="tl-skimmer" hidden></div>
+          <div id="tl-playhead" class="tl-playhead"><span class="tl-playhead-cap"></span></div>
+        </div>
+      </div>
+      <p id="tl-empty" class="tl-empty" hidden>The storyline is empty. Choose a video in Media and append it to start the cut.</p>
+    </section>
+  </main>
+
+  <footer class="statusbar">
+    <span id="status" class="status" role="status" aria-live="polite"></span>
+    <span id="selection-info" class="selection-info"></span>
+  </footer>
+</div>
+</body>
+</html>

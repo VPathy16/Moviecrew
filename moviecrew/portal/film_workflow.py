@@ -15,8 +15,10 @@ import shutil
 import subprocess
 import threading
 import time
+import unicodedata
 import uuid
 from array import array
+from fractions import Fraction
 from pathlib import Path
 from typing import Literal
 
@@ -26,6 +28,7 @@ from pydantic import BaseModel, Field
 
 from .. import projects
 from ..render import ShotSpec, JobStatus
+from ..sequence import Sequence, duration, lane_clip_start, to_legacy_cut
 
 router = APIRouter()
 _active: set[str] = set()
@@ -33,6 +36,9 @@ _lock = threading.Lock()
 TERMINAL = {'complete', 'failed', 'uncertain'}
 # Explicitly documented reference-to-video support; do not infer it from I2V.
 CHARACTER_VIDEO_MODELS = {'minimax/hailuo-3', 'bytedance/seedance-2.5', 'bytedance/seedance-2.0-fast'}
+# Previz items (previz.py) are rendered locally, never through `work`.
+PREVIZ_BACKEND = 'previz'
+PREVIZ_INTERRUPTED = 'The app stopped before this previz finished. Request it again.'
 
 # Provider error codes worth translating into plain, actionable language
 # before they reach the user, instead of a raw vendor JSON fragment. Not a
@@ -102,7 +108,9 @@ def folder(project):
 
 def public(item):
     data = {k: v for k, v in item.items() if k not in {'path', 'source_path', 'end_source_path', 'provider_url', 'spec', 'reference_paths', 'fal_status_url', 'fal_response_url'}}
-    data['video_url'] = f"/api/projects/{item['project']}/film-media/{item['id']}" if item.get('path') and item['status'] == 'complete' else None
+    url = f"/api/projects/{item['project']}/film-media/{item['id']}" if item.get('path') and item['status'] == 'complete' else None
+    # A sound item says so in its key, so code that plays every `video_url` never gets one.
+    data['audio_url' if item['kind'] == 'audio' else 'video_url'] = url
     return data
 
 
@@ -125,6 +133,97 @@ def probe(path):
         return duration, any(s['codec_type'] == 'audio' for s in data['streams']), width, height
     except (OSError, ValueError, StopIteration, subprocess.SubprocessError) as exc:
         raise ValueError('This file is not a readable video. MP4 or MOV is recommended.') from exc
+
+
+# Containers accepted for uploaded sound, keyed by ffprobe's format_name, with
+# the extension the file is stored under and the media type it is served as.
+# Decided by what ffprobe finds in the bytes, never by the uploaded name.
+SOUND_FORMATS = {
+    'wav': ('wav', 'audio/wav'),
+    'mp3': ('mp3', 'audio/mpeg'),
+    'mov,mp4,m4a,3gp,3g2,mj2': ('m4a', 'audio/mp4'),
+    'aac': ('aac', 'audio/aac'),
+    'flac': ('flac', 'audio/flac'),
+    'ogg': ('ogg', 'audio/ogg'),
+}
+SOUND_HINT = 'WAV, MP3, M4A/AAC, FLAC or OGG'
+
+
+def _ffprobe(path):
+    """ffprobe's streams and format for a file; ValueError if it cannot read it."""
+    try:
+        result = subprocess.run(['ffprobe', '-v', 'error', '-show_streams', '-show_format', '-of', 'json', str(path)],
+                                capture_output=True, text=True, timeout=30, check=True)
+        data = json.loads(result.stdout)
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        raise ValueError(f'This file is not a readable sound file. Choose {SOUND_HINT}.') from exc
+    if not isinstance(data, dict):
+        raise ValueError(f'This file is not a readable sound file. Choose {SOUND_HINT}.')
+    return data
+
+
+def _first_audio_stream(data):
+    for stream in data.get('streams') or []:
+        try:
+            channels = int(stream.get('channels') or 0)
+        except (TypeError, ValueError):
+            channels = 0
+        if stream.get('codec_type') == 'audio' and channels > 0:
+            return stream, channels
+    return None, 0
+
+
+def _positive_seconds(*values):
+    for value in values:
+        try:
+            seconds = float(value)
+        except (TypeError, ValueError):
+            continue
+        if math.isfinite(seconds) and seconds > 0:
+            return seconds
+    return None
+
+
+def probe_sound(path):
+    """What an uploaded sound file is, measured from the file itself.
+
+    Returns duration_s, sample_rate, channels, codec, and the extension and
+    media type of its container. Raises ValueError with a message for the
+    person uploading: unreadable, no audio stream, a container browsers do
+    not play, or no positive duration.
+    """
+    data = _ffprobe(path)
+    stream, channels = _first_audio_stream(data)
+    if stream is None:
+        raise ValueError(f'This file has no sound in it. Choose a sound file such as {SOUND_HINT}.')
+    container = SOUND_FORMATS.get((data.get('format') or {}).get('format_name'))
+    if container is None:
+        raise ValueError(f'This kind of sound file is not supported. Choose {SOUND_HINT}.')
+    seconds = _positive_seconds((data.get('format') or {}).get('duration'), stream.get('duration'))
+    try:
+        sample_rate = int(stream.get('sample_rate') or 0)
+    except (TypeError, ValueError):
+        sample_rate = 0
+    if seconds is None or sample_rate <= 0:
+        raise ValueError('This sound file has no measurable length.')
+    return {'duration_s': seconds, 'sample_rate': sample_rate, 'channels': channels,
+            'codec': stream.get('codec_name'), 'extension': container[0], 'media_type': container[1]}
+
+
+def sound_channels(path):
+    """Channel count of a file's first audio stream, or None if it has no sound."""
+    return _first_audio_stream(_ffprobe(path))[1] or None
+
+
+MAX_NAME = 120
+
+
+def display_name(raw, fallback):
+    """A name fit to show: control and formatting characters (bidi overrides
+    included) become spaces, whitespace runs collapse, at most MAX_NAME
+    characters. Only ever displayed, never part of a path."""
+    text = ''.join(' ' if unicodedata.category(ch)[0] == 'C' else ch for ch in raw or '')
+    return ' '.join(text.split())[:MAX_NAME].strip() or fallback
 
 
 def run_ffmpeg(args):
@@ -532,13 +631,22 @@ def work(project, item_id):
 @router.get('/api/projects/{project}/videos')
 def list_videos(project: str):
     session(project)
-    return {'items': [public(i) for i in items(project)]}
+    # Sound has its own listing: the pages reading this one assume picture.
+    return {'items': [public(i) for i in items(project) if i['kind'] != 'audio']}
+
+
+@router.get('/api/projects/{project}/audio')
+def list_audio(project: str):
+    session(project)
+    return {'items': [public(i) for i in items(project) if i['kind'] == 'audio']}
 
 
 @router.post('/api/projects/{project}/videos/{item_id}/resume')
 def resume(project: str, item_id: str):
     session(project)
     item = get(project, item_id)
+    if item.get('backend') == PREVIZ_BACKEND:
+        raise HTTPException(409, 'A previz cannot be resumed. Request the previz again.')
     if item['status'] in ('complete', 'failed', 'uncertain'):
         raise HTTPException(409, 'This job cannot be resumed automatically')
     launch(project, item_id)
@@ -551,6 +659,10 @@ def media(project: str, item_id: str, download: bool = False):
     item = get(project, item_id)
     if item['status'] != 'complete' or not item.get('path') or not Path(item['path']).is_file():
         raise HTTPException(404, 'Video is not ready')
+    if item['kind'] == 'audio':
+        # Served as stored; the type and extension come from what probe_sound measured.
+        extension = Path(item['path']).suffix
+        return FileResponse(item['path'], media_type=item['media_type'], filename=(item_id+extension) if download else None)
     return FileResponse(item['path'], media_type='video/mp4', filename=(item_id+'.mp4') if download else None)
 
 
@@ -565,6 +677,23 @@ def waveform(project: str, item_id: str):
     return {'peaks': _waveform_cache[item_id]}
 
 
+MAX_UPLOAD_BYTES = 250*1024*1024
+
+
+async def receive_upload(request, path, limit, too_large):
+    """Stream the request body to `path`; 413 with `too_large` once it passes `limit` bytes.
+
+    The caller removes `path` on any failure.
+    """
+    total = 0
+    with path.open('wb') as output:
+        async for chunk in request.stream():
+            total += len(chunk)
+            if total > limit:
+                raise HTTPException(413, too_large)
+            output.write(chunk)
+
+
 @router.post('/api/projects/{project}/shots/{shot_id}/upload-video')
 async def upload(project: str, shot_id: str, request: Request):
     s = session(project)
@@ -574,14 +703,8 @@ async def upload(project: str, shot_id: str, request: Request):
     dest = folder(project)
     dest.mkdir(parents=True, exist_ok=True)
     path = dest / (item_id+'.upload')
-    total = 0
     try:
-        with path.open('wb') as output:
-            async for chunk in request.stream():
-                total += len(chunk)
-                if total > 250*1024*1024:
-                    raise HTTPException(413, 'Choose a video smaller than 250 MB')
-                output.write(chunk)
+        await receive_upload(request, path, MAX_UPLOAD_BYTES, 'Choose a video smaller than 250 MB')
         try:
             duration, _, width, height = await asyncio.to_thread(probe, path)
         except ValueError as exc:
@@ -598,10 +721,47 @@ async def upload(project: str, shot_id: str, request: Request):
         raise
 
 
+@router.post('/api/projects/{project}/audio')
+async def upload_audio(project: str, request: Request, name: str = ''):
+    """Upload a sound file (the request body) as a finished `kind: 'audio'` item.
+
+    Stored as uploaded, not transcoded: every accepted container plays in a
+    browser, and the export decodes the original. The display name comes
+    from the `name` query parameter only.
+    """
+    session(project)
+    item_id = str(uuid.uuid4())
+    dest = folder(project)
+    dest.mkdir(parents=True, exist_ok=True)
+    upload, path = dest / (item_id+'.upload'), None
+    try:
+        await receive_upload(request, upload, MAX_UPLOAD_BYTES, 'Choose a sound file smaller than 250 MB')
+        try:
+            facts = await asyncio.to_thread(probe_sound, upload)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        path = upload.replace(dest / f"{item_id}.{facts['extension']}")
+        init()
+        item = {'id': item_id, 'project': project, 'kind': 'audio', 'status': 'complete',
+                'name': display_name(name, 'Untitled sound'), 'duration_s': facts['duration_s'],
+                'sample_rate': facts['sample_rate'], 'channels': facts['channels'], 'codec': facts['codec'],
+                'media_type': facts['media_type'], 'has_audio': True, 'path': str(path),
+                'created': time.time(), 'backend': 'upload'}
+        put(item)
+        return public(item)
+    except BaseException:
+        # BaseException so a client that disconnects mid-upload leaves no file behind either.
+        upload.unlink(missing_ok=True)
+        if path is not None:
+            path.unlink(missing_ok=True)
+        raise
+
+
 # Export tiers, short-edge pixel height. Kept permissive here (any tier is
 # postable) - the frontend narrows the offered choices to what the source
 # footage actually supports.
 EXPORT_RESOLUTIONS = {'480p': 480, '720p': 720, '1080p': 1080, '1440p': 1440, '4K': 2160}
+AUDIO_RATE = 48000
 
 
 class CutClip(BaseModel):
@@ -637,28 +797,44 @@ def validate_cut(project, cut):
             raise HTTPException(400, 'Trim must be within the video duration')
 
 
+def legacy_cut_payload(conn, project):
+    """The stored legacy cut, or None if this film never saved one."""
+    row = conn.execute('SELECT payload FROM film_cuts WHERE project=?', (project,)).fetchone()
+    if not row:
+        return None
+    payload = json.loads(row[0])
+    # A cut saved before clip ids existed gets stable ids right here,
+    # on first read, persisted immediately rather than handed out fresh
+    # on every call — a job (e.g. a regenerate request) can span a
+    # reload, and matching it back to its clip later needs that clip's
+    # id to still be what it was when the job was submitted.
+    migrated = False
+    for clip in payload.get('clips', []):
+        if 'id' not in clip:
+            clip['id'] = uuid.uuid4().hex
+            migrated = True
+    if migrated:
+        conn.execute('UPDATE film_cuts SET payload=? WHERE project=?', (json.dumps(payload), project))
+    return payload
+
+
 @router.get('/api/projects/{project}/cut')
 def read_cut(project: str):
     session(project)
     init()
-    with db() as conn:
-        row = conn.execute('SELECT payload FROM film_cuts WHERE project=?', (project,)).fetchone()
-        if not row:
-            return {'clips': [], 'aspect_ratio': '16:9'}
-        payload = json.loads(row[0])
-        # A cut saved before clip ids existed gets stable ids right here,
-        # on first read, persisted immediately rather than handed out fresh
-        # on every call — a job (e.g. a regenerate request) can span a
-        # reload, and matching it back to its clip later needs that clip's
-        # id to still be what it was when the job was submitted.
-        migrated = False
-        for clip in payload.get('clips', []):
-            if 'id' not in clip:
-                clip['id'] = uuid.uuid4().hex
-                migrated = True
-        if migrated:
-            conn.execute('UPDATE film_cuts SET payload=? WHERE project=?', (json.dumps(payload), project))
-    return payload
+    from .sequences import LEGACY_ORIGINS, latest, write_transaction
+    stored = latest(project)
+    # The old editor reads back exactly what it wrote while the film's latest
+    # revision came from that row (a legacy save, or the migration of it);
+    # once the new editor has changed the film, this is the lossy legacy
+    # projection of the latest sequence instead, so both editors show one film.
+    if stored is not None and stored.origin not in LEGACY_ORIGINS:
+        return to_legacy_cut(stored.sequence)
+    # A write transaction because the id backfill may write, and must not
+    # interleave with a migration that reads the same row.
+    with write_transaction() as conn:
+        payload = legacy_cut_payload(conn, project)
+    return payload if payload is not None else {'clips': [], 'aspect_ratio': '16:9'}
 
 
 @router.put('/api/projects/{project}/cut')
@@ -668,18 +844,33 @@ def save_cut(project: str, req: CutRequest):
     payload = req.model_dump(exclude_defaults=True)
     payload['clips'] = [c.model_dump() for c in req.clips]
     payload['aspect_ratio'] = req.aspect_ratio
-    with db() as conn:
+    init()
+    from .sequences import record_legacy_save, write_transaction
+    with write_transaction() as conn:
+        record_legacy_save(conn, project, payload)
         conn.execute('INSERT INTO film_cuts VALUES (?,?) ON CONFLICT(project) DO UPDATE SET payload=excluded.payload', (project, json.dumps(payload)))
     return payload
 
 
 @router.post('/api/projects/{project}/exports')
 def create_export(project: str):
-    cut = CutRequest(**read_cut(project))
-    validate_cut(project, cut)
-    if not cut.clips:
+    session(project)
+    from .sequences import current, media_problems
+    stored = current(project)
+    sequence = stored.sequence
+    if any(lane.kind not in MIXED_LANE_KINDS and lane.clips for lane in sequence.lanes):
+        raise HTTPException(400, 'Video lanes (picture overlays) cannot be exported yet. '
+                                 'Remove the clips in video lanes to export the film.')
+    if not sequence.primary:
         raise HTTPException(400, 'Add at least one clip to the final edit')
-    item = {'id': str(uuid.uuid4()), 'project': project, 'kind': 'export', 'status': 'queued', 'cut': cut.model_dump(), 'created': time.time()}
+    problems = media_problems(project, sequence)
+    if problems:
+        raise HTTPException(400, '; '.join(problems))
+    # `cut` is the legacy projection, kept because stored items are read back
+    # by code that knows only that shape; export renders `sequence`.
+    item = {'id': str(uuid.uuid4()), 'project': project, 'kind': 'export', 'status': 'queued',
+            'cut': to_legacy_cut(sequence), 'sequence': sequence.to_dict(), 'sequence_revision': stored.revision,
+            'created': time.time()}
     put(item)
     launch(project, item['id'])
     return public(item)
@@ -691,10 +882,263 @@ def canvas_filter(w, h, fit='contain'):
     return f'scale={w}:{h}:force_original_aspect_ratio=decrease:force_divisible_by=2,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1'
 
 
-def export_movie(item, output):
-    short = EXPORT_RESOLUTIONS[item['cut'].get('resolution', '720p')]
+def canvas_size(aspect_ratio, resolution):
+    short = EXPORT_RESOLUTIONS[resolution]
     long = short * 16 // 9
-    w, h = {'16:9': (long, short), '9:16': (short, long), '1:1': (short, short)}[item['cut']['aspect_ratio']]
+    return {'16:9': (long, short), '9:16': (short, long), '1:1': (short, short)}[aspect_ratio]
+
+
+def sample_at(frame, rate):
+    """The audio sample where sequence frame `frame` begins, rounded half up
+    (the rounding proxy.build_proxy uses for its sample count)."""
+    return math.floor(Fraction(frame * AUDIO_RATE * rate.den, rate.num) + Fraction(1, 2))
+
+
+def clip_render_args(source_path, has_audio, clip, rate, size, fit, source_sample, samples, part, part_audio):
+    """ffmpeg arguments rendering one primary clip: exactly `clip.length` frames
+    of H.264 at `part`, and exactly `samples` frames of raw 48 kHz stereo
+    float audio at `part_audio`.
+
+    Frames are chosen the way proxy.build_proxy chooses them: the source is
+    resampled to the sequence rate from t=0, then frames [source_in,
+    source_out) of that are kept, so the export shows exactly the frames the
+    editor showed from the proxy. Resampling from t=0 decodes everything
+    before source_in; acceptable while sources are short generated clips.
+    tpad clones the last frame so a range that runs past the end of the
+    source holds that frame instead of coming out short.
+    """
+    take = clip.take
+    w, h = size
+    video = (f'[0:v:0]fps=fps={rate.num}/{rate.den}:start_time=0,tpad=stop_mode=clone:stop={take.source_out},'
+             f'trim=start_frame={take.source_in}:end_frame={take.source_out},setpts=PTS-STARTPTS,'
+             f'{canvas_filter(w, h, fit)},format=yuv420p[v]')
+    audio_format = f'aformat=sample_fmts=flt:sample_rates={AUDIO_RATE}:channel_layouts=stereo'
+    if has_audio and not clip.mute:
+        inputs = ['-i', str(source_path)]
+        end = source_sample + samples
+        audio = (f'[0:a:0]aresample={AUDIO_RATE}:async=1:first_pts=0,{audio_format},'
+                 f'apad=whole_len={end},atrim=start_sample={source_sample}:end_sample={end},asetpts=PTS-STARTPTS')
+        if clip.gain_db:
+            audio += f',volume={clip.gain_db:.6f}dB'
+        audio += '[a]'
+    else:
+        inputs = ['-i', str(source_path), '-f', 'lavfi', '-i', f'anullsrc=r={AUDIO_RATE}:cl=stereo']
+        audio = f'[1:a]{audio_format},atrim=end_sample={samples}[a]'
+    return [*inputs, '-filter_complex', f'{video};{audio}',
+            '-map', '[v]', '-frames:v', str(take.length), '-c:v', 'libx264', '-preset', 'fast', '-pix_fmt', 'yuv420p',
+            '-f', 'mp4', str(part),
+            '-map', '[a]', '-c:a', 'pcm_f32le', '-f', 'f32le', str(part_audio)]
+
+
+# Lane kinds mixed into the soundtrack. `video` lanes (picture overlays) are not rendered.
+MIXED_LANE_KINDS = ('music', 'dialogue', 'effects')
+# Raw audio between ffmpeg runs: 48 kHz, stereo, 32-bit float, interleaved.
+SAMPLE_BYTES = 2 * 4
+_COPY_CHUNK = 1024 * 1024
+# The ceiling of the final limiter, -1 dBFS. Not 0 dBFS because the AAC encode
+# after it overshoots the peaks it is given: a sine limited to exactly 0 dBFS
+# decodes with peaks above full scale, one limited to -1 dBFS stays below it.
+LIMIT_DB = -1.0
+# alimiter is a look-ahead limiter: it only reduces gain when a peak in its
+# 5 ms look-ahead would pass the ceiling, then recovers over 50 ms. Audio whose
+# peaks stay at or below the ceiling passes through with gain exactly 1, sample
+# for sample. level=0 turns off its automatic make-up gain (on by default, which
+# would raise quiet audio to the ceiling); latency=1 removes its 5 ms look-ahead
+# delay, so the output stays aligned with the picture and has the same length.
+LIMITER = f'alimiter=limit={10 ** (LIMIT_DB / 20):.6f}:attack=5:release=50:asc=0:level=0:latency=1'
+
+
+def _raw_audio_input(path):
+    return ['-f', 'f32le', '-ar', str(AUDIO_RATE), '-ac', '2', '-i', str(path)]
+
+
+def append_raw(bus, part, samples):
+    """Append a rendered raw audio part to an open bus file, streamed, then delete it.
+
+    The part must hold exactly `samples` stereo float samples; anything else
+    means ffmpeg did not produce what the arguments asked for.
+    """
+    if part.stat().st_size != samples * SAMPLE_BYTES:
+        raise ValueError('Video processing failed: a clip came out with the wrong audio length.')
+    with part.open('rb') as source:
+        shutil.copyfileobj(source, bus, _COPY_CHUNK)
+    part.unlink()
+
+
+def write_silence(bus, samples):
+    """Append `samples` stereo float samples of silence (all-zero bytes, IEEE 0.0)."""
+    remaining = samples * SAMPLE_BYTES
+    zeros = bytes(min(remaining, _COPY_CHUNK))
+    while remaining:
+        chunk = min(remaining, len(zeros))
+        bus.write(zeros[:chunk])
+        remaining -= chunk
+
+
+def lane_clip_render_args(source_path, channels, clip, rate, start, samples, kept, out):
+    """ffmpeg arguments rendering one lane clip to exactly `kept` samples of raw
+    48 kHz stereo float audio at `out`.
+
+    `start` is the timeline frame the clip begins at and `samples` its full
+    length in samples (from the sample where frame `start` begins to the one
+    where frame `start + length` begins); `kept` <= `samples` is how much of
+    that lies inside the film. The source is cut exactly as a primary clip's
+    audio is (see `clip_render_args`): samples [sample_at(source_in),
+    sample_at(source_in) + samples) of the source resampled from t=0, padded
+    with silence where the source runs out. Then gain, then linear fades over
+    the samples of the first `fade_in` and last `fade_out` timeline frames of
+    the whole clip, then the cut at `kept`, so a clip cut by the end of the
+    film keeps the fade level it had at that point.
+    """
+    source_first = sample_at(clip.source_in, rate)
+    source_end = source_first + samples
+    head = sample_at(start, rate)
+    fade_in = sample_at(start + clip.fade_in, rate) - head
+    fade_out = head + samples - sample_at(start + clip.length - clip.fade_out, rate)
+    chain = [f'[0:a:0]aresample={AUDIO_RATE}:async=1:first_pts=0']
+    if channels == 1:
+        # aformat would upmix mono to stereo at -3 dB per side; a mono
+        # recording should play at its own level in both channels.
+        chain.append('pan=stereo|c0=c0|c1=c0')
+    chain += [f'aformat=sample_fmts=flt:sample_rates={AUDIO_RATE}:channel_layouts=stereo',
+              f'apad=whole_len={source_end}',
+              f'atrim=start_sample={source_first}:end_sample={source_end}',
+              'asetpts=PTS-STARTPTS']
+    if clip.gain_db:
+        chain.append(f'volume={clip.gain_db:.6f}dB')
+    if fade_in:
+        chain.append(f'afade=t=in:ss=0:ns={fade_in}:curve=tri')
+    if fade_out:
+        chain.append(f'afade=t=out:ss={samples - fade_out}:ns={fade_out}:curve=tri')
+    chain.append(f'atrim=end_sample={kept}')
+    return ['-i', str(source_path), '-filter_complex', ','.join(chain) + '[a]',
+            '-map', '[a]', '-c:a', 'pcm_f32le', '-f', 'f32le', str(out)]
+
+
+def render_lane(sequence, lane, total, source_of, temp, index):
+    """Render one audio lane to a raw bus of exactly `total` samples; None if silent.
+
+    Clips in a lane never overlap (the model refuses that), so the bus is
+    built by appending: silence up to each clip's first sample, then the
+    clip. Every position is `sample_at` of an absolute timeline frame, so no
+    rounding accumulates along the lane. `source_of(media_id)` is that
+    media's (path, channel count of its sound, None if it has none).
+    """
+    rate = sequence.rate
+    placed = []
+    for clip in lane.clips:
+        if clip.mute:
+            continue
+        start = lane_clip_start(sequence, clip.id)
+        first = sample_at(start, rate)
+        if first >= total:
+            continue  # starts at or after the end of the film
+        path, channels = source_of(clip.media_id)
+        if channels is None:
+            continue  # a video without sound contributes silence
+        placed.append((first, start, clip, path, channels))
+    if not placed:
+        return None
+    placed.sort(key=lambda entry: entry[0])
+    bus_path, position = temp / f'lane{index}.f32', 0
+    with bus_path.open('wb') as bus:
+        for number, (first, start, clip, path, channels) in enumerate(placed):
+            samples = sample_at(start + clip.length, rate) - first
+            kept = min(first + samples, total) - first
+            write_silence(bus, first - position)
+            part = temp / f'lane{index}-{number}.f32'
+            run_ffmpeg(lane_clip_render_args(path, channels, clip, rate, start, samples, kept, part))
+            append_raw(bus, part, kept)
+            position = first + kept
+        write_silence(bus, total - position)
+    return bus_path
+
+
+def lane_sources(project):
+    """media_id -> (path, sound channel count or None), each file measured once per export."""
+    known = {}
+
+    def source_of(media_id):
+        if media_id not in known:
+            path = get(project, media_id)['path']
+            known[media_id] = (path, sound_channels(path))
+        return known[media_id]
+    return source_of
+
+
+def final_mix_args(manifest, primary_bus, lane_buses, output):
+    """Join the video parts and encode the soundtrack once.
+
+    The primary bus and every lane bus hold exactly the film's sample count.
+    amix with normalize=0 sums them at unity (its default divides by the
+    number of inputs); the limiter is the last step before the AAC encode.
+    """
+    buses = [primary_bus, *lane_buses]
+    inputs = [arg for bus in buses for arg in _raw_audio_input(bus)]
+    if lane_buses:
+        labels = ''.join(f'[{n}:a]' for n in range(1, len(buses) + 1))
+        graph = f'{labels}amix=inputs={len(buses)}:normalize=0:duration=first,{LIMITER}[a]'
+    else:
+        graph = f'[1:a]{LIMITER}[a]'
+    return ['-f', 'concat', '-safe', '1', '-i', str(manifest), *inputs, '-filter_complex', graph,
+            '-map', '0:v:0', '-map', '[a]', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k',
+            '-movflags', '+faststart', str(output)]
+
+
+def export_sequence(item, output):
+    """Render the sequence snapshot in an export item, frame-exactly.
+
+    Each primary clip is rendered to a video part and a raw audio part. The
+    video parts are joined without re-encoding; the raw audio parts are
+    joined byte for byte into the primary bus. Each clip's audio runs from the
+    sample where its first frame starts to the sample where the next clip's
+    starts, both counted from the start of the film, so rounding never
+    accumulates and audio cannot drift from the picture however long the film.
+
+    Each music, dialogue or effects lane with something audible is rendered
+    the same way to its own bus of exactly the film's sample count (see
+    `render_lane`), so lane audio past the end of the film is cut there. The
+    buses are summed and limited by ffmpeg in the one final run that encodes
+    AAC (see `final_mix_args`): nothing is held in memory here, and at most
+    1 + MAX_LANES inputs reach that run however many lane clips there are.
+    """
+    sequence = Sequence.from_dict(item['sequence'])
+    rate, canvas = sequence.rate, sequence.canvas
+    size = canvas_size(canvas.aspect_ratio, canvas.resolution)
+    total = sample_at(duration(sequence), rate)
+    temp = output.parent / (item['id']+'_parts')
+    temp.mkdir(exist_ok=True)
+    try:
+        audio, parts, sources, position = temp / 'audio.f32', [], {}, 0
+        with audio.open('wb') as pcm:
+            for index, clip in enumerate(sequence.primary):
+                media_id = clip.take.media_id
+                if media_id not in sources:
+                    path = get(item['project'], media_id)['path']
+                    sources[media_id] = (path, probe(path)[1])
+                path, has_audio = sources[media_id]
+                first, last = sample_at(position, rate), sample_at(position + clip.length, rate)
+                position += clip.length
+                part, part_audio = temp / f'{index}.mp4', temp / f'{index}.f32'
+                run_ffmpeg(clip_render_args(path, has_audio, clip, rate, size, canvas.fit,
+                                            sample_at(clip.take.source_in, rate), last - first, part, part_audio))
+                append_raw(pcm, part_audio, last - first)
+                parts.append(part)
+        source_of = lane_sources(item['project'])
+        lanes = [render_lane(sequence, lane, total, source_of, temp, index)
+                 for index, lane in enumerate(sequence.lanes) if lane.kind in MIXED_LANE_KINDS]
+        manifest = temp / 'clips.txt'
+        manifest.write_text(''.join(f"file '{p.name}'\n" for p in parts))
+        run_ffmpeg(final_mix_args(manifest, audio, [bus for bus in lanes if bus is not None], output))
+    finally:
+        shutil.rmtree(temp, ignore_errors=True)
+
+
+def export_movie(item, output):
+    if item.get('sequence') is not None:
+        return export_sequence(item, output)
+    # Export items created before sequences existed hold only a legacy cut.
+    w, h = canvas_size(item['cut']['aspect_ratio'], item['cut'].get('resolution', '720p'))
     temp = output.parent / (item['id']+'_parts')
     temp.mkdir(exist_ok=True)
     try:
@@ -724,7 +1168,13 @@ def recover():
     with db() as conn:
         pending = [json.loads(r[0]) for r in conn.execute('SELECT payload FROM film_items')]
     for item in pending:
-        if item['status'] == 'submitting':
+        if item.get('backend') == PREVIZ_BACKEND:
+            # Rendered locally by previz.py, never by a provider: `work` must not
+            # see it, and a render the restart cut off is not resumed.
+            if item['status'] not in TERMINAL:
+                item.update(status='failed', error=PREVIZ_INTERRUPTED)
+                put(item)
+        elif item['status'] == 'submitting':
             item.update(status='uncertain', error='The app restarted during submission. Check provider history before generating again.')
             put(item)
         elif item['status'] in ('queued', 'running'):
