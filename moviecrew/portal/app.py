@@ -1685,6 +1685,9 @@ app.include_router(previz_router)
 from .sequences import router as sequences_router
 app.include_router(sequences_router)
 
+from .edit_page import router as edit_page_router
+app.include_router(edit_page_router)
+
 from .world import router as world_router
 app.include_router(world_router)
 
