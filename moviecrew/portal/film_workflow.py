@@ -56,6 +56,63 @@ _KNOWN_PROVIDER_ERRORS = {
 }
 
 
+# Set while the server stops (app.film_lifespan; a Ctrl+C or SIGTERM sets it at
+# once). Work cut off by the stop is left in its last stored state, which
+# recover() restarts or resumes on the next start, never recorded as a failure;
+# and no new ffmpeg or ffprobe starts. Checking the flag and starting a child
+# happen under one lock, so a child is either started before the stop (and
+# ends with it) or not at all.
+_stopping = threading.Event()
+_spawn_lock = threading.Lock()
+# How long a child that died of a signal waits for the stop to be announced:
+# a terminal's Ctrl+C reaches ffmpeg and this process at the same moment.
+STOP_GRACE_S = 2.0
+
+
+class Stopping(Exception):
+    """Work was cut off because the server is stopping."""
+
+
+def stop():
+    with _spawn_lock:
+        _stopping.set()
+
+
+def start():
+    _stopping.clear()
+
+
+def stopping() -> bool:
+    return _stopping.is_set()
+
+
+def run_child(args, *, capture_output=False, timeout=None, check=False, **popen):
+    """`subprocess.run`, except that nothing starts once the server is stopping.
+
+    A child that ends by a signal (ffmpeg exits 255 on SIGINT and SIGTERM)
+    while the server stops raises Stopping rather than looking like bad input.
+    """
+    if capture_output:
+        popen.update(stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    with _spawn_lock:
+        if _stopping.is_set():
+            raise Stopping('The server is stopping.')
+        process = subprocess.Popen(args, **popen)
+    with process:
+        try:
+            stdout, stderr = process.communicate(timeout=timeout)
+        except subprocess.TimeoutExpired as exc:
+            process.kill()
+            exc.output, exc.stderr = process.communicate()
+            raise
+    code = process.returncode
+    if (code < 0 or code == 255) and _stopping.wait(STOP_GRACE_S):
+        raise Stopping('The server stopped while this was running.')
+    if check and code:
+        raise subprocess.CalledProcessError(code, args, stdout, stderr)
+    return subprocess.CompletedProcess(args, code, stdout, stderr)
+
+
 def _friendly_provider_error(detail: str) -> str:
     for code, message in _KNOWN_PROVIDER_ERRORS.items():
         if code in detail:
@@ -123,7 +180,7 @@ def probe(path):
     what it was ordered as.
     """
     try:
-        result = subprocess.run(['ffprobe', '-v', 'error', '-show_streams', '-show_format', '-of', 'json', str(path)], capture_output=True, text=True, timeout=30, check=True)
+        result = run_child(['ffprobe', '-v', 'error', '-show_streams', '-show_format', '-of', 'json', str(path)], capture_output=True, text=True, timeout=30, check=True)
         data = json.loads(result.stdout)
         video = next(s for s in data['streams'] if s['codec_type'] == 'video')
         duration = float(data['format'].get('duration') or video.get('duration') or 0)
@@ -152,8 +209,8 @@ SOUND_HINT = 'WAV, MP3, M4A/AAC, FLAC or OGG'
 def _ffprobe(path):
     """ffprobe's streams and format for a file; ValueError if it cannot read it."""
     try:
-        result = subprocess.run(['ffprobe', '-v', 'error', '-show_streams', '-show_format', '-of', 'json', str(path)],
-                                capture_output=True, text=True, timeout=30, check=True)
+        result = run_child(['ffprobe', '-v', 'error', '-show_streams', '-show_format', '-of', 'json', str(path)],
+                           capture_output=True, text=True, timeout=30, check=True)
         data = json.loads(result.stdout)
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
         raise ValueError(f'This file is not a readable sound file. Choose {SOUND_HINT}.') from exc
@@ -227,7 +284,7 @@ def display_name(raw, fallback):
 
 
 def run_ffmpeg(args):
-    result = subprocess.run(['ffmpeg', '-nostdin', '-hide_banner', '-loglevel', 'error', '-xerror', '-y', *args], capture_output=True, text=True, timeout=1800)
+    result = run_child(['ffmpeg', '-nostdin', '-hide_banner', '-loglevel', 'error', '-xerror', '-y', *args], capture_output=True, text=True, timeout=1800)
     if result.returncode:
         logging.getLogger(__name__).error('ffmpeg failed: %s', result.stderr[-2000:])
         raise ValueError('Video processing failed. Check the source clips and available disk space.')
@@ -240,7 +297,7 @@ def run_ffmpeg_capture(args):
     silent or video-only clip is an ordinary case for a waveform request,
     not a processing failure.
     """
-    result = subprocess.run(['ffmpeg', '-nostdin', '-hide_banner', '-loglevel', 'error', *args], capture_output=True, timeout=60)
+    result = run_child(['ffmpeg', '-nostdin', '-hide_banner', '-loglevel', 'error', *args], capture_output=True, timeout=60)
     if result.returncode:
         logging.getLogger(__name__).error('ffmpeg waveform extraction failed: %s', result.stderr[-2000:].decode(errors='replace'))
         return b''
@@ -620,6 +677,10 @@ def work(project, item_id):
         item.update(status='complete', path=str(output), duration_s=duration, width=width, height=height, has_audio=has_audio, error=None)
         put(item)
     except Exception as exc:
+        if _stopping.is_set():
+            # Cut off by the stop: the stored item stays as it was, for recover().
+            logging.getLogger(__name__).info('%s %s left for the next start: %s', item['kind'], item_id, exc)
+            return
         state = 'uncertain' if item.get('status') == 'submitting' else ('waiting' if item.get('provider_id') and item.get('status') != 'failed' else 'failed')
         item.update(status=state, error=str(exc))
         put(item)

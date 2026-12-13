@@ -32,7 +32,7 @@ from pathlib import Path
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse, JSONResponse
 
-from .film_workflow import folder, get, session
+from .film_workflow import folder, get, run_child, session, stopping
 
 router = APIRouter()
 log = logging.getLogger(__name__)
@@ -118,8 +118,8 @@ def source_facts(path) -> SourceFacts:
     no readable video stream or no positive duration.
     """
     try:
-        result = subprocess.run(['ffprobe', '-v', 'error', '-count_packets', '-show_streams', '-show_format',
-                                 '-of', 'json', str(path)], capture_output=True, text=True, timeout=60, check=True)
+        result = run_child(['ffprobe', '-v', 'error', '-count_packets', '-show_streams', '-show_format',
+                            '-of', 'json', str(path)], capture_output=True, text=True, timeout=60, check=True)
         data = json.loads(result.stdout)
         streams = data.get('streams') or []
         video = next(s for s in streams if s.get('codec_type') == 'video')
@@ -207,8 +207,8 @@ def gop_frames(rate_num, rate_den):
 def _run(args, timeout):
     """Run ffmpeg with an argument list; raise ValueError with a short message on failure."""
     try:
-        result = subprocess.run(['ffmpeg', '-nostdin', '-hide_banner', '-loglevel', 'error', '-y', *args],
-                                capture_output=True, text=True, timeout=timeout)
+        result = run_child(['ffmpeg', '-nostdin', '-hide_banner', '-loglevel', 'error', '-y', *args],
+                           capture_output=True, text=True, timeout=timeout)
     except subprocess.TimeoutExpired as exc:
         raise ValueError('Preparing this clip for editing took too long.') from exc
     if result.returncode:
@@ -406,6 +406,8 @@ def _work(project, item_id, source, num, den, short_edge):
         meta = build_proxy(source, video, num, den, short_edge)
         _write_sidecar(sidecar, {**meta, 'key': key})
     except Exception as exc:
+        if stopping():
+            return  # nothing to record: a proxy is rebuilt when it is next asked for
         if isinstance(exc, ValueError):
             message = str(exc)
         else:

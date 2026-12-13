@@ -29,7 +29,8 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_valida
 from ..angles import catalogue, get_angle
 from ..blocking import FRAMING_DISTANCE_M, MOVE_KINDS, SPEED_SCALE, CameraBlocking, block_camera
 from ..previz import BLENDER_ENV, PrevizError, find_blender, render_previz
-from .film_workflow import PREVIZ_BACKEND, PREVIZ_INTERRUPTED, db, folder, get, init, probe, public, put, session
+from .film_workflow import (PREVIZ_BACKEND, PREVIZ_INTERRUPTED, db, folder, get, init, probe, public, put, run_child,
+                            session, stopping)
 
 router = APIRouter()
 log = logging.getLogger(__name__)
@@ -211,13 +212,17 @@ def _work(project, item_id, blocking, width, height, blender):
         item['status'] = 'running'
         put(item)
         output = folder(project) / f'{item_id}.mp4'
-        render_previz(blocking, output, width=width, height=height, blender=blender, timeout=RENDER_TIMEOUT_S)
+        render_previz(blocking, output, width=width, height=height, blender=blender, timeout=RENDER_TIMEOUT_S,
+                      runner=run_child)
         duration, has_audio, measured_width, measured_height = probe(output)
         item.update(status='complete', path=str(output), duration_s=duration, width=measured_width,
                     height=measured_height, has_audio=has_audio, error=None)
         put(item)
     except Exception as exc:
-        if isinstance(exc, (PrevizError, ValueError)):
+        if stopping():
+            # Ends as recover() would leave it after a restart.
+            message = PREVIZ_INTERRUPTED
+        elif isinstance(exc, (PrevizError, ValueError)):
             message = str(exc)
         else:
             log.exception('previz render failed for %s', item_id)

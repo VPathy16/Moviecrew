@@ -15,6 +15,10 @@ dependencies = []
 anthropic = ["anthropic>=0.40"]
 video = ["google-genai>=1.0"]
 portal = ["fastapi>=0.110", "uvicorn>=0.30"]
+# MovieCrew in its own window (`python -m moviecrew.desktop`); WKWebView on macOS.
+desktop = ["fastapi>=0.110", "uvicorn>=0.30", "pywebview>=6.2"]
+# Only for building MovieCrew.app with scripts/build_desktop_app.py.
+desktop-build = ["pyinstaller>=6.16"]
 # httpx2 backs starlette's TestClient, which the portal tests run through.
 # Without it `pip install -e ".[dev,portal]"` collects fastapi but still cannot
 # run those tests — recent starlette raises RuntimeError on the missing client.

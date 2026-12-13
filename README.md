@@ -202,6 +202,86 @@ image generation, video generation, and enhancement can incur provider charges.
 Review prompts, references, and estimates before starting paid work; some enhancement
 operations do not provide an estimate.
 
+## Run it as a desktop app
+
+MovieCrew can also run in its own window instead of a browser tab. The window is the
+same website: the server starts inside the app on a free local port and stops when
+you close the window. There is no address bar; use the **Go** menu (Films, Studio for
+this film, Final edit, Legacy portal, Back, Reload) or the **Open in the film editor**
+link under Final edit in the studio.
+
+```bash
+python -m pip install -e ".[portal,desktop]"
+python -m moviecrew.desktop
+```
+
+The data folder is the same one the website uses (`MOVIECREW_PROJECTS_ROOT`,
+`MOVIECREW_SETTINGS_PATH`). Blender takes are the exception: the website looks in
+`./takes`, relative to the folder you start it from, while the app uses a `takes`
+folder next to the projects folder (`~/.moviecrew/takes` by default). If you have been
+running the website from the repository, the app does not show those takes until you
+set `MOVIECREW_TAKES_ROOT` to that folder, or move them. A log of the last run is written
+to `desktop.log` next to the projects folder (`~/.moviecrew/desktop.log` by default).
+
+Only one copy runs per data folder. Opening a second copy against the same folder
+starts no server; it shows a short message that MovieCrew is already open and exits.
+The website (`python -m moviecrew.portal`) does not check this, so do not run both on
+the same folder at once.
+
+If you quit while an export, upload, video job, planning run or previz render is
+still running, MovieCrew asks first. If you quit anyway, the interruption is never
+recorded as a processing error. An export, upload or offline demo clip starts again from
+the beginning the next time MovieCrew opens. A video or enhancement job a provider has
+already accepted is checked again then and never sent twice; one that was still being
+sent is marked uncertain, so check the provider's history before asking again.
+Planning and creating shots are not resumed. A previz render is marked as stopped;
+request it again. The same holds when you stop `python -m moviecrew.portal` with
+Ctrl+C.
+
+### Build MovieCrew.app (macOS)
+
+```bash
+python -m pip install -e ".[desktop,desktop-build]"
+python scripts/build_desktop_app.py
+open dist/MovieCrew.app
+```
+
+The app contains its own copy of Python and MovieCrew, so it keeps working if the
+repository or the virtual environment moves. It does not contain FFmpeg or Blender.
+
+What the app needs on the Mac that runs it:
+
+- The same processor type as the Mac that built it (an app built on Apple silicon runs
+  only on Apple silicon), and a macOS version at least as new as the one the building
+  Python targets. The build prints this; with Homebrew's Python 3.14 it is macOS 26.
+- FFmpeg (`ffmpeg` and `ffprobe`), for uploads, editing and export. The app looks on
+  its own PATH and in `/opt/homebrew/bin`, `/usr/local/bin` and `/opt/local/bin`, so
+  `brew install ffmpeg` is enough. Without it the window says so and offers to open
+  MovieCrew anyway.
+- Blender, only for previz, in `/Applications` (or set `MOVIECREW_BLENDER`).
+
+The app is ad-hoc signed, not signed by an identified developer. On the Mac that built
+it, it opens normally. Copied to another Mac (by download, AirDrop or a shared drive),
+macOS blocks the first launch: open it once, then go to System Settings → Privacy &
+Security and choose **Open Anyway**, or remove the quarantine flag in Terminal with
+`xattr -dr com.apple.quarantine /path/to/MovieCrew.app`.
+
+### Check that the window works
+
+```bash
+python -m moviecrew.desktop --self-check result.json
+dist/MovieCrew.app/Contents/MacOS/MovieCrew --self-check result.json
+```
+
+Both open the real window against the data folder in the environment, load the
+studio and the editor, look for script errors, check that the Go menu asks before leaving
+unsaved studio changes, check Cmd+A/C/X/V in a text field and,
+if the film `editor-demo` exists (`scripts/seed_editor_demo.py`), the editor's keys and
+about four seconds of playback. They write the results to the JSON file and exit with
+a non-zero code if anything failed. The keyboard and playback checks need an unlocked
+screen with the window uncovered; otherwise they report that they could not check.
+The editor key check cuts a clip and undoes it, so `editor-demo` ends as it started.
+
 ## Storage and configuration
 
 Settings are saved in an owner-readable/writable local file. Secret fields are

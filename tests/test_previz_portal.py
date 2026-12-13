@@ -37,7 +37,7 @@ class FakeBlender:
         self.calls = []
         self.status_during_render = []
 
-    def __call__(self, blocking, out_path, *, width, height, blender=None, timeout=None):
+    def __call__(self, blocking, out_path, *, width, height, blender=None, timeout=None, runner=None):
         self.calls.append(dict(blocking=blocking, width=width, height=height, blender=blender))
         item_id = out_path.stem
         self.status_during_render.append(flow.get(self.project, item_id)['status'])

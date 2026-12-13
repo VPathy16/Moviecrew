@@ -592,6 +592,7 @@ function renderCard(entry) {
   const download = document.createElement("a");
   download.href = `${entry.video_url}?download=true`;
   download.textContent = "Download";
+  download.download = "";
   const source = document.createElement("a");
   source.href = entry.take_video_url;
   source.textContent = "Driving take";
@@ -1294,6 +1295,7 @@ async function pollRender(jobId) {
       const download = document.createElement("a");
       download.href = `${data.render_url}?download=true`;
       download.textContent = "Download";
+      download.download = "";
       actions.appendChild(download);
       tkGenOut.appendChild(actions);
     } else {

@@ -48,6 +48,7 @@ from __future__ import annotations
 
 import os
 import re
+import signal
 import threading
 import urllib.parse
 import uuid
@@ -776,11 +777,30 @@ class SettingsUpdateRequest(BaseModel):
 
 from contextlib import asynccontextmanager
 
+def _stop_film_work_on_signals(stop):
+    """Announce the stop the moment SIGINT or SIGTERM arrives, before uvicorn's own handler runs.
+
+    A terminal's Ctrl+C also reaches running ffmpeg children, which die at
+    once; film work must already know the server is stopping, not learn it
+    only after uvicorn has finished closing connections. Signals can only
+    be handled on the main thread, where `uvicorn.run` starts the lifespan.
+    """
+    if threading.current_thread() is not threading.main_thread():
+        return
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        previous = signal.getsignal(sig)
+        if callable(previous):
+            signal.signal(sig, lambda number, frame, previous=previous: (stop(), previous(number, frame)))
+
+
 @asynccontextmanager
 async def film_lifespan(app):
-    from .film_workflow import recover
+    from .film_workflow import recover, start, stop
+    start()
+    _stop_film_work_on_signals(stop)
     recover()
     yield
+    stop()
 
 app = FastAPI(title="MovieCrew Portal", lifespan=film_lifespan)
 app.add_middleware(
