@@ -24,6 +24,7 @@
     <symbol id="i-zoom-in" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M10.5 4.5a6 6 0 1 1 0 12 6 6 0 0 1 0-12zM15 15l5 5M10.5 8v5M8 10.5h5"/></symbol>
     <symbol id="i-zoom-out" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M10.5 4.5a6 6 0 1 1 0 12 6 6 0 0 1 0-12zM15 15l5 5M8 10.5h5"/></symbol>
     <symbol id="i-fit" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M4 9V5h4M20 9V5h-4M4 15v4h4M20 15v4h-4"/></symbol>
+    <symbol id="i-snap" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M6 4v7a6 6 0 0 0 12 0V4M6 8h4M14 8h4"/></symbol>
     <symbol id="i-skim" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M12 3v18M7 12h-3M20 12h-3"/></symbol>
   </defs>
 </svg>
@@ -64,6 +65,7 @@
       <button type="button" class="icon" id="zoom-in" aria-label="Zoom in" title="Zoom in (⌘=)"><svg aria-hidden="true"><use href="#i-zoom-in"/></svg></button>
       <button type="button" class="icon" id="zoom-fit" aria-label="Zoom to fit" title="Zoom to fit (⇧Z)"><svg aria-hidden="true"><use href="#i-fit"/></svg></button>
       <button type="button" class="icon toggle" id="skim" aria-pressed="true" aria-label="Skimming" title="Skimming (S)"><svg aria-hidden="true"><use href="#i-skim"/></svg></button>
+      <button type="button" class="icon toggle" id="snap" aria-pressed="true" aria-label="Snapping" title="Snapping (N)"><svg aria-hidden="true"><use href="#i-snap"/></svg></button>
     </div>
     <div class="tool-group canvas-group" aria-label="Canvas">
       <label class="compact">Aspect
@@ -106,13 +108,28 @@
 
   <main class="workspace">
     <section id="browser" class="panel browser" aria-labelledby="browser-title">
-      <h2 id="browser-title" class="panel-title">Media</h2>
+      <div class="panel-head">
+        <h2 id="browser-title" class="panel-title">Media</h2>
+        <div class="segmented" role="tablist" aria-label="Media kind">
+          <button type="button" role="tab" class="browser-tab" data-kind="video" aria-selected="true" aria-controls="browser-list">Video</button>
+          <button type="button" role="tab" class="browser-tab" data-kind="audio" aria-selected="false" aria-controls="browser-list" tabindex="-1">Sound</button>
+        </div>
+      </div>
+      <div class="browser-search">
+        <label class="sr-only" for="browser-search">Search media</label>
+        <input type="search" id="browser-search" placeholder="Search media" autocomplete="off" spellcheck="false">
+      </div>
       <ul id="browser-list" class="browser-list" role="listbox" aria-label="Finished videos"></ul>
       <p id="browser-empty" class="empty" hidden></p>
       <div class="browser-actions">
-        <button type="button" id="append">Append to storyline</button>
-        <button type="button" id="insert">Insert at playhead</button>
+        <div class="edit-buttons" role="group" aria-label="Put the selected item into the cut">
+          <button type="button" id="connect" title="Connect the sound to the clip under the playhead (Q)"><kbd aria-hidden="true">Q</kbd> Connect</button>
+          <button type="button" id="insert" title="Insert at the playhead (W)"><kbd aria-hidden="true">W</kbd> Insert</button>
+          <button type="button" id="append" title="Append to the end of the storyline (E)"><kbd aria-hidden="true">E</kbd> Append</button>
+        </div>
         <button type="button" id="add-take">Add as take to selected clip</button>
+        <button type="button" id="import-sound">Import sound…</button>
+        <input type="file" id="import-sound-file" accept="audio/*,.wav,.mp3,.m4a,.aac,.flac,.ogg" multiple hidden>
       </div>
     </section>
 
@@ -145,16 +162,20 @@
     </section>
 
     <section id="timeline" class="timeline" aria-label="Timeline">
+      <div class="tl-heads-frame" aria-label="Tracks">
+        <div id="tl-heads" class="tl-heads"></div>
+      </div>
       <div id="tl-scroll" class="tl-scroll">
         <div id="tl-content" class="tl-content">
           <canvas id="tl-ruler" class="tl-ruler" aria-label="Time ruler: drag to move the playhead"></canvas>
           <div id="tl-track" class="tl-track" role="listbox" aria-label="Primary storyline" aria-orientation="horizontal"></div>
+          <div id="tl-lanes" class="tl-lanes" role="listbox" aria-label="Connected sound"></div>
           <div id="tl-marker" class="tl-marker" hidden></div>
           <div id="tl-skimmer" class="tl-skimmer" hidden></div>
           <div id="tl-playhead" class="tl-playhead"><span class="tl-playhead-cap"></span></div>
         </div>
       </div>
-      <p id="tl-empty" class="tl-empty" hidden>The storyline is empty. Choose a video in Media and append it to start the cut.</p>
+      <p id="tl-empty" class="tl-empty" hidden>The storyline is empty. Drag a video here from Media, or select one and press E to append it.</p>
     </section>
   </main>
 

@@ -33,12 +33,17 @@ export const SHORTCUTS = [
   { keys: ['Home', 'End'], label: 'Start / end of the film', run: null },
   { keys: ['Home'], hidden: true, run: 'home', match: (e) => e.key === 'Home' },
   { keys: ['End'], hidden: true, run: 'end', match: (e) => e.key === 'End' },
+  { keys: ['Q'], label: 'Connect the selected sound at the playhead', run: 'connect', match: (e) => plain(e, 'q') },
+  { keys: ['W'], label: 'Insert the selected video at the playhead', run: 'insert', match: (e) => plain(e, 'w') },
+  { keys: ['E'], label: 'Append the selected video to the end of the storyline', run: 'append', match: (e) => plain(e, 'e') },
+  { keys: [`${CMD}F`], label: 'Search media', run: 'search', match: (e) => mod(e) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'f' },
   { keys: [`${CMD}B`], label: 'Blade the clip at the playhead', run: 'blade', match: (e) => mod(e) && !e.shiftKey && e.key.toLowerCase() === 'b' },
-  { keys: ['Delete'], label: 'Delete the selected clip (the rest closes up)', run: 'deleteClip', match: (e) => (e.key === 'Delete' || e.key === 'Backspace') && !mod(e) },
+  { keys: ['Delete'], label: 'Delete the selected clip (the storyline closes up)', run: 'deleteClip', match: (e) => (e.key === 'Delete' || e.key === 'Backspace') && !mod(e) },
   { keys: [`${CMD}Z`], label: 'Undo', run: 'undo', match: (e) => mod(e) && !e.shiftKey && e.key.toLowerCase() === 'z' },
   { keys: [`⇧${CMD}Z`], label: 'Redo', run: 'redo', match: (e) => mod(e) && e.shiftKey && e.key.toLowerCase() === 'z' },
   { keys: ['Y'], label: 'Next take of the selected clip', run: 'cycleTake', match: (e) => plain(e, 'y') },
   { keys: ['S'], label: 'Skimming on / off', run: 'toggleSkim', match: (e) => plain(e, 's') },
+  { keys: ['N'], label: 'Snapping on / off', run: 'toggleSnap', match: (e) => plain(e, 'n') },
   { keys: [`${CMD}=`, `${CMD}−`], label: 'Zoom in / out', run: null },
   { keys: [`${CMD}=`], hidden: true, run: 'zoomIn', match: (e) => mod(e) && (e.key === '=' || e.key === '+') },
   { keys: [`${CMD}−`], hidden: true, run: 'zoomOut', match: (e) => mod(e) && (e.key === '-' || e.key === '_') },
@@ -54,6 +59,8 @@ export const CLIP_SHORTCUTS = [
   { keys: [',', '.'], label: 'Trim the clip’s end one frame shorter / longer' },
   { keys: ['⇧,', '⇧.'], label: 'Trim the clip’s start one frame earlier / later' },
   { keys: ['Enter'], label: 'Move the playhead to the clip’s start' },
+  { keys: ['⌥←', '⌥→'], label: 'With a sound clip focused: nudge it one frame (⇧ for ten)' },
+  { keys: ['↑', '↓'], label: 'With a sound clip focused: move it to the lane above / below' },
 ];
 
 function mod(e) {

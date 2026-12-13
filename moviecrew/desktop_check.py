@@ -76,6 +76,8 @@ EDITOR_STATE_JS = """
     landing_visible: !$('landing').hidden, editor_visible: !$('editor').hidden,
     landing_films: document.querySelectorAll('#landing-films a').length,
     film_title: $('film-title').textContent, clips: document.querySelectorAll('#tl-track .clip').length,
+    lane_clips: document.querySelectorAll('#tl-lanes .lclip').length,
+    menu_commands: window.movieCrew ? window.movieCrew.commands().length : 0,
     media_items: document.querySelectorAll('#browser-list > li').length,
     timecode: $('timecode').textContent, mode: $('viewer-mode').textContent,
     overlay_visible: !$('viewer-overlay').hidden, overlay_text: $('viewer-message').textContent,
@@ -521,6 +523,8 @@ class Run:
             self.problems.append('editor: the page did not finish loading')
         if state and not test(state):
             self.problems.append('editor: the ' + ('timeline' if demo else 'film list') + ' did not render')
+        if demo and state and not state.get('menu_commands'):
+            self.problems.append('editor: the Timeline and Playback menus have no editor to drive (window.movieCrew is missing)')
         return {'path': path, 'loaded': loaded, 'waited_s': waited, 'state': state}
 
     def wait_playable(self):

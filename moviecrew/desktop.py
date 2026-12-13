@@ -428,16 +428,78 @@ def app_menu(window, base: str):
     def load(url_of):
         return leaving(lambda: window.load_url(url_of(window.get_current_url() or '')))
 
-    return [Menu('Go', [
-        MenuAction('Films', load(lambda _: base + '/')),
-        MenuAction('Studio for this film', load(lambda current: studio_url(base, current))),
-        MenuAction('Final edit', load(lambda current: editor_url(base, current))),
-        MenuSeparator(),
-        MenuAction('Legacy portal', load(lambda _: base + '/legacy')),
-        MenuSeparator(),
-        MenuAction('Back', leaving(lambda: window.evaluate_js('history.back()'))),
-        MenuAction('Reload', leaving(lambda: window.evaluate_js('location.reload()'))),
-    ])]
+    def editor(name):
+        return lambda: editor_command(window, name)
+
+    def section(entries):
+        return [MenuSeparator() if entry is None else MenuAction(entry[0], editor(entry[1])) for entry in entries]
+
+    return [
+        Menu('Go', [
+            MenuAction('Films', load(lambda _: base + '/')),
+            MenuAction('Studio for this film', load(lambda current: studio_url(base, current))),
+            MenuAction('Final edit', load(lambda current: editor_url(base, current))),
+            MenuSeparator(),
+            MenuAction('Legacy portal', load(lambda _: base + '/legacy')),
+            MenuSeparator(),
+            MenuAction('Back', leaving(lambda: window.evaluate_js('history.back()'))),
+            MenuAction('Reload', leaving(lambda: window.evaluate_js('location.reload()'))),
+        ]),
+        Menu('Timeline', section(TIMELINE_MENU)),
+        Menu('Playback', section(PLAYBACK_MENU)),
+    ]
+
+
+# The film editor's commands in the Timeline and Playback menus: (title,
+# command). Each runs `window.movieCrew.command(name)` in the page, the same
+# handler as the editor's keyboard shortcut, which the title names so the
+# menu teaches the key. On any other page the items do nothing. `None` is a
+# separator.
+TIMELINE_MENU = [
+    ('Connect Sound at Playhead (Q)', 'connect'),
+    ('Insert Video at Playhead (W)', 'insert'),
+    ('Append Video to Storyline (E)', 'append'),
+    None,
+    ('Blade at Playhead (⌘B)', 'blade'),
+    ('Delete Selected Clip (⌫)', 'deleteClip'),
+    ('Next Take (Y)', 'cycleTake'),
+    None,
+    ('Undo Edit (⌘Z)', 'undo'),
+    ('Redo Edit (⇧⌘Z)', 'redo'),
+    None,
+    ('Zoom In (⌘=)', 'zoomIn'),
+    ('Zoom Out (⌘−)', 'zoomOut'),
+    ('Zoom to Fit (⇧Z)', 'zoomFit'),
+    None,
+    ('Skimming On/Off (S)', 'toggleSkim'),
+    ('Snapping On/Off (N)', 'toggleSnap'),
+    ('Search Media (⌘F)', 'search'),
+    ('Keyboard Shortcuts (?)', 'help'),
+]
+
+PLAYBACK_MENU = [
+    ('Play/Pause (Space)', 'toggle'),
+    ('Play Backwards (J)', 'shuttleBack'),
+    ('Stop (K)', 'shuttleStop'),
+    ('Play Forwards (L)', 'shuttleForward'),
+    None,
+    ('Previous Frame (←)', 'stepBack'),
+    ('Next Frame (→)', 'stepForward'),
+    ('Previous Cut (↑)', 'previousCut'),
+    ('Next Cut (↓)', 'nextCut'),
+    None,
+    ('Go to Start (Home)', 'home'),
+    ('Go to End (End)', 'end'),
+]
+
+
+def editor_command(window, name: str) -> bool:
+    """Run one film-editor command in the page; False when the page is not the editor."""
+    script = f'window.movieCrew ? window.movieCrew.command({json.dumps(name)}) : false'
+    try:
+        return window.evaluate_js(script) is True
+    except Exception:  # a page that is loading, or not the editor, has nothing to run
+        return False
 
 
 def ask_before_quitting(window) -> None:

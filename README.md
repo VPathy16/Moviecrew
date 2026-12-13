@@ -138,6 +138,34 @@ the assembled video file.
 See the [editor guide](docs/editor.md) for extension behavior, enhancement limits,
 audio preservation, and recovery details.
 
+### The film editor (`/edit`)
+
+**Open in the film editor** (or **Go → Final edit** in the desktop app) opens a
+full-screen editor laid out like a professional cutting room: the media browser on
+the left, the viewer in the middle, the inspector on the right and a multi-track
+timeline underneath.
+
+- **Media** has **Video** and **Sound** tabs, a search box (⌘F) and **Import sound…**
+  for music, dialogue and effects files. Drag anything onto the timeline, or select it
+  and press **Q** (connect sound at the playhead), **W** (insert video at the playhead)
+  or **E** (append video to the end).
+- The **storyline** is magnetic: clips butt up against each other, and trims, deletes
+  and moves close the gaps.
+- **Sound lanes** (music, dialogue, effects) sit under the storyline. A sound clip is
+  connected to the shot it starts over and moves with that shot when you reorder or
+  trim the storyline. Drag it along its lane or to another lane (drop it below the last
+  lane to make a new one) and drag its edges to trim. Snapping (**N**) lines it up with
+  cuts, the playhead and other sound clips. Add, rename and remove lanes from the track
+  headers.
+- The **inspector** shows a sound clip's lane, the shot it is connected to, volume,
+  mute and fade in/out. Lanes play in sync with the picture, with volume and fades
+  applied, and the export mixes them into the film's soundtrack.
+- Press **?** for every keyboard shortcut. Every change is saved as you make it, and
+  ⌘Z and ⇧⌘Z undo and redo.
+
+Video lanes (picture over picture) are not part of the editor yet; the export refuses
+them, so the editor only creates sound lanes.
+
 ## Run locally
 
 ### Requirements
@@ -209,6 +237,10 @@ same website: the server starts inside the app on a free local port and stops wh
 you close the window. There is no address bar; use the **Go** menu (Films, Studio for
 this film, Final edit, Legacy portal, Back, Reload) or the **Open in the film editor**
 link under Final edit in the studio.
+
+In the film editor, the **Timeline** and **Playback** menus run the editor's own commands
+(connect, insert, append, blade, delete, undo, zoom, snapping, play, J/K/L, frame and cut
+steps). Each item names its keyboard shortcut. On other pages they do nothing.
 
 ```bash
 python -m pip install -e ".[portal,desktop]"

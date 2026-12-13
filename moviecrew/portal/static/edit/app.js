@@ -20,6 +20,8 @@ import { createTimeline } from './timeline.js';
 import { createBrowser } from './browser.js';
 import { createInspector } from './inspector.js';
 import { installKeys, renderHelp } from './keys.js';
+import { connectCommands, findLaneClip, laneMediaIds } from './lanes.js';
+import { createLaneAudio } from './lane-audio.js';
 
 const $ = (id) => document.getElementById(id);
 const EXPORT_POLL_MS = 2000;
@@ -98,7 +100,7 @@ async function startEditor(project) {
   $('studio-link').href = `/studio?project=${encodeURIComponent(project)}`;
 
   // ---- state -----------------------------------------------------------------------
-  let items = []; // finished videos
+  let items = []; // finished videos and sound files
   let labels = buildLabels(projectInfo.body.project, []);
   let selectedClip = null;
   const getLabels = () => labels;
@@ -174,6 +176,8 @@ async function startEditor(project) {
       content: $('tl-content'),
       ruler: $('tl-ruler'),
       track: $('tl-track'),
+      lanes: $('tl-lanes'),
+      heads: $('tl-heads'),
       marker: $('tl-marker'),
       skimmer: $('tl-skimmer'),
       playhead: $('tl-playhead'),
@@ -186,7 +190,11 @@ async function startEditor(project) {
     getSelected: () => selectedClip,
     select,
     edit,
+    makeId: newId,
+    onDropMedia: (drop) => dropMedia(drop),
   });
+
+  const laneAudio = createLaneAudio({ transport, media, getSequence });
 
   const inspector = createInspector({
     body: $('inspector-body'),
@@ -201,38 +209,95 @@ async function startEditor(project) {
   function framesFor(mediaId) {
     const frames = media.frames(mediaId);
     if (!frames) {
-      setStatus('The length of that video is not known yet; try again in a moment.', 'error');
+      setStatus('The length of that clip is not known yet; try again in a moment.', 'error');
       return null;
     }
     return frames;
   }
 
+  async function connect(mediaId, start = transport.playhead, laneId = null) {
+    const frames = framesFor(mediaId);
+    if (!frames) return;
+    const plan = connectCommands(store.sequence, { mediaId, frames, start, laneId, kind: 'music', makeId: newId });
+    const outcome = await edit(plan.commands, 'Connect sound');
+    if (outcome.ok) select(plan.clipId);
+  }
+
+  async function insertAt(mediaId, index) {
+    const frames = framesFor(mediaId);
+    if (!frames) return;
+    const clip = newClip(newId(), mediaId, frames);
+    const outcome = await edit([{ op: 'insert_clip', index, clip }], 'Insert clip');
+    if (outcome.ok) select(clip.id);
+  }
+
+  function dropMedia({ mediaId, kind, zone, boundary, laneId, frame }) {
+    if (kind === 'video' && zone === 'primary') insertAt(mediaId, boundary);
+    else if (kind === 'audio') connect(mediaId, frame, laneId);
+  }
+
+  async function importSound(file) {
+    setStatus(`Importing ${file.name}…`);
+    const url = `/api/projects/${encodeURIComponent(project)}/audio?name=${encodeURIComponent(file.name.replace(/\.[^.]+$/, ''))}`;
+    const response = await fetch(url, { method: 'POST', body: file, headers: { 'Content-Type': file.type || 'application/octet-stream' } }).catch(() => null);
+    let body = null;
+    try {
+      body = response ? await response.json() : null;
+    } catch {
+      body = null;
+    }
+    if (!response || response.status !== 200 || !body) {
+      const message = body && typeof body.detail === 'string' ? body.detail : 'Could not reach the server.';
+      setStatus(`${file.name} was not imported: ${message}`, 'error');
+      return null;
+    }
+    await loadMedia();
+    setStatus(`Imported ${body.name || file.name}. Press Q to connect it at the playhead.`);
+    return body;
+  }
+
+  async function appendMedia(mediaId) {
+    const frames = framesFor(mediaId);
+    if (!frames) return;
+    const clip = newClip(newId(), mediaId, frames);
+    const outcome = await edit([{ op: 'insert_clip', index: store.sequence.primary.length, clip }], 'Append clip');
+    if (outcome.ok) select(clip.id);
+  }
+  async function insertMedia(mediaId) {
+    const frames = framesFor(mediaId);
+    if (!frames) return;
+    const clip = newClip(newId(), mediaId, frames);
+    const point = insertionPoint(store.sequence, transport.playhead);
+    const commands = [];
+    if (point.split) commands.push({ op: 'split_clip', clip_id: point.split.clip_id, frame: point.split.frame, new_id: newId() });
+    commands.push({ op: 'insert_clip', index: point.index, clip });
+    const outcome = await edit(commands, 'Insert clip');
+    if (outcome.ok) select(clip.id);
+  }
+
   const browser = createBrowser({
-    elements: { list: $('browser-list'), empty: $('browser-empty'), append: $('append'), insert: $('insert'), addTake: $('add-take') },
+    elements: {
+      list: $('browser-list'),
+      empty: $('browser-empty'),
+      append: $('append'),
+      insert: $('insert'),
+      connect: $('connect'),
+      addTake: $('add-take'),
+      tabs: [...document.querySelectorAll('.browser-tab')],
+      search: $('browser-search'),
+      importInput: $('import-sound-file'),
+      importButton: $('import-sound'),
+    },
     media,
     labels: getLabels,
-    canAddTake: () => Boolean(selectedClip),
+    canAddTake: () => Boolean(selectedClip) && clipIndex(store.sequence, selectedClip) >= 0,
     actions: {
-      async append(mediaId) {
-        const frames = framesFor(mediaId);
-        if (!frames) return;
-        const clip = newClip(newId(), mediaId, frames);
-        const outcome = await edit([{ op: 'insert_clip', index: store.sequence.primary.length, clip }], 'Append clip');
-        if (outcome.ok) select(clip.id);
-      },
-      async insert(mediaId) {
-        const frames = framesFor(mediaId);
-        if (!frames) return;
-        const clip = newClip(newId(), mediaId, frames);
-        const point = insertionPoint(store.sequence, transport.playhead);
-        const commands = [];
-        if (point.split) commands.push({ op: 'split_clip', clip_id: point.split.clip_id, frame: point.split.frame, new_id: newId() });
-        commands.push({ op: 'insert_clip', index: point.index, clip });
-        const outcome = await edit(commands, 'Insert clip');
-        if (outcome.ok) select(clip.id);
-      },
+      connect: (mediaId) => connect(mediaId),
+      importSound,
+      append: (mediaId) => appendMedia(mediaId),
+      insert: (mediaId) => insertMedia(mediaId),
       async addTake(mediaId) {
-        if (!selectedClip) return;
+        if (!selectedClip || clipIndex(store.sequence, selectedClip) < 0) return;
         const frames = framesFor(mediaId);
         if (!frames) return;
         await edit([{ op: 'add_take', clip_id: selectedClip, take: { media_id: mediaId, source_in: 0, source_out: frames } }], 'Add take');
@@ -248,6 +313,7 @@ async function startEditor(project) {
     $('undo').disabled = !store.canUndo;
     $('redo').disabled = !store.canRedo;
     $('delete').disabled = !selectedClip;
+    $('snap').setAttribute('aria-pressed', timeline.snapping ? 'true' : 'false');
     $('blade').disabled = !sequence || !bladeTarget(sequence, transport.playhead);
     $('export').disabled = !sequence || !sequence.primary.length || exportState.busy;
     if (sequence) {
@@ -257,11 +323,14 @@ async function startEditor(project) {
     }
     browser.updateButtons();
     const info = $('selection-info');
+    const laneCount = sequence ? sequence.lanes.reduce((n, lane) => n + lane.clips.length, 0) : 0;
+    const sound = laneCount ? ` · ${laneCount} sound clip${laneCount === 1 ? '' : 's'}` : '';
     if (sequence && selectedClip) {
       const index = clipIndex(sequence, selectedClip);
-      info.textContent = index >= 0 ? `Clip ${index + 1} of ${sequence.primary.length} selected` : '';
+      const lane = index < 0 ? findLaneClip(sequence, selectedClip) : null;
+      info.textContent = index >= 0 ? `Clip ${index + 1} of ${sequence.primary.length} selected` : lane ? `Sound clip in ${lane.lane.name} selected` : '';
     } else {
-      info.textContent = sequence ? `${sequence.primary.length} clip${sequence.primary.length === 1 ? '' : 's'}` : '';
+      info.textContent = sequence ? `${sequence.primary.length} clip${sequence.primary.length === 1 ? '' : 's'}${sound}` : '';
     }
   }
 
@@ -287,6 +356,11 @@ async function startEditor(project) {
   }
   async function deleteClip() {
     const sequence = store.sequence;
+    if (selectedClip && findLaneClip(sequence, selectedClip)) {
+      const outcome = await edit([{ op: 'remove_lane_clip', lane_clip_id: selectedClip }], 'Delete connected clip');
+      if (outcome.ok) select(null);
+      return;
+    }
     if (!selectedClip || clipIndex(sequence, selectedClip) < 0) return;
     const index = clipIndex(sequence, selectedClip);
     const outcome = await edit([{ op: 'remove_clip', clip_id: selectedClip }], 'Delete clip');
@@ -300,7 +374,7 @@ async function startEditor(project) {
     const sequence = store.sequence;
     const index = selectedClip ? clipIndex(sequence, selectedClip) : -1;
     if (index < 0) {
-      setStatus('Select a clip first; Y switches its take.', 'warning');
+      setStatus('Select a storyline clip first; Y switches its take.', 'warning');
       return;
     }
     const clip = sequence.primary[index];
@@ -314,6 +388,20 @@ async function startEditor(project) {
     timeline.setSkimming(!timeline.skimming);
     $('skim').setAttribute('aria-pressed', timeline.skimming ? 'true' : 'false');
     setStatus(timeline.skimming ? 'Skimming on' : 'Skimming off');
+  }
+  function toggleSnap() {
+    timeline.setSnapping(!timeline.snapping);
+    setStatus(timeline.snapping ? 'Snapping on' : 'Snapping off');
+    updateToolbar();
+  }
+  function browserAction(kind, action) {
+    const id = browser.selectedOf(kind);
+    if (!id) {
+      browser.showKind(kind);
+      setStatus(kind === 'audio' ? 'Choose a sound in Media first (Sound tab), or import one.' : 'Choose a video in Media first.', 'warning');
+      return;
+    }
+    action(id);
   }
   const help = $('help');
   function toggleHelp(force) {
@@ -331,6 +419,7 @@ async function startEditor(project) {
   $('zoom-out').addEventListener('click', () => timeline.zoomOut());
   $('zoom-fit').addEventListener('click', () => timeline.zoomFit());
   $('skim').addEventListener('click', toggleSkim);
+  $('snap').addEventListener('click', toggleSnap);
   $('help-toggle').addEventListener('click', () => toggleHelp());
   document.addEventListener('pointerdown', (event) => {
     if (!help.hidden && !help.contains(event.target) && event.target !== $('help-toggle')) toggleHelp(false);
@@ -447,15 +536,17 @@ async function startEditor(project) {
 
   store.on('change', (state) => {
     media.setServerMedia(state.media);
-    if (selectedClip && clipIndex(state.sequence, selectedClip) < 0) selectedClip = null;
+    if (selectedClip && clipIndex(state.sequence, selectedClip) < 0 && !findLaneClip(state.sequence, selectedClip)) selectedClip = null;
     transport.setSequence(state.sequence);
     viewer.setCanvas(state.sequence.canvas);
     media.ensure(primaryMediaIds(state.sequence));
+    for (const id of laneMediaIds(state.sequence)) media.waveform(id);
     scheduleRender();
+    if (transport.playing) laneAudio.sync();
   });
 
   // ---- keys ---------------------------------------------------------------------------------
-  installKeys(document, {
+  const handlers = {
     toggle: () => transport.toggle(),
     shuttleBack: () => transport.shuttle(-1),
     shuttleStop: () => transport.shuttle(0),
@@ -482,19 +573,48 @@ async function startEditor(project) {
       toggleHelp(false);
       timeline.cancelGesture();
     },
-  });
+    connect: () => browserAction('audio', (id) => connect(id)),
+    insert: () => browserAction('video', (id) => insertMedia(id)),
+    append: () => browserAction('video', (id) => appendMedia(id)),
+    toggleSnap,
+    search: () => browser.focusSearch(),
+    play: () => transport.play(),
+    pause: () => transport.pause(),
+  };
+  installKeys(document, handlers);
+
+  // The desktop app's menus call this: window.movieCrew.command('blade').
+  window.movieCrew = {
+    command(name) {
+      const handler = handlers[name];
+      if (!handler) return false;
+      handler();
+      return true;
+    },
+    commands: () => Object.keys(handlers),
+    /** Lane clips whose sound is playing now. */
+    get sounding() {
+      return laneAudio.sounding;
+    },
+  };
 
   // ---- load -----------------------------------------------------------------------------------
-  async function loadVideos() {
-    const { status, body } = await getJson(`/api/projects/${encodeURIComponent(project)}/videos`).catch(() => ({ status: 0 }));
-    if (status !== 200) {
+  async function loadMedia() {
+    const base = `/api/projects/${encodeURIComponent(project)}`;
+    const [videos, sounds] = await Promise.all([
+      getJson(`${base}/videos`).catch(() => ({ status: 0 })),
+      getJson(`${base}/audio`).catch(() => ({ status: 0 })),
+    ]);
+    if (videos.status !== 200) {
       browser.setItems([], 'Could not load this film’s videos.');
       return;
     }
-    const all = body.items || [];
-    items = all.filter((i) => i.kind === 'video' && i.status === 'complete');
+    const all = videos.body.items || [];
+    const audio = sounds.status === 200 ? (sounds.body.items || []).filter((i) => i.status === 'complete') : [];
+    items = [...all.filter((i) => i.kind === 'video' && i.status === 'complete'), ...audio];
     labels = buildLabels(projectInfo.body.project, items);
     media.setItems(items);
+    for (const item of audio) media.waveform(item.id);
     browser.setItems(items, 'This film has no finished videos yet. Generate or upload clips in the studio, then come back.');
     const lastExport = all.filter((i) => i.kind === 'export').sort((a, b) => (b.created || 0) - (a.created || 0))[0];
     if (lastExport) {
@@ -503,7 +623,7 @@ async function startEditor(project) {
     }
   }
 
-  await loadVideos();
+  await loadMedia();
   const opened = await store.load();
   if (!opened.ok) {
     setStatus(`Could not open the edit: ${opened.message}`, 'error');

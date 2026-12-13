@@ -450,8 +450,58 @@ class MenuWindow:
 def menu_actions(window):
     pytest.importorskip('webview')
     from webview.menu import MenuAction
-    [menu] = desktop.app_menu(window, 'http://127.0.0.1:9')
+    menu = desktop.app_menu(window, 'http://127.0.0.1:9')[0]
+    assert menu.title == 'Go'
     return {item.title: item.function for item in menu.items if isinstance(item, MenuAction)}
+
+
+class EditorWindow:
+    """Stands in for a window showing the film editor (or, with `editor=False`, another page)."""
+
+    def __init__(self, editor=True):
+        self.scripts, self.editor = [], editor
+
+    def evaluate_js(self, script):
+        self.scripts.append(script)
+        return self.editor
+
+
+def editor_menus(window):
+    pytest.importorskip('webview')
+    from webview.menu import MenuAction
+    menus = {menu.title: menu for menu in desktop.app_menu(window, 'http://127.0.0.1:9')}
+    return {title: {item.title: item.function for item in menu.items if isinstance(item, MenuAction)}
+            for title, menu in menus.items() if title != 'Go'}
+
+
+def test_timeline_and_playback_menus_run_the_editor_commands():
+    window = EditorWindow()
+    menus = editor_menus(window)
+    assert set(menus) == {'Timeline', 'Playback'}
+    menus['Timeline']['Blade at Playhead (⌘B)']()
+    menus['Playback']['Play/Pause (Space)']()
+    assert window.scripts == ['window.movieCrew ? window.movieCrew.command("blade") : false',
+                              'window.movieCrew ? window.movieCrew.command("toggle") : false']
+
+
+def test_editor_menu_items_do_nothing_on_other_pages():
+    assert desktop.editor_command(EditorWindow(editor=False), 'blade') is False
+
+    class Loading(EditorWindow):
+        def evaluate_js(self, script):
+            raise RuntimeError('page is loading')
+    assert desktop.editor_command(Loading(), 'blade') is False
+
+
+def test_every_menu_command_is_one_the_editor_handles():
+    # The editor registers its handlers as `name: ...` or `name,` in one object in app.js.
+    import re
+    from pathlib import Path
+    app = (Path(desktop.__file__).parent / 'portal' / 'static' / 'edit' / 'app.js').read_text()
+    handlers = app[app.index('const handlers = {'):app.index('installKeys(document, handlers)')]
+    names = set(re.findall(r'^\s{4}(\w+)(?::|,)', handlers, re.M))
+    for _title, command in [e for e in desktop.TIMELINE_MENU + desktop.PLAYBACK_MENU if e]:
+        assert command in names, command
 
 
 def test_menu_reaches_every_screen():

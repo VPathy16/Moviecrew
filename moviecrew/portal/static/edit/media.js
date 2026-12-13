@@ -14,6 +14,7 @@ export function createMediaService({ project, fetch, getRate, onChange }) {
   let serverMedia = {}; // the store's media map
   let rateKey = null;
   let timer = null;
+  const waveforms = new Map(); // id -> peaks (0..1), [] for silence, or 'loading'
 
   const rate = () => getRate();
   const key = () => rateText(rate());
@@ -165,9 +166,32 @@ export function createMediaService({ project, fetch, getRate, onChange }) {
     return { url: `${base}/${encodeURIComponent(id)}/filmstrip`, tiles, tileWidth, tileHeight: TILE_HEIGHT, frames: total };
   }
 
+  /**
+   * Peaks (0..1, spread evenly over the whole file) for a sound or video
+   * item, or null while they load. The first call starts the request.
+   */
+  function waveform(id) {
+    const known = waveforms.get(id);
+    if (Array.isArray(known)) return known;
+    if (known === 'loading') return null;
+    waveforms.set(id, 'loading');
+    getJson(`${base}/${encodeURIComponent(id)}/waveform`).then(({ status, body }) => {
+      waveforms.set(id, status === 200 && body && Array.isArray(body.peaks) ? body.peaks : []);
+      onChange(id, states.get(id) || { status: 'unknown' });
+    });
+    return null;
+  }
+
+  /** The url that plays a media item's original file (sound in lanes). */
+  function fileUrl(id) {
+    return `${base}/${encodeURIComponent(id)}`;
+  }
+
   return {
     ensure,
     retry,
+    waveform,
+    fileUrl,
     state,
     resolveSource,
     frames,
@@ -220,12 +244,18 @@ export function buildLabels(project, items) {
   const byShot = new Map();
   const sorted = [...items].sort((a, b) => (a.created || 0) - (b.created || 0));
   for (const item of sorted) {
+    if (item.kind === 'audio') continue;
     const list = byShot.get(item.shot_id) || [];
     list.push(item.id);
     byShot.set(item.shot_id, list);
   }
   const labels = new Map();
   for (const item of sorted) {
+    if (item.kind === 'audio') {
+      const name = item.name || 'Sound';
+      labels.set(item.id, { code: name, description: '', order: 2e9, short: name, long: name });
+      continue;
+    }
     const shot = shots.get(item.shot_id);
     const siblings = byShot.get(item.shot_id) || [];
     const version = siblings.length > 1 ? ` v${siblings.indexOf(item.id) + 1}` : '';
