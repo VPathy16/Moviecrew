@@ -23,7 +23,8 @@ class BriefedLLM(LLMClient):
             'and plan no spoken dialogue. '
             'Movie references guide tone, pacing and visual qualities; create an '
             'original story rather than reproducing their characters or plot. '
-            'Do not invent dialogue, soundtrack or production features your output '
+            'Spoken lines go only in a dialogue field when your output schema has '
+            'one; do not invent soundtrack or production features your output '
             'schema does not support. Preserve the required output schema.'
         )
         return self.client.complete_json(task=task, system=system+instructions,

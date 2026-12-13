@@ -83,6 +83,7 @@ _RESPONSES: dict[str, dict[str, Any]] = {
                 "lens": "85mm",
                 "framing": "close-up",
                 "reference_image_ids": ["ref-ch1-a"],
+                "dialogue": [{"speaker": "ch1", "line": "Is anyone still keeping this light?"}],
             },
         ]
     },

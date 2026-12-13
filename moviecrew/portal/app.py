@@ -1716,6 +1716,12 @@ app.include_router(world_router)
 def editor_script():
     return FileResponse(_STATIC_DIR / "editor.js", media_type="text/javascript")
 
+
+@app.get("/studio-flow.js")
+def studio_flow_script():
+    return FileResponse(_STATIC_DIR / "studio-flow.js", media_type="text/javascript",
+                        headers={"Cache-Control": "no-cache"})
+
 from .film_enhance import router as enhance_router
 app.include_router(enhance_router)
 

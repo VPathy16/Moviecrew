@@ -247,6 +247,29 @@ class Beat:
             raise ValueError("beat needs a non-empty action")
 
 
+def normalize_dialogue(value) -> list[dict[str, str]]:
+    """Spoken lines as [{"speaker", "line"}], dropping anything without a line.
+
+    Lenient on purpose: a model may send a bare string, or keys such as
+    "character"/"text"; a line of dialogue is worth keeping, and a malformed
+    entry is not worth failing a whole planning run over.
+    """
+    if not isinstance(value, list):
+        return []
+    lines = []
+    for entry in value:
+        if isinstance(entry, str):
+            speaker, line = '', entry
+        elif isinstance(entry, dict):
+            speaker = entry.get('speaker') or entry.get('character') or entry.get('character_id') or ''
+            line = entry.get('line') or entry.get('text') or ''
+        else:
+            continue
+        if isinstance(line, str) and line.strip():
+            lines.append({'speaker': str(speaker).strip(), 'line': line.strip()})
+    return lines
+
+
 @dataclass
 class Shot:
     """One shot as the production intends it — not as a backend can render it.
@@ -299,9 +322,14 @@ class Shot:
     cinematic_spec: Optional[CinematicSpec] = None
     beats: list[Beat] = field(default_factory=list)
     cut_reason: str = ''
+    # Spoken lines in this shot, in the film's language: [{"speaker": str,
+    # "line": str}], `speaker` a character id or name. Empty for a silent
+    # shot, and for every project planned before this field existed.
+    dialogue: list[dict[str, str]] = field(default_factory=list)
 
 
     def __post_init__(self) -> None:
+        self.dialogue = normalize_dialogue(self.dialogue)
         if self.story_contract_version not in (0, 1):
             raise ValueError('Unsupported story contract version')
         if self.story_contract_version == 1 and self.transition not in ('cut', 'continuous', 'ellipsis'):

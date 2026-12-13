@@ -201,6 +201,13 @@ class CinematographerAgent(Agent):
         "Use identical labels when a state is unchanged. Adjacent shots in a scene must agree on shared "
         "exit/entry keys unless an explicit ellipsis advances time. A cut changes framing, not physical "
         "facts. Vary shot size with a story reason; carry prop ownership and physical condition. "
+        "Characters talk. Give every shot dialogue: the exact lines spoken aloud in it, in order, "
+        "each with speaker (the character id) and line (the words, in the film_brief language, written "
+        "in that language's own script). Write natural, in-character speech that moves the scene: what "
+        "people say to each other, to themselves, or in voice-over. Keep the lines that fit the shot's "
+        "duration (roughly two or three words a second). A shot where nobody speaks has an empty "
+        "dialogue list; never fill it with narration of the action. If the film_brief language is "
+        "No dialogue, every shot's dialogue is empty. "
         "Optionally, also give a shot cinematic_spec: structured camera/focus/lighting/composition choices "
         "expressing WHY this shot looks the way it does, not just what it shows. The user message includes "
         "technique_catalogue — every valid technique id, grouped by category (shot_scale, angle, movement, "
@@ -219,6 +226,7 @@ class CinematographerAgent(Agent):
         '"entry_state": {str: str}, "exit_state": {str: str}, "screen_direction": str, '
         '"audio_intent": str, "transition": "cut"|"continuous"|"ellipsis", '
         '"beats": [{"start_s": number, "end_s": number, "action": str}], "cut_reason": str, '
+        '"dialogue": [{"speaker": str, "line": str}], '
         '"cinematic_spec": {"camera": {"shot_scale_start": str, "shot_scale_end": str, "angle": str, '
         '"movement_type": str, "movement_speed": str, "movement_motivation": str, "lens_mm": number}, '
         '"focus": {"mode": str, "rack_from": str, "rack_to": str}, '
@@ -286,7 +294,10 @@ def _build_prompter_system_prompt(detail: str) -> str:
         "The intended ending state must follow the current action. Prefer concrete positive descriptions. "
         "When context includes cinematic_direction, it is the already-compiled camera, lens, focus and "
         "lighting direction for this shot — reflect it in substance rather than inventing your own; only "
-        "the physical movement itself and its wording are yours to write.",
+        "the physical movement itself and its wording are yours to write. "
+        "When the shot has dialogue, the characters speak those exact lines, in that language and "
+        "script: end the instruction with them, each as Speaker says: \"line\", with lip movement "
+        "that matches. Never translate, paraphrase or add lines.",
         "",
     ]
     if level["layered"]:
