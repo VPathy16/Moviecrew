@@ -1706,8 +1706,12 @@ app.include_router(director_router)
 def director_script():
     return FileResponse(_STATIC_DIR / 'director.js', media_type='text/javascript')
 
+@app.get('/studio.css')
+def studio_stylesheet():
+    return FileResponse(_STATIC_DIR / 'studio.css', media_type='text/css')
+
 @app.get('/fonts/{filename}')
 def font_file(filename: str):
-    if filename not in {'fraunces-normal.woff2', 'fraunces-italic.woff2'}:
+    if filename not in {'fraunces-normal.woff2', 'fraunces-italic.woff2', 'inter.woff2'}:
         raise HTTPException(404, 'Not found')
     return FileResponse(_STATIC_DIR / 'fonts' / filename, media_type='font/woff2')

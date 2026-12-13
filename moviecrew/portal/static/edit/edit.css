@@ -1,12 +1,13 @@
 /* MovieCrew final edit: Ink / Slate / Ivory / Ember, as in docs/brand.md and studio.html. */
+@font-face{font-family:'Inter';font-style:normal;font-weight:100 900;font-display:swap;src:url(/fonts/inter.woff2) format('woff2')}
 @font-face{font-family:'Fraunces';font-style:italic;font-weight:340 600;font-display:swap;src:url(/fonts/fraunces-italic.woff2) format('woff2')}
 
 :root{
   color-scheme:dark;
-  --bg:#17191d;        /* Ink: main canvas */
-  --panel:#24272d;     /* Slate: panels */
-  --panel-deep:#1b1e23;
-  --line:#34383f;
+  --bg:#0d0e11;        /* canvas, as in studio.css */
+  --panel:#1e2126;     /* raised panels */
+  --panel-deep:#121418;
+  --line:#2a2e35;
   --muted:#a5abb5;     /* Mist */
   --text:#f4f1eb;      /* Ivory */
   --accent:#f27656;    /* Ember: actions, selection, playhead */
@@ -20,7 +21,7 @@
 }
 *{box-sizing:border-box}
 html,body{height:100%}
-body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 system-ui,-apple-system,'Segoe UI',sans-serif;overflow:hidden}
+body{margin:0;background:var(--bg);color:var(--text);font:13px/1.45 'Inter',system-ui,-apple-system,'Segoe UI',sans-serif;font-feature-settings:'cv11','ss03';-webkit-font-smoothing:antialiased;overflow:hidden}
 [hidden]{display:none!important}
 a{color:var(--accent)}
 button,input,select{font:inherit;color:inherit}
