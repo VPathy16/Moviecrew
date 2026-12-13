@@ -345,7 +345,8 @@ class PrompterAgent(Agent):
     def build_user(self, *, shot: dict[str, Any], context: dict | None = None) -> str:
         data = {"shot": shot}
         if context is not None:
-            data['context'] = context
+            # `shot` is the current shot already; do not send it twice.
+            data['context'] = {k: v for k, v in context.items() if k != 'current_shot'}
         return json.dumps(data, indent=2)
 
 

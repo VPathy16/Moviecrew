@@ -558,10 +558,10 @@ class MovieCrew:
         if not all_shots:
             raise PipelineError("the cinematographer produced no shots for any scene")
 
-        from .story_direction import COMPILER_VERSION, check_sequence, prompt_context
+        from .story_direction import COMPILER_VERSION, check_sequence, editor_scenes, prompt_context
         editor_out = self.editor.run(shot_ids=[shot.id for shot in all_shots], context={
             'title':title, 'logline':logline, 'outline':outline,
-            'scenes':[asdict(scene) for scene in scenes]})
+            'scenes':editor_scenes(scenes)})
         order = normalize_order(all_shots, editor_out.get("order", []))
         chains = normalize_chains(all_shots, order, editor_out.get("chains", []))
 
