@@ -36,8 +36,10 @@ response.
 
 from __future__ import annotations
 
+import http.client
 import json
 import os
+import time
 import urllib.error
 import urllib.request
 from typing import Any, Callable, Optional
@@ -76,19 +78,40 @@ class LLMError(RuntimeError):
     """A completion that could not be produced."""
 
 
+# Network failures worth sending the same request again for: the connection
+# dropped or timed out, or the provider said it is briefly unavailable. Long
+# planning runs make dozens of requests, and one reset connection used to end
+# the whole run with "[Errno 54] Connection reset by peer". A retry can cost a
+# second completion if the first one finished before the connection dropped;
+# that is cheaper than redoing the step by hand.
+TRANSIENT_HTTP_CODES = (429, 502, 503, 504)
+RETRY_DELAYS_S = (2.0, 6.0)
+
+
 def _urllib_transport(
-    method: str, url: str, headers: dict[str, str], body: Optional[dict]
+    method: str, url: str, headers: dict[str, str], body: Optional[dict],
+    *, sleep: Callable[[float], None] = time.sleep, opener: Callable[..., Any] = urllib.request.urlopen,
 ) -> dict[str, Any]:
     data = json.dumps(body).encode("utf-8") if body is not None else None
-    request = urllib.request.Request(url, data=data, headers=headers, method=method)
-    try:
-        with urllib.request.urlopen(request, timeout=300) as response:
-            return json.loads(response.read().decode("utf-8") or "{}")
-    except urllib.error.HTTPError as exc:
-        detail = exc.read().decode("utf-8", "replace")[:400]
-        raise LLMError(f"{method} {url} failed ({exc.code}): {detail}") from exc
-    except urllib.error.URLError as exc:
-        raise LLMError(f"{method} {url} unreachable: {exc.reason}") from exc
+    delays = list(RETRY_DELAYS_S)
+    while True:
+        request = urllib.request.Request(url, data=data, headers=headers, method=method)
+        try:
+            with opener(request, timeout=300) as response:
+                return json.loads(response.read().decode("utf-8") or "{}")
+        except urllib.error.HTTPError as exc:
+            if exc.code in TRANSIENT_HTTP_CODES and delays:
+                sleep(delays.pop(0))
+                continue
+            detail = exc.read().decode("utf-8", "replace")[:400]
+            raise LLMError(f"{method} {url} failed ({exc.code}): {detail}") from exc
+        except (urllib.error.URLError, ConnectionError, TimeoutError, http.client.HTTPException) as exc:
+            if delays:
+                sleep(delays.pop(0))
+                continue
+            reason = exc.reason if isinstance(exc, urllib.error.URLError) else exc
+            attempts = len(RETRY_DELAYS_S) + 1
+            raise LLMError(f"{method} {url} unreachable: lost the connection after {attempts} attempts ({reason})") from exc
 
 
 def _text_and_finish_reason(payload: dict[str, Any]) -> tuple[str, Optional[str]]:

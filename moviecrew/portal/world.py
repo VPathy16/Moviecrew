@@ -84,6 +84,8 @@ def world_error(error):
         return 'The continuity check found a transition to review. Retry to finish the saved shot plan; the transition will be flagged for review.'
     if 'was truncated' in error.lower():
         return 'The story provider cut off a shot-planning response. Retry to continue; completed scene plans are saved.'
+    if 'unreachable' in error.lower() or 'connection reset' in error.lower() or 'timed out' in error.lower():
+        return 'The connection to your story provider dropped while creating shots. Retry to continue; completed scene plans and your approved sheets are saved.'
     if 'key limit exceeded' in error.lower():
         return 'Your story provider key has reached its spending limit. Increase its limit or replace the key in Settings, then retry. Your approved sheets are saved.'
     return 'Shot creation failed. Check your story provider in Settings, then retry. Your approved sheets are saved.'

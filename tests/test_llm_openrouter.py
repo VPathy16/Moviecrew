@@ -6,6 +6,7 @@ needed on any path.
 
 from __future__ import annotations
 
+import io
 import pytest
 
 from moviecrew.llm_openrouter import (
@@ -424,3 +425,69 @@ def test_drives_the_whole_crew():
     project = MovieCrew(Replay()).make("A keeper and a sea spirit.")
     assert project.title
     assert project.scenes
+
+
+# --- the real transport retries dropped connections ---------------------------
+
+import http.client as _http_client
+import urllib.error as _urlerror
+
+from moviecrew import llm_openrouter as _openrouter
+
+
+class _Response:
+    def __init__(self, text):
+        self.text = text
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def read(self):
+        return self.text.encode()
+
+
+def _opener(outcomes):
+    calls = []
+
+    def opener(request, timeout):
+        calls.append(request)
+        outcome = outcomes.pop(0)
+        if isinstance(outcome, BaseException):
+            raise outcome
+        return _Response(outcome)
+    return opener, calls
+
+
+def test_a_reset_connection_is_retried_and_then_succeeds():
+    opener, calls = _opener([ConnectionResetError(54, 'Connection reset by peer'), '{"ok": 1}'])
+    slept = []
+    assert _openrouter._urllib_transport('POST', 'https://x/y', {}, {'a': 1}, sleep=slept.append, opener=opener) == {'ok': 1}
+    assert len(calls) == 2 and slept == [2.0]
+
+
+def test_a_connection_that_keeps_dropping_ends_in_a_clear_error():
+    opener, calls = _opener([ConnectionResetError(54, 'reset'), _http_client.RemoteDisconnected('gone'),
+                             _urlerror.URLError('timed out')])
+    with pytest.raises(_openrouter.LLMError, match='unreachable: lost the connection after 3 attempts'):
+        _openrouter._urllib_transport('POST', 'https://x/y', {}, {}, sleep=lambda _s: None, opener=opener)
+    assert len(calls) == 3
+
+
+def test_a_busy_provider_is_retried_but_a_bad_request_is_not():
+    def http_error(code):
+        return _urlerror.HTTPError('https://x/y', code, 'err', {}, io.BytesIO(b'{"error": "x"}'))
+    opener, calls = _opener([http_error(503), '{"ok": 2}'])
+    assert _openrouter._urllib_transport('POST', 'https://x/y', {}, {}, sleep=lambda _s: None, opener=opener) == {'ok': 2}
+    opener, calls = _opener([http_error(400)])
+    with pytest.raises(_openrouter.LLMError, match='failed \\(400\\)'):
+        _openrouter._urllib_transport('POST', 'https://x/y', {}, {}, sleep=lambda _s: None, opener=opener)
+    assert len(calls) == 1
+
+
+def test_world_error_explains_a_dropped_connection():
+    from moviecrew.portal.world import world_error
+    assert 'connection to your story provider dropped' in world_error('[Errno 54] Connection reset by peer')
+    assert 'connection to your story provider dropped' in world_error('POST https://x unreachable: lost the connection after 3 attempts (reset)')
