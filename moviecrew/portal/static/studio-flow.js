@@ -29,6 +29,17 @@
 .dialogue-block strong{display:block;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:#a5abb5;margin-bottom:4px}
 .dialogue-block p{margin:2px 0;color:#f4f1eb;white-space:pre-wrap}
 #crew-room #cast-world{padding:0;margin-top:8px}
+#image-preview{width:min(980px,94vw);max-height:94vh;padding:18px;border-radius:16px;background:#1b1e23;color:#f4f1eb;border:1px solid #34383f}
+#image-preview::backdrop{background:#000b}
+#image-preview figure{margin:0;display:grid;gap:10px;justify-items:center}
+#image-preview figure img{max-width:100%;max-height:72vh;min-width:min(520px,100%);object-fit:contain;border-radius:10px;background:#000}
+#image-preview figcaption{font-size:13px;color:#a5abb5}
+#image-preview .preview-strip{display:flex;gap:8px;justify-content:center;margin-top:12px;flex-wrap:wrap}
+#image-preview .preview-strip button{padding:2px;border-radius:8px;min-height:0;background:#24272d}
+#image-preview .preview-strip button[aria-pressed=true]{outline:2px solid #f27656}
+#image-preview .preview-strip img{height:56px;display:block;border-radius:6px}
+#image-preview .actions{display:flex;justify-content:flex-end;align-items:center;gap:16px;margin-top:14px}
+#sheet-dialog img{cursor:zoom-in}
 @media (prefers-reduced-motion:reduce){.gen-spinner,#preview.is-generating::before,.board-shot.is-generating::before{animation-duration:2.4s}}
 `;
   document.head.append(style);
@@ -374,6 +385,79 @@
     }
     updateLoader();
   };
+
+  // ---- 6. Preview a generated reference image ------------------------------------------
+
+  const preview = document.createElement('dialog');
+  preview.id = 'image-preview';
+  preview.setAttribute('aria-label', 'Image preview');
+  preview.innerHTML = '<figure><img alt=""><figcaption></figcaption></figure><div class="preview-strip" hidden></div>'
+    + '<div class="actions"><a class="preview-open" target="_blank" rel="noopener">Open full size</a><button type="button" class="primary preview-close">Close</button></div>';
+  document.body.append(preview);
+  preview.querySelector('.preview-close').onclick = () => preview.close();
+  preview.addEventListener('click', (event) => {
+    if (event.target === preview) preview.close(); // a click on the backdrop
+  });
+
+  function referenceUrl(ref) {
+    return '/api/projects/' + project.id + '/references/' + ref.id;
+  }
+
+  function showPreview(images, index = 0, heading = '') {
+    if (!images.length) return;
+    const strip = preview.querySelector('.preview-strip');
+    const pick = (i) => {
+      const image = images[i];
+      preview.querySelector('img').src = image.url;
+      preview.querySelector('img').alt = image.name || 'Generated image';
+      preview.querySelector('figcaption').textContent = [heading, image.name].filter(Boolean).join(' · ');
+      preview.querySelector('.preview-open').href = image.url;
+      [...strip.children].forEach((b, k) => b.setAttribute('aria-pressed', String(k === i)));
+    };
+    strip.replaceChildren(...images.map((image, i) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.setAttribute('aria-label', image.name || `Image ${i + 1}`);
+      const img = document.createElement('img');
+      img.src = image.url;
+      img.alt = '';
+      b.append(img);
+      b.onclick = () => pick(i);
+      return b;
+    }));
+    strip.hidden = images.length < 2;
+    pick(index);
+    if (!preview.open) preview.showModal();
+  }
+
+  // After a reference image is generated, show what came back.
+  function previewNewReferences(before, heading) {
+    const added = (project?.image_references || []).filter((ref) => !before.has(ref.id));
+    showPreview(added.map((ref) => ({ url: referenceUrl(ref), name: ref.name })), 0, heading);
+  }
+
+  const characterStageBefore = generateCharacterStage;
+  generateCharacterStage = async function (view) {
+    if (characterGenerating) return;
+    const before = new Set((project?.image_references || []).map((ref) => ref.id));
+    await characterStageBefore.call(this, view);
+    previewNewReferences(before, 'New image');
+  };
+
+  const sheetGenerateBefore = $('sheet-generate').onclick;
+  $('sheet-generate').onclick = async (event) => {
+    const before = new Set((project?.image_references || []).map((ref) => ref.id));
+    await sheetGenerateBefore.call($('sheet-generate'), event);
+    previewNewReferences(before, 'New reference image');
+  };
+
+  // Any reference image in a sheet opens the same preview when clicked.
+  $('sheet-dialog').addEventListener('click', (event) => {
+    const img = event.target.closest('img');
+    if (!img || !img.src || img.closest('#image-preview')) return;
+    event.preventDefault(); // a thumbnail inside a label would otherwise toggle its checkbox
+    showPreview([{ url: img.src, name: img.alt }]);
+  });
 
   if (project) render();
 })();
