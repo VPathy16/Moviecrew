@@ -215,7 +215,9 @@ def _render_settings(scene, job, prefix):
     scene.view_settings.look = "None"
 
     settings = render.image_settings
-    settings.media_type = "VIDEO"
+    # Blender 5 chooses between image and video first; 4.x has no such switch.
+    if hasattr(settings, "media_type"):
+        settings.media_type = "VIDEO"
     settings.file_format = "FFMPEG"
     settings.color_mode = "RGB"
     ffmpeg = render.ffmpeg

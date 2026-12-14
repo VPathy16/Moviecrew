@@ -7,19 +7,34 @@
 <title>Final edit · MovieCrew</title>
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2064%2064%22%20fill%3D%22none%22%20stroke%3D%22%23F27656%22%20stroke-width%3D%226%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M9%2023%2027%2030V53L9%2046Z%22%2F%3E%3Cpath%20d%3D%22M27%2024V10L45%2017V40L35%2036%22%2F%3E%3Cpath%20d%3D%22M45%2027%2055%2022V46L43%2052%22%2F%3E%3C%2Fsvg%3E">
 <link rel="stylesheet" href="/edit/static/edit.css">
+<script type="module" src="/edit/static/theme.js"></script>
 <script type="module" src="/edit/static/app.js"></script>
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
   <defs>
-    <symbol id="i-mark" viewBox="0 0 64 64"><g fill="none" stroke="currentColor" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 23 27 30V53L9 46Z"/><path d="M27 24V10L45 17V40L35 36"/><path d="M45 27 55 22V46L43 52"/></g></symbol>
+    <symbol id="i-mark" viewBox="0 0 32 32"><rect x="3" y="14" width="26" height="16" rx="5" fill="#f27656" stroke="#17191d" stroke-width="2"/><g transform="rotate(-13 4 13.500)"><rect x="3" y="6.500" width="26" height="7" rx="2.500" fill="#ffcb47" stroke="#17191d" stroke-width="2"/><path d="M10.500 6.500l-3 7M17.500 6.500l-3 7M24.500 6.500l-3 7" stroke="#17191d" stroke-width="2"/></g><path d="M13.500 18v8l7-4z" fill="#fff" stroke="#17191d" stroke-width="1.800" stroke-linejoin="round"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2.5V5M12 19v2.5M2.500 12H5M19 12h2.500M5.300 5.300l1.800 1.800M16.900 16.900l1.800 1.800M5.300 18.700l1.800-1.800M16.900 7.100l1.800-1.800"/></g></symbol>
+    <symbol id="i-sound" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M4 9v6h4l5 4V5L8 9zM16.5 8.5a5 5 0 0 1 0 7"/></symbol>
+    <symbol id="i-take" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M4 8l8-4 8 4-8 4zM4 12l8 4 8-4M4 16l8 4 8-4"/></symbol>
+    <symbol id="i-sparkles" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M10 4l1.600 4.400L16 10l-4.400 1.600L10 16l-1.600-4.400L4 10l4.400-1.600zM18 14l.800 2.200L21 17l-2.200.800L18 20l-.800-2.200L15 17l2.200-.800z"/></symbol>
+    <symbol id="i-extend-before" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M5 5v14M19 12H9M13 8l-4 4 4 4"/></symbol>
+    <symbol id="i-extend-after" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M19 5v14M5 12h10M11 8l4 4-4 4"/></symbol>
+    <symbol id="i-link" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M10 14a4 4 0 0 0 5.700 0l3-3a4 4 0 0 0-5.700-5.700l-1 1M14 10a4 4 0 0 0-5.700 0l-3 3a4 4 0 0 0 5.700 5.700l1-1"/></symbol>
+    <symbol id="i-expand" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5"/></symbol>
+    <symbol id="i-upscale" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M4 20h7v-7H4zM14 4h6v6M20 4l-7 7"/></symbol>
+    <symbol id="i-music" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V6l10-2v12"/><circle cx="6.500" cy="18" r="2.500"/><circle cx="16.500" cy="16" r="2.500"/></g></symbol>
+    <symbol id="i-voice" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.500 11a6.500 6.500 0 0 0 13 0M12 17.500V21"/></g></symbol>
+    <symbol id="i-effects" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M13 3 5 13.500h6L10 21l8-10.500h-6z"/></symbol>
+    <symbol id="i-upload" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M12 16V5M7.500 9.500 12 5l4.500 4.500M5 19h14"/></symbol>
     <symbol id="i-play" viewBox="0 0 24 24"><path fill="currentColor" d="M8 5.5v13l10.5-6.5z"/></symbol>
     <symbol id="i-pause" viewBox="0 0 24 24"><path fill="currentColor" d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z"/></symbol>
     <symbol id="i-back" viewBox="0 0 24 24"><path fill="currentColor" d="M6 5h2v14H6zM19 5.5v13L9.5 12z"/></symbol>
     <symbol id="i-fwd" viewBox="0 0 24 24"><path fill="currentColor" d="M16 5h2v14h-2zM5 5.5v13l9.5-6.5z"/></symbol>
     <symbol id="i-undo" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M9 7 4 12l5 5M4 12h10a6 6 0 0 1 0 12"/></symbol>
     <symbol id="i-redo" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="m15 7 5 5-5 5M20 12H10a6 6 0 0 0 0 12"/></symbol>
-    <symbol id="i-blade" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M12 3v18M7 7l5-4 5 4"/></symbol>
+    <symbol id="i-blade" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><path d="M8.1 7.5 20 18M8.1 16.5 20 6"/></g></symbol>
     <symbol id="i-delete" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/></symbol>
     <symbol id="i-zoom-in" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M10.5 4.5a6 6 0 1 1 0 12 6 6 0 0 1 0-12zM15 15l5 5M10.5 8v5M8 10.5h5"/></symbol>
     <symbol id="i-zoom-out" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M10.5 4.5a6 6 0 1 1 0 12 6 6 0 0 1 0-12zM15 15l5 5M8 10.5h5"/></symbol>
@@ -31,7 +46,7 @@
 <div id="landing" class="landing" hidden>
   <header class="landing-head">
     <svg class="mark" aria-hidden="true"><use href="#i-mark"/></svg>
-    <span class="brand">MovieCrew</span>
+    <span class="brand">Movie<b>Crew</b></span>
   </header>
   <main class="landing-body">
     <h1>Final edit</h1>
@@ -58,6 +73,9 @@
     <div class="tool-group" aria-label="Edit">
       <button type="button" class="icon" id="blade" aria-label="Blade at playhead" title="Blade at playhead (⌘B)"><svg aria-hidden="true"><use href="#i-blade"/></svg></button>
       <button type="button" class="icon" id="delete" aria-label="Delete selected clip" title="Delete selected clip (Delete)"><svg aria-hidden="true"><use href="#i-delete"/></svg></button>
+    </div>
+    <div class="tool-group" aria-label="AI tools">
+      <button type="button" class="ai-button" id="ai-tools" aria-haspopup="menu" title="Extend, connect, regenerate, expand or upscale the selected clip"><svg aria-hidden="true"><use href="#i-sparkles"/></svg><span>Make more</span></button>
     </div>
     <div class="tool-group" aria-label="Timeline zoom">
       <button type="button" class="icon" id="zoom-out" aria-label="Zoom out" title="Zoom out (⌘−)"><svg aria-hidden="true"><use href="#i-zoom-out"/></svg></button>
@@ -94,6 +112,9 @@
       <span id="export-status" class="export-status"></span>
       <a id="export-link" class="export-link" hidden>Download</a>
     </div>
+    <div class="tool-group">
+      <button type="button" class="icon" id="theme-toggle" aria-label="Switch to the black theme" title="Switch theme"><svg class="when-light" aria-hidden="true"><use href="#i-moon"/></svg><svg class="when-dark" aria-hidden="true"><use href="#i-sun"/></svg></button>
+    </div>
     <div class="tool-group help-group">
       <button type="button" class="icon help" id="help-toggle" aria-expanded="false" aria-controls="help" aria-label="Keyboard shortcuts" title="Keyboard shortcuts">?</button>
       <div id="help" class="help-popover" role="dialog" aria-label="Keyboard shortcuts" hidden>
@@ -106,13 +127,36 @@
 
   <main class="workspace">
     <section id="browser" class="panel browser" aria-labelledby="browser-title">
-      <h2 id="browser-title" class="panel-title">Media</h2>
+      <div class="media-head">
+        <h2 id="browser-title" class="panel-title">Media</h2>
+        <div class="media-tabs" role="tablist" aria-label="Kind of media">
+          <button type="button" role="tab" id="tab-videos" aria-selected="true" aria-controls="videos-pane">Videos</button>
+          <button type="button" role="tab" id="tab-sounds" aria-selected="false" aria-controls="sounds-pane">Sounds</button>
+        </div>
+      </div>
+      <div id="videos-pane" class="media-pane" role="tabpanel" aria-labelledby="tab-videos">
+      <div id="ai-jobs" class="ai-jobs" aria-live="polite" hidden>
+        <h3><svg aria-hidden="true"><use href="#i-sparkles"/></svg>Made with AI</h3>
+        <ul id="ai-job-list"></ul>
+      </div>
       <ul id="browser-list" class="browser-list" role="listbox" aria-label="Finished videos"></ul>
       <p id="browser-empty" class="empty" hidden></p>
       <div class="browser-actions">
         <button type="button" id="append">Append to storyline</button>
         <button type="button" id="insert">Insert at playhead</button>
         <button type="button" id="add-take">Add as take to selected clip</button>
+      </div>
+      </div>
+      <div id="sounds-pane" class="media-pane" role="tabpanel" aria-labelledby="tab-sounds" hidden>
+        <ul id="sound-list" class="browser-list" role="listbox" aria-label="Sound files"></ul>
+        <p id="sound-empty" class="empty" hidden>No sounds yet. Upload music, a voice recording or an effect to put under your film.</p>
+        <div class="browser-actions">
+          <button type="button" id="sound-upload" class="sound-upload"><svg aria-hidden="true"><use href="#i-upload"/></svg>Upload a sound</button>
+          <input type="file" id="sound-file" accept="audio/*,.mp3,.wav,.m4a,.aac,.ogg,.flac" hidden>
+          <button type="button" id="add-music" data-kind="music"><svg aria-hidden="true"><use href="#i-music"/></svg>Add as music</button>
+          <button type="button" id="add-dialogue" data-kind="dialogue"><svg aria-hidden="true"><use href="#i-voice"/></svg>Add as dialogue</button>
+          <button type="button" id="add-effects" data-kind="effects"><svg aria-hidden="true"><use href="#i-effects"/></svg>Add as an effect</button>
+        </div>
       </div>
     </section>
 
@@ -142,6 +186,7 @@
     <section id="inspector" class="panel inspector" aria-labelledby="inspector-title">
       <h2 id="inspector-title" class="panel-title">Inspector</h2>
       <div id="inspector-body"></div>
+      <div id="sound-inspector" class="sound-inspector" hidden></div>
     </section>
 
     <section id="timeline" class="timeline" aria-label="Timeline">
@@ -149,6 +194,11 @@
         <div id="tl-content" class="tl-content">
           <canvas id="tl-ruler" class="tl-ruler" aria-label="Time ruler: drag to move the playhead"></canvas>
           <div id="tl-track" class="tl-track" role="listbox" aria-label="Primary storyline" aria-orientation="horizontal"></div>
+          <div id="tl-lanes" class="tl-lanes" role="group" aria-label="Sound">
+            <div class="tl-lane" data-kind="music" role="listbox" aria-label="Music"><span class="tl-lane-name" title="Music"><svg aria-hidden="true"><use href="#i-music"/></svg></span></div>
+            <div class="tl-lane" data-kind="dialogue" role="listbox" aria-label="Dialogue"><span class="tl-lane-name" title="Dialogue"><svg aria-hidden="true"><use href="#i-voice"/></svg></span></div>
+            <div class="tl-lane" data-kind="effects" role="listbox" aria-label="Effects"><span class="tl-lane-name" title="Effects"><svg aria-hidden="true"><use href="#i-effects"/></svg></span></div>
+          </div>
           <div id="tl-marker" class="tl-marker" hidden></div>
           <div id="tl-skimmer" class="tl-skimmer" hidden></div>
           <div id="tl-playhead" class="tl-playhead"><span class="tl-playhead-cap"></span></div>
@@ -158,6 +208,52 @@
     </section>
   </main>
 
+  <div id="clip-menu" class="clip-menu" role="menu" aria-label="Clip actions" hidden>
+    <div class="clip-menu-title"><strong id="clip-menu-name">Clip</strong><span id="clip-menu-detail"></span></div>
+    <button type="button" role="menuitem" id="menu-blade"><span class="menu-icon" aria-hidden="true"><svg><use href="#i-blade"/></svg></span><span class="menu-text"><strong>Cut at the playhead</strong><small>Split the clip in two there</small></span><kbd hidden></kbd></button>
+    <button type="button" role="menuitem" id="menu-take"><span class="menu-icon" aria-hidden="true"><svg><use href="#i-take"/></svg></span><span class="menu-text"><strong>Next take</strong><small>Switch to this clip’s other take</small></span><kbd hidden></kbd></button>
+    <button type="button" role="menuitem" id="menu-mute"><span class="menu-icon" aria-hidden="true"><svg><use href="#i-sound"/></svg></span><span class="menu-text"><strong>Mute</strong><small>Silence this clip</small></span><kbd hidden></kbd></button>
+    <hr role="separator">
+    <p class="menu-group">Make more with AI</p>
+    <button type="button" role="menuitem" id="menu-extend-before" data-tone="ai"><span class="menu-icon" aria-hidden="true"><svg><use href="#i-extend-before"/></svg></span><span class="menu-text"><strong>Extend before</strong><small>Generate what happens just before</small></span></button>
+    <button type="button" role="menuitem" id="menu-extend-after" data-tone="ai"><span class="menu-icon" aria-hidden="true"><svg><use href="#i-extend-after"/></svg></span><span class="menu-text"><strong>Extend after</strong><small>Generate what happens next</small></span></button>
+    <button type="button" role="menuitem" id="menu-connect" data-tone="ai"><span class="menu-icon" aria-hidden="true"><svg><use href="#i-link"/></svg></span><span class="menu-text"><strong>Connect to the next clip</strong><small>Generate a bridge between the two</small></span></button>
+    <button type="button" role="menuitem" id="menu-regenerate" data-tone="ai"><span class="menu-icon" aria-hidden="true"><svg><use href="#i-sparkles"/></svg></span><span class="menu-text"><strong>Regenerate</strong><small>Make this shot again as a new take</small></span></button>
+    <button type="button" role="menuitem" id="menu-expand" data-tone="ai"><span class="menu-icon" aria-hidden="true"><svg><use href="#i-expand"/></svg></span><span class="menu-text"><strong>Expand the canvas</strong><small>Paint new picture around it</small></span></button>
+    <button type="button" role="menuitem" id="menu-upscale" data-tone="ai"><span class="menu-icon" aria-hidden="true"><svg><use href="#i-upscale"/></svg></span><span class="menu-text"><strong>Upscale</strong><small>Sharper and larger</small></span></button>
+    <hr role="separator">
+    <button type="button" role="menuitem" id="menu-delete" data-tone="danger"><span class="menu-icon" aria-hidden="true"><svg><use href="#i-delete"/></svg></span><span class="menu-text"><strong>Delete clip</strong><small>The film closes the gap</small></span><kbd hidden></kbd></button>
+  </div>
+  <dialog id="ai-dialog" class="ai-dialog" aria-labelledby="ai-title">
+    <form id="ai-form" method="dialog">
+      <header class="ai-head">
+        <span class="ai-badge" aria-hidden="true"><svg><use id="ai-icon" href="#i-sparkles"/></svg></span>
+        <div><h2 id="ai-title">Make more with AI</h2><p id="ai-intro"></p></div>
+      </header>
+      <div id="ai-frames" class="ai-frames" hidden>
+        <figure><img id="ai-frame-a" alt=""><figcaption id="ai-frame-a-label"></figcaption></figure>
+        <figure id="ai-frame-b-box" hidden><img id="ai-frame-b" alt=""><figcaption id="ai-frame-b-label"></figcaption></figure>
+      </div>
+      <label id="ai-prompt-box" class="ai-field"><span id="ai-prompt-label">What happens</span><textarea id="ai-prompt" rows="3"></textarea></label>
+      <div id="ai-generate" class="ai-row">
+        <label class="ai-field ai-wide"><span>Model</span><select id="ai-model"></select></label>
+        <label class="ai-field"><span>Length</span><select id="ai-seconds"></select></label>
+        <label class="ai-field"><span>Quality</span><select id="ai-resolution"></select></label>
+        <label class="ai-field"><span>Shape</span><select id="ai-ratio"></select></label>
+      </div>
+      <label id="ai-audio-box" class="ai-check"><input type="checkbox" id="ai-audio"> Make sound too</label>
+      <div id="ai-upscale" class="ai-row" hidden>
+        <label class="ai-field"><span>Size</span><select id="ai-factor"><option value="1.5">1.5× larger</option><option value="2" selected>2× larger</option><option value="2.5">2.5× larger</option><option value="3">3× larger</option></select></label>
+        <label class="ai-field ai-wide"><span>Style</span><select id="ai-mode"><option value="0">Precise · keep the detail</option><option value="1">Creative · add detail</option></select></label>
+      </div>
+      <label id="ai-keep-box" class="ai-check" hidden><input type="checkbox" id="ai-keep" checked> Keep the original picture in the centre</label>
+      <p id="ai-note" class="ai-note" role="status"></p>
+      <footer class="ai-foot">
+        <button type="button" id="ai-cancel">Cancel</button>
+        <button type="submit" class="primary" id="ai-submit" disabled>Generate</button>
+      </footer>
+    </form>
+  </dialog>
   <footer class="statusbar">
     <span id="status" class="status" role="status" aria-live="polite"></span>
     <span id="selection-info" class="selection-info"></span>

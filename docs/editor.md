@@ -1,5 +1,45 @@
 # Movie editor
 
+## One editor
+
+The film is edited in one place: the timeline editor at `/edit?project=<id>`.
+The studio's **Final edit** step and its "Next: Final edit" button open it, and
+**Add to final edit** on a finished shot appends that video to the timeline.
+
+Right-click a clip (or select it and press **Make more** in the toolbar) for
+the AI tools that used to live in the studio's own cut view:
+
+| Tool | What it makes | When it is ready |
+| --- | --- | --- |
+| Extend before / after | A new clip that ends on the clip's first frame, or starts on its last | Insert before / after the clip |
+| Connect to the next clip | A bridge from this clip's last frame to the next clip's first | Insert between the two |
+| Regenerate | The same shot again | Added as a take and switched to |
+| Expand the canvas | New picture around the clip, to fill the film's shape | Added as a take and switched to |
+| Upscale | A sharper, larger copy | Added as a take and switched to |
+
+Each tool only starts a job. The result appears under **Made with AI** in the
+Media panel; the film does not change until you press its button there, and
+that change is one undoable step. "Not now" leaves the video in Media. Jobs in
+flight are remembered in the browser, so a reload picks them up.
+
+### Sound
+
+Under the picture the timeline has three sound rows: **Music**, **Dialogue**
+and **Effects**. In the Media panel, switch to **Sounds**, upload a file, put
+the playhead where it should start and choose which row it goes in.
+
+- Drag a sound to move it; drag either end to trim it.
+- Music stays at its place in the film. Dialogue and effects follow the shot
+  under them, so they move with it when the cut changes.
+- Select a sound for its volume, mute, fade in and fade out. Music is added
+  at −10 dB so it sits under speech. "End with the film" trims a sound that
+  runs past the last shot and gives it a 1.5 s fade out.
+- Sound plays with the picture in the editor and is mixed into the export.
+  Anything past the last shot is not heard.
+
+The sections below describe the server side of these tools and the older cut
+view they came from.
+
 The Final edit workspace previews the saved cut and supports trim in/out, split,
 reorder, mute, removal and in-session undo. The + buttons insert library videos,
 uploaded videos or new generations. Continue previous clip extracts its **trimmed**

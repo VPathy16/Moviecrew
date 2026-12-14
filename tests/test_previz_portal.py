@@ -4,6 +4,7 @@ Blender is replaced by a fake that writes a small real MP4 with ffmpeg, so
 everything downstream (probe, listing, serving, sequences, proxies) runs for
 real. One test at the end uses the real Blender, and is skipped without it.
 """
+import math
 import importlib
 import json
 import shutil
@@ -274,6 +275,95 @@ def test_the_same_request_id_returns_the_same_item_and_renders_once(setup):
 
 
 # ---- when Blender is missing or fails ---------------------------------------------
+
+# ---- the animatic: every shot's written camera ----------------------------------------------
+
+
+def test_the_animatic_renders_every_shot_from_its_written_camera(setup):
+    client, blender, session, _ = setup
+    shots = [shot for scene in session.project.scenes for shot in scene.shots]
+    answer = client.post('/api/projects/film-a/animatic', json={})
+    assert answer.status_code == 200, answer.text
+    body = answer.json()
+    assert [entry['shot_id'] for entry in body['shots']] == [shot.id for shot in shots]
+    assert body['started'] == len(shots) == len(blender.calls)
+    for entry, shot, made in zip(body['shots'], shots, blender.calls):
+        assert made['blocking'].shot_id == shot.id
+        assert made['blocking'].frame_count == round(min(15, shot.duration_s) * pv.FPS)
+        assert entry['item']['previz'] is True and entry['item']['animatic']
+        assert entry['item']['camera']['written'] == {'camera_move': shot.camera_move, 'lens': shot.lens, 'framing': shot.framing}
+    # They are ordinary finished videos of their shots.
+    listed = {item['id']: item for item in client.get('/api/projects/film-a/videos').json()['items']}
+    for entry in body['shots']:
+        assert listed[entry['item']['id']]['status'] == 'complete' and listed[entry['item']['id']]['video_url']
+
+
+def test_the_animatic_aims_at_what_each_shot_size_frames(setup):
+    """A close-up aimed at the top of the head cut the face off the bottom of the frame."""
+    from types import SimpleNamespace
+    from moviecrew.blocking import block_shot, look_at_rotation
+    assert pv.aim_height('Close-up on her hands') == pv.aim_height('extreme close-up') == 1.57
+    assert pv.aim_height('medium close-up, low angle') == 1.45
+    assert pv.aim_height('wide, low angle') == 0.85
+    assert pv.aim_height('') == pv.aim_height('something unreadable') == pv.AIM_HEIGHT_M['medium']
+    assert set(pv.AIM_HEIGHT_M) == {phrase for phrase, _ in pv.FRAMING_DISTANCE_M}
+
+    client, blender, session, _ = setup
+    shot = session.project.scenes[0].shots[0]
+    shot.framing, shot.camera_move = 'close-up', 'static'
+    client.post('/api/projects/film-a/animatic', json={'shot_ids': [shot.id]})
+    start = blender.calls[-1]['blocking'].keyframes[0]
+    assert start.rotation_euler == look_at_rotation(start.location, (0.0, 0.0, 1.57))
+    # The head (1.44 m to 1.70 m) sits inside the frame of a 50 mm lens at this distance, top and bottom.
+    half_view = math.hypot(start.location[0], start.location[1]) * (36 / 16 * 9 / 2) / 50
+    assert 1.57 - half_view < 1.44 and 1.70 < 1.57 + half_view
+    old = block_shot(SimpleNamespace(id='x', duration_s=1, camera_move='static', lens='', framing='close-up')).keyframes[0]
+    assert old.rotation_euler != start.rotation_euler
+
+
+def test_asking_again_renders_only_shots_whose_camera_changed(setup):
+    client, blender, session, _ = setup
+    first = client.post('/api/projects/film-a/animatic', json={}).json()
+    again = client.post('/api/projects/film-a/animatic', json={}).json()
+    assert again['started'] == 0 and len(blender.calls) == first['started']
+    assert [entry['item']['id'] for entry in again['shots']] == [entry['item']['id'] for entry in first['shots']]
+    assert all(entry['item']['status'] == 'complete' for entry in again['shots'])
+
+    shot = session.project.scenes[0].shots[0]
+    shot.camera_move = 'slow orbit left'
+    changed = client.post('/api/projects/film-a/animatic', json={}).json()
+    assert changed['started'] == 1
+    assert changed['shots'][0]['item']['id'] != first['shots'][0]['item']['id']
+    assert [entry['item']['id'] for entry in changed['shots'][1:]] == [entry['item']['id'] for entry in first['shots'][1:]]
+
+
+def test_the_animatic_can_cover_chosen_shots_and_refuses_unknown_ones(setup):
+    client, blender, session, _ = setup
+    shot = session.project.scenes[0].shots[-1]
+    one = client.post('/api/projects/film-a/animatic', json={'shot_ids': [shot.id], 'aspect_ratio': '9:16'}).json()
+    assert [entry['shot_id'] for entry in one['shots']] == [shot.id]
+    assert (blender.calls[0]['width'], blender.calls[0]['height']) == pv.SIZES['9:16']
+    assert client.post('/api/projects/film-a/animatic', json={'shot_ids': ['nope']}).status_code == 404
+    assert client.post('/api/projects/film-a/animatic', json={'frames': 3}).status_code == 422
+    assert client.post('/api/projects/no-such-film/animatic', json={}).status_code == 404
+
+
+def test_the_animatic_needs_blender_and_a_failed_shot_is_retried(setup, monkeypatch):
+    client, blender, _, _ = setup
+    monkeypatch.setattr(pv, 'find_blender', lambda: None)
+    refused = client.post('/api/projects/film-a/animatic', json={})
+    assert refused.status_code == 503 and 'Blender' in refused.json()['detail']
+    assert client.get('/api/projects/film-a/videos').json()['items'] == []
+
+    monkeypatch.setattr(pv, 'find_blender', lambda: '/fake/blender')
+    blender.fail = PrevizError('Blender could not render this previz.')
+    failed = client.post('/api/projects/film-a/animatic', json={}).json()
+    assert failed['started'] == len(failed['shots'])
+    blender.fail = None
+    retried = client.post('/api/projects/film-a/animatic', json={}).json()
+    assert retried['started'] == len(retried['shots'])
+    assert all(client.get(f"/api/projects/film-a/previz/{entry['item']['id']}").json()['status'] == 'complete' for entry in retried['shots'])
+
 
 def test_no_blender_answers_503_and_creates_nothing(setup, monkeypatch):
     client, blender, _, _ = setup

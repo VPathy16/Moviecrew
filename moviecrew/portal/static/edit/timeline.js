@@ -23,7 +23,7 @@ const MIN_PX_PER_FRAME = 0.005;
 const TAIL_PX = 240; // empty room after the last clip
 const DRAG_THRESHOLD_PX = 4;
 
-export function createTimeline({ elements, transport, media, labels, getSequence, getSelected, select, edit }) {
+export function createTimeline({ elements, transport, media, labels, getSequence, getSelected, select, edit, onRender = () => {} }) {
   const { scroll, content, ruler, track, marker, skimmer, playhead, empty } = elements;
   let pxPerFrame = 2;
   let fitted = false; // zoom follows the window until the user zooms
@@ -88,19 +88,21 @@ export function createTimeline({ elements, transport, media, labels, getSequence
     const left = scroll.scrollLeft;
     const first = Math.max(0, Math.floor(left / pxPerFrame / minor) * minor);
     const last = (left + width) / pxPerFrame;
+    const theme = getComputedStyle(document.documentElement);
+    const ink = name => theme.getPropertyValue(name).trim();
     ctx.font = '11px ui-monospace, Menlo, monospace';
     ctx.textBaseline = 'top';
     const total = duration(sequence);
     for (let frame = first; frame <= last; frame += minor) {
       const x = Math.round(frame * pxPerFrame - left) + 0.5;
       const major = frame % step === 0;
-      ctx.strokeStyle = frame <= total ? (major ? '#a5abb5' : '#5a606a') : '#3a3f47';
+      ctx.strokeStyle = frame <= total ? (major ? ink('--ruler-major') : ink('--ruler-minor')) : ink('--ruler-off');
       ctx.beginPath();
       ctx.moveTo(x, major ? height - 12 : height - 6);
       ctx.lineTo(x, height);
       ctx.stroke();
       if (major) {
-        ctx.fillStyle = frame <= total ? '#a5abb5' : '#5a606a';
+        ctx.fillStyle = frame <= total ? ink('--ruler-text') : ink('--ruler-minor');
         ctx.fillText(formatTimecode(frame, rate), x + 3, 4);
       }
     }
@@ -232,6 +234,7 @@ export function createTimeline({ elements, transport, media, labels, getSequence
     empty.hidden = items.length > 0;
     drawRuler();
     movePlayhead();
+    onRender();
   }
 
   function updateSelection(selected = getSelected()) {
@@ -478,6 +481,9 @@ export function createTimeline({ elements, transport, media, labels, getSequence
 
   return {
     render,
+    get scale() {
+      return pxPerFrame;
+    },
     updateSelection: () => updateSelection(),
     zoomIn: () => {
       fitted = false;

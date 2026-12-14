@@ -20,6 +20,9 @@ import { createTimeline } from './timeline.js';
 import { createBrowser } from './browser.js';
 import { createInspector } from './inspector.js';
 import { installKeys, renderHelp } from './keys.js';
+import { createClipMenu } from './menu.js';
+import { createAiTools } from './ai.js';
+import { createSound } from './sound.js';
 
 const $ = (id) => document.getElementById(id);
 const EXPORT_POLL_MS = 2000;
@@ -156,6 +159,7 @@ async function startEditor(project) {
   function select(id) {
     if (selectedClip === id) return;
     selectedClip = id;
+    if (id) sound.clearSelection();
     timeline.updateSelection();
     inspector.render();
     updateToolbar();
@@ -186,7 +190,38 @@ async function startEditor(project) {
     getSelected: () => selectedClip,
     select,
     edit,
+    onRender: () => sound.render(),
   });
+
+  // Sound rows under the picture, the Sounds tab in Media and their inspector.
+  const sound = createSound({
+    project,
+    elements: {
+      lanes: $('tl-lanes'),
+      list: $('sound-list'),
+      empty: $('sound-empty'),
+      upload: $('sound-upload'),
+      file: $('sound-file'),
+      addButtons: { music: $('add-music'), dialogue: $('add-dialogue'), effects: $('add-effects') },
+      inspector: $('sound-inspector'),
+    },
+    transport,
+    getScale: () => timeline.scale,
+    getSequence,
+    edit,
+    setStatus: (text, tone) => setStatus(text, tone),
+    newId,
+    onSelect: () => select(null),
+    onChange: () => updateToolbar(),
+  });
+  for (const [tab, pane] of [['tab-videos', 'videos-pane'], ['tab-sounds', 'sounds-pane']]) {
+    $(tab).addEventListener('click', () => {
+      for (const [otherTab, otherPane] of [['tab-videos', 'videos-pane'], ['tab-sounds', 'sounds-pane']]) {
+        $(otherTab).setAttribute('aria-selected', otherTab === tab ? 'true' : 'false');
+        $(otherPane).hidden = otherPane !== pane;
+      }
+    });
+  }
 
   const inspector = createInspector({
     body: $('inspector-body'),
@@ -247,7 +282,9 @@ async function startEditor(project) {
     const sequence = store.sequence;
     $('undo').disabled = !store.canUndo;
     $('redo').disabled = !store.canRedo;
-    $('delete').disabled = !selectedClip;
+    $('delete').disabled = !selectedClip && !sound.selected;
+    $('inspector-body').hidden = Boolean(sound.selected);
+    $('ai-tools').disabled = !selectedClip;
     $('blade').disabled = !sequence || !bladeTarget(sequence, transport.playhead);
     $('export').disabled = !sequence || !sequence.primary.length || exportState.busy;
     if (sequence) {
@@ -286,6 +323,10 @@ async function startEditor(project) {
     edit([{ op: 'split_clip', clip_id: target.clip_id, frame: target.frame, new_id: newId() }], 'Blade');
   }
   async function deleteClip() {
+    if (sound.selected) {
+      await sound.deleteSelected();
+      return;
+    }
     const sequence = store.sequence;
     if (!selectedClip || clipIndex(sequence, selectedClip) < 0) return;
     const index = clipIndex(sequence, selectedClip);
@@ -454,6 +495,43 @@ async function startEditor(project) {
     scheduleRender();
   });
 
+  // ---- right-click menu ----------------------------------------------------------------------
+  const describeClip = (clip) => {
+    const index = clipIndex(store.sequence, clip.id);
+    const take = clip.takes[clip.active];
+    const frames = take.source_out - take.source_in;
+    return { name: labels.get(take.media_id)?.code ?? `Clip ${index + 1}`, detail: `Clip ${index + 1} · ${(frames * store.sequence.rate.den / store.sequence.rate.num).toFixed(1)}s` };
+  };
+  const ai = createAiTools({
+    project,
+    getSequence,
+    getItem: (id) => items.find((item) => item.id === id) ?? null,
+    describe: describeClip,
+    loadVideos: () => loadVideos(),
+    framesFor,
+    edit,
+    select,
+    setStatus,
+    newId,
+  });
+  const clipMenu = createClipMenu({
+    track: $('tl-track'),
+    getClip: (id) => store.sequence.primary.find((clip) => clip.id === id) ?? null,
+    describe: describeClip,
+    select,
+    actions: {
+      blade,
+      cycleTake,
+      deleteClip,
+      setMute: (id, mute) => edit([{ op: 'set_clip_mute', clip_id: id, mute }], mute ? 'Mute clip' : 'Unmute clip'),
+      ai: (tool, id) => ai.open(tool, id),
+      hasNext: (id) => clipIndex(store.sequence, id) < store.sequence.primary.length - 1,
+    },
+  });
+  $('ai-tools').addEventListener('click', () => {
+    if (selectedClip) clipMenu.openFor(selectedClip, $('ai-tools'));
+  });
+
   // ---- keys ---------------------------------------------------------------------------------
   installKeys(document, {
     toggle: () => transport.toggle(),
@@ -503,7 +581,7 @@ async function startEditor(project) {
     }
   }
 
-  await loadVideos();
+  await Promise.all([loadVideos(), sound.load()]);
   const opened = await store.load();
   if (!opened.ok) {
     setStatus(`Could not open the edit: ${opened.message}`, 'error');
@@ -512,6 +590,7 @@ async function startEditor(project) {
   timeline.zoomFit();
   const first = clipAt(store.sequence, 0);
   if (first) select(first.clip.id);
+  ai.restore();
   scheduleRender();
 }
 

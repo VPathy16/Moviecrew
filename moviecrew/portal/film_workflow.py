@@ -107,7 +107,7 @@ def folder(project):
 
 
 def public(item):
-    data = {k: v for k, v in item.items() if k not in {'path', 'source_path', 'end_source_path', 'provider_url', 'spec', 'reference_paths', 'fal_status_url', 'fal_response_url'}}
+    data = {k: v for k, v in item.items() if k not in {'path', 'source_path', 'end_source_path', 'camera_reference_path', 'provider_url', 'spec', 'reference_paths', 'fal_status_url', 'fal_response_url'}}
     url = f"/api/projects/{item['project']}/film-media/{item['id']}" if item.get('path') and item['status'] == 'complete' else None
     # A sound item says so in its key, so code that plays every `video_url` never gets one.
     data['audio_url' if item['kind'] == 'audio' else 'video_url'] = url
@@ -320,6 +320,38 @@ class VideoRequest(BaseModel):
     audio: bool = False
     regenerate_of: RegenerateTarget | None = None
     connect_of: ConnectTarget | None = None
+    # A finished previz of this film (see previz.py) whose camera the video
+    # should follow. Only with reference_mode 'shot' and no end_frame_id: the
+    # storyboard image then travels as a reference next to the previz rather
+    # than as a pinned first frame, because a provider that is handed a
+    # frame ignores reference inputs.
+    camera_reference_id: str = Field(default='', max_length=64)
+
+
+# Appended to the prompt of a video that follows a previz, so the model takes
+# the camera from it and nothing else.
+CAMERA_REFERENCE_PROMPT = (' Follow the camera position, framing and camera movement of the reference video exactly. '
+                           'The reference video is a grey-box camera rehearsal: do not copy its stand-in figure, '
+                           'checkered floor or plain sky; take the look, characters and setting from the reference image and this description.')
+
+
+def camera_reference(project, req, caps):
+    """The previz item a request asks the camera to follow, or None; 400 when it cannot be used."""
+    if not req.camera_reference_id:
+        return None
+    if req.reference_mode != 'shot' or req.end_frame_id:
+        raise HTTPException(400, 'A camera preview can only guide a video made from one storyboard image')
+    if req.anchor_position != 'first_frame':
+        raise HTTPException(400, 'A camera preview cannot guide an extension that must end on a frame')
+    try:
+        item = get(project, req.camera_reference_id)
+    except HTTPException:
+        item = None
+    if not item or not item.get('previz') or item.get('status') != 'complete' or not item.get('path') or not Path(item['path']).is_file():
+        raise HTTPException(400, 'Choose a finished camera preview from this film')
+    if not caps.supports_video_reference:
+        raise HTTPException(400, 'This model cannot follow a camera preview. Choose one that accepts a reference video.')
+    return item
 
 
 def frame_positions(client, model):
@@ -413,6 +445,11 @@ def prepare(project, req):
         raise HTTPException(400, 'Create a real storyboard image before using paid video generation')
     spec = ShotSpec(shot_id=req.shot_id, prompt=req.prompt, duration_s=req.duration_s,
                     aspect_ratio=req.aspect_ratio, resolution=req.resolution, generate_audio=req.audio)
+    previz = camera_reference(project, req, caps)
+    if previz:
+        # Only a marker here, so estimates price the video input; the real URL is made at submission.
+        spec.reference_video = previz['path']
+        spec.prompt = req.prompt + CAMERA_REFERENCE_PROMPT
     return client, frame, spec, end_frame
 
 
@@ -432,6 +469,7 @@ def models(project: str):
                        'duration_max': c.max_duration_s, 'durations': c.supported_durations, 'ratios': c.supported_aspect_ratios or ['16:9'],
                        'resolutions': c.supported_resolutions or ['720p'], 'audio': c.supports_audio,
                        'frame_positions': frame_positions(client, model['id']),
+                       'camera_reference': bool(c.supports_video_reference),
                        'character_references': model['id'] in CHARACTER_VIDEO_MODELS})
     return {'models': result, 'offline': client.name == 'fake'}
 
@@ -474,6 +512,8 @@ def create_video(project: str, req: VideoRequest):
                 'connect_of': req.connect_of.model_dump() if req.connect_of else None,
                 'model': req.model, 'backend': client.name, 'source_path': frame.image_path if req.reference_mode == 'shot' else '',
                 'end_source_path': end_frame.image_path if end_frame else '',
+                'camera_reference_id': req.camera_reference_id if spec.reference_video else '',
+                'camera_reference_path': spec.reference_video or '',
                 'reference_mode': req.reference_mode, 'reference_ids': req.reference_ids if req.reference_mode == 'character' else [],
                 'reference_paths': [next(r['path'] for r in session(project).image_references if r['id'] == rid) for rid in req.reference_ids] if req.reference_mode == 'character' else [],
                 'spec': asdict(spec), 'duration_s': req.duration_s, 'created': time.time(), 'offline': client.name == 'fake'}
@@ -567,6 +607,13 @@ def work(project, item_id):
                     spec.reference_images = [asset.url]
                     spec.first_frame = asset.url if item.get('anchor_position', 'first_frame') == 'first_frame' else None
                     spec.last_frame = asset.url if item.get('anchor_position') == 'last_frame' else None
+                    spec.reference_video = None
+                    if item.get('camera_reference_path'):
+                        # Following a previz: the storyboard image and the previz both go
+                        # as references, with no pinned frame for the provider to prefer.
+                        previz = store.put_reference(item['camera_reference_path'], f"films/{project}/previz/{item['camera_reference_id']}.mp4")
+                        spec.reference_video = previz.url
+                        spec.first_frame = None
                     if item.get('end_source_path'):
                         end_mime = media_type(Path(item['end_source_path']).read_bytes())
                         end_suffix = {'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp'}[end_mime]
@@ -576,8 +623,9 @@ def work(project, item_id):
                         spec.last_frame = end_asset.url
                 # Persist non-secret input evidence, without expiring signed URLs.
                 item['input_evidence'] = {'mode': item.get('reference_mode', 'shot'),
-                                          'frame_images': 1 if item.get('reference_mode', 'shot') == 'shot' else 0,
-                                          'input_references': len(spec.reference_images) if item.get('reference_mode') == 'character' else 0}
+                                          'frame_images': 1 if item.get('reference_mode', 'shot') == 'shot' and not spec.reference_video else 0,
+                                          'input_references': len(spec.reference_images) if item.get('reference_mode') == 'character' or spec.reference_video else 0,
+                                          'reference_videos': 1 if spec.reference_video else 0}
                 item['status'] = 'submitting'
                 put(item)
                 job = client.submit(spec, model=item['model'])

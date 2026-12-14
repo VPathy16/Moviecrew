@@ -544,3 +544,75 @@ def test_friendly_provider_error_translates_the_known_seedance_rejection():
 
 def test_friendly_provider_error_passes_through_unknown_errors():
     assert flow._friendly_provider_error('the provider had some other problem') == ''
+
+
+def test_a_video_can_follow_a_camera_preview_as_a_reference_video(setup, monkeypatch):
+    """The previz and the storyboard image both travel as references, with no pinned frame."""
+    from types import SimpleNamespace
+    from moviecrew.render_openrouter import OpenRouterRenderClient
+    client, _, s, tmp = setup
+    calls = []
+
+    def transport(method, url, headers, body):
+        if url.endswith('/videos/models'):
+            shared = {'supported_durations': [5], 'supported_resolutions': ['480p'], 'supported_aspect_ratios': ['16:9'],
+                      'supported_frame_images': ['first_frame', 'last_frame']}
+            return {'data': [{'id': 'takes/video', **shared, 'input_modalities': [{'type': 'text'}, {'type': 'image'}, {'type': 'video'}]},
+                             {'id': 'frames/only', **shared, 'input_modalities': ['text', 'image']}]}
+        calls.append(body)
+        return {'error': 'deliberate test rejection', 'status': 'failed'}
+    provider = OpenRouterRenderClient(transport=transport)
+    monkeypatch.setattr(portal, '_render_client', lambda: (provider, None))
+    monkeypatch.setattr(flow, 'launch', lambda *args: None)
+    frame = next(v for v in s.versions if v.version_id == s.board[0].version_id)
+    frame.model = 'a/real-image-model'
+
+    models = {m['id']: m for m in client.get('/api/projects/film-a/video-models').json()['models']}
+    assert models['takes/video']['camera_reference'] is True and models['frames/only']['camera_reference'] is False
+
+    clip = tmp / 'previz.mp4'
+    clip.write_bytes(b'not really a video')
+    flow.put({'id': 'pv-1', 'project': 'film-a', 'kind': 'video', 'status': 'complete', 'previz': True, 'path': str(clip), 'duration_s': 5})
+    flow.put({'id': 'pv-queued', 'project': 'film-a', 'kind': 'video', 'status': 'queued', 'previz': True})
+    flow.put({'id': 'not-previz', 'project': 'film-a', 'kind': 'video', 'status': 'complete', 'path': str(clip), 'duration_s': 5})
+    flow.put({'id': 'pv-other', 'project': 'film-b', 'kind': 'video', 'status': 'complete', 'previz': True, 'path': str(clip), 'duration_s': 5})
+    req = {**request_for(s), 'model': 'takes/video', 'duration_s': 5, 'resolution': '480p', 'camera_reference_id': 'pv-1'}
+
+    for wrong in ({'camera_reference_id': 'pv-queued'}, {'camera_reference_id': 'not-previz'}, {'camera_reference_id': 'pv-other'},
+                  {'camera_reference_id': 'nope'}, {'model': 'frames/only'}, {'anchor_position': 'last_frame'},
+                  {'end_frame_id': frame.version_id}):
+        refused = client.post('/api/projects/film-a/videos', json={**req, **wrong})
+        assert refused.status_code == 400, wrong
+    assert client.post('/api/projects/film-a/video-estimate', json=req).status_code == 200
+    assert not calls
+
+    made = client.post('/api/projects/film-a/videos', json=req)
+    assert made.status_code == 200, made.text
+    assert made.json()['camera_reference_id'] == 'pv-1' and 'camera_reference_path' not in made.json()
+    assert made.json()['prompt'] == req['prompt']  # the person's words are kept as written
+
+    uploaded = []
+
+    class Store:
+        serves_public_urls = True
+        name = 'test'
+
+        def put_reference(self, path, key):
+            uploaded.append(key)
+            return SimpleNamespace(url='https://example.test/' + key)
+    monkeypatch.setattr(portal, '_asset_store', lambda: Store())
+    flow.work('film-a', req['request_id'])
+    assert len(calls) == 1 and len(uploaded) == 2
+    body = calls[0]
+    assert 'frame_images' not in body
+    assert [entry['type'] for entry in body['input_references']] == ['image_url', 'video_url']
+    assert body['input_references'][1]['video_url']['url'] == 'https://example.test/films/film-a/previz/pv-1.mp4'
+    assert body['prompt'].startswith(req['prompt']) and 'camera rehearsal' in body['prompt']
+    assert flow.get('film-a', req['request_id'])['input_evidence'] == {'mode': 'shot', 'frame_images': 0, 'input_references': 1, 'reference_videos': 1}
+
+    # Without a camera preview the same request still pins the storyboard image as the first frame.
+    plain = {**req, 'request_id': str(uuid.uuid4()), 'camera_reference_id': ''}
+    assert client.post('/api/projects/film-a/videos', json=plain).status_code == 200
+    flow.work('film-a', plain['request_id'])
+    assert calls[1]['frame_images'][0]['frame_type'] == 'first_frame' and 'input_references' not in calls[1]
+    assert 'camera rehearsal' not in calls[1]['prompt']

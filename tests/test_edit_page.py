@@ -142,6 +142,39 @@ def test_the_old_editor_is_still_served(setup):
     assert client.get('/studio').status_code == 200
 
 
+def test_the_studio_design_system_is_served(setup):
+    client = setup[0]
+    css = client.get('/studio.css')
+    assert css.status_code == 200 and css.headers['content-type'].startswith('text/css')
+    assert '/fonts/inter.woff2' in css.text
+    assert client.get('/fonts/inter.woff2').status_code == 200
+    assert '/fonts/bricolage.woff2' in css.text
+    # Both themes are defined, and both pages carry the switch.
+    assert ':root[data-theme=dark]' in css.text
+    assert 'id="theme-toggle"' in client.get('/studio').text
+    assert 'id="theme-toggle"' in client.get('/edit?project=missing').text or 'id="theme-toggle"' in (EDIT_DIR / 'index.html').read_text()
+    assert client.get('/edit/static/theme.js').status_code == 200
+    assert client.get('/fonts/bricolage.woff2').status_code == 200
+    page = client.get('/studio').text
+    assert 'href="/studio.css"' in page
+    # Every icon the page asks for, in markup or from script, is in its sprite.
+    defined = set(re.findall(r'<symbol id="i-([a-z-]+)"', page))
+    asked = set(re.findall(r'href="#i-([a-z-]+)"', page)) | set(re.findall(r"icon\('([a-z-]+)'\)", page))
+    assert asked and asked <= defined, asked - defined
+
+
+def test_the_timeline_has_a_right_click_menu(setup):
+    client = setup[0]
+    page = (EDIT_DIR / 'index.html').read_text()
+    for row in ('menu-blade', 'menu-take', 'menu-mute', 'menu-delete'):
+        assert f'id="{row}"' in page
+    # Every row carries an icon that exists in the page's sprite.
+    menu = page[page.index('id="clip-menu"'):page.index('<dialog')]
+    icons = set(re.findall(r'<use href="#(i-[a-z-]+)"', menu))
+    assert len(icons) == 10 and all(f'<symbol id="{name}"' in page for name in icons)
+    assert client.get('/edit/static/menu.js').status_code == 200
+
+
 def test_javascript_tests_pass():
     node = shutil.which('node')
     if node is None:
@@ -157,3 +190,54 @@ def test_javascript_tests_pass():
     assert re.search(r'^# fail 0$', result.stdout, re.M), result.stdout[-3000:]
     passed = re.search(r'^# pass (\d+)$', result.stdout, re.M)
     assert passed and int(passed.group(1)) > 0, result.stdout[-3000:]
+
+
+def test_the_timeline_editor_has_the_ai_tools():
+    """One editor: extend, connect, regenerate, expand and upscale live on the timeline."""
+    page = (EDIT_DIR / 'index.html').read_text()
+    script = (EDIT_DIR / 'ai.js').read_text()
+    for tool in ('extend-before', 'extend-after', 'connect', 'regenerate', 'expand', 'upscale'):
+        assert f'id="menu-{tool}"' in page
+        assert f"'{tool}'" in script or f'{tool}:' in script
+    for needed in ('id="ai-dialog"', 'id="ai-jobs"', 'id="ai-tools"', 'id="i-sparkles"', 'id="i-upscale"'):
+        assert needed in page
+    for endpoint in ('/extension-boundary', '/video-models', '/video-estimate', '/videos', '/enhancement-options', '/enhancements'):
+        assert endpoint in script
+    # A result is only ever put in the film by a command the person asks for.
+    assert "op: 'add_take'" in script and "op: 'insert_clip'" in script
+
+
+def test_the_studio_final_edit_step_opens_the_timeline_editor():
+    studio = (EDIT_DIR.parent / 'studio.html').read_text()
+    assert "$('nav-edit').onclick=openEditor" in studio
+    assert "location.href='/edit?project='" in studio
+    # "Add to final edit" writes to the timeline, not the older cut.
+    assert "/sequence'" in studio and "op:'insert_clip'" in studio
+
+
+def test_the_timeline_editor_has_sound_rows():
+    """Music, dialogue and effects rows, a Sounds tab and an inspector, driven by lane commands."""
+    page = (EDIT_DIR / 'index.html').read_text()
+    script = (EDIT_DIR / 'sound.js').read_text()
+    for kind in ('music', 'dialogue', 'effects'):
+        assert f'class="tl-lane" data-kind="{kind}"' in page
+        assert f'id="add-{kind}"' in page
+    for needed in ('id="tab-sounds"', 'id="sound-upload"', 'id="sound-inspector"', 'id="i-music"'):
+        assert needed in page
+    from moviecrew.sequence import COMMAND_OPS
+    sent = set(re.findall(r"op: '([a-z_]+)'", script))
+    assert {'add_lane', 'add_lane_clip', 'move_lane_clip', 'trim_lane_clip', 'remove_lane_clip',
+            'set_lane_clip_gain', 'set_lane_clip_fades', 'set_lane_clip_mute'} <= sent
+    assert sent <= set(COMMAND_OPS)
+
+
+def test_the_storyboard_can_play_an_animatic():
+    studio = (EDIT_DIR.parent / 'studio.html').read_text()
+    for needed in ('id="watch-animatic"', 'id="animatic-dialog"', 'id="animatic-video"', "'/animatic','POST'"):
+        assert needed in studio
+
+
+def test_the_video_form_can_follow_the_animatic_camera():
+    studio = (EDIT_DIR.parent / 'studio.html').read_text()
+    for needed in ('id="video-camera"', 'camera_reference_id:', 'function shotAnimatic()', 'm?.camera_reference', 'id="video-camera-warning"', "$('video-camera-warning').hidden=!$('video-camera').checked"):
+        assert needed in studio

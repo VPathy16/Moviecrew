@@ -1681,6 +1681,8 @@ app.include_router(proxy_router)
 
 from .previz import router as previz_router
 app.include_router(previz_router)
+from .mcp_http import router as mcp_router
+app.include_router(mcp_router)
 
 from .sequences import router as sequences_router
 app.include_router(sequences_router)
@@ -1706,8 +1708,12 @@ app.include_router(director_router)
 def director_script():
     return FileResponse(_STATIC_DIR / 'director.js', media_type='text/javascript')
 
+@app.get('/studio.css')
+def studio_stylesheet():
+    return FileResponse(_STATIC_DIR / 'studio.css', media_type='text/css')
+
 @app.get('/fonts/{filename}')
 def font_file(filename: str):
-    if filename not in {'fraunces-normal.woff2', 'fraunces-italic.woff2'}:
+    if filename not in {'fraunces-normal.woff2', 'fraunces-italic.woff2', 'inter.woff2', 'bricolage.woff2'}:
         raise HTTPException(404, 'Not found')
     return FileResponse(_STATIC_DIR / 'fonts' / filename, media_type='font/woff2')

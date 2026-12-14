@@ -234,7 +234,29 @@ boundary; run it locally until the SaaS access-control work is complete. A bucke
 connection or a Firebase project alone does not make this deployment a secure shared
 service.
 
+## Let an AI agent make the film
+
+MovieCrew is also an MCP server: Claude or any other MCP client can plan a
+film, generate its shots, cut them together and export it, with a spending
+limit you set. See [docs/mcp.md](docs/mcp.md).
+
 ## Optional Blender and CLI workflows
+
+**Animatic.** With Blender installed, the Storyboard page has a **Watch the
+animatic** button. It renders a grey-box preview of every shot from the camera
+move, lens and framing the crew wrote, and plays them back to back. It costs
+nothing and shows whether the camera plan works before any paid generation;
+it shows a stand-in figure, not the story's action. Blender 4.2 or newer is
+found on `PATH` or through `MOVIECREW_BLENDER`. On a server with no screen,
+Blender also needs the system's EGL and Mesa libraries (on Ubuntu: `libegl1`
+and `libgl1-mesa-dri`).
+
+**Follow the animatic's camera.** Once a shot has an animatic, the Shots video
+form has a **Follow the animatic's camera** checkbox for models that accept a
+reference video. The model is sent the grey-box preview as a reference video
+and told to copy only its camera; the storyboard image goes along as a look
+reference instead of an exact first frame. How closely a model follows the
+reference depends on the model, so compare a take with and without it.
 
 The Blender add-on can load a project, block camera/staging, and render previz takes.
 The legacy portal lets you review those takes and submit compatible generative
