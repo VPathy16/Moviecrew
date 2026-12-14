@@ -242,6 +242,15 @@ limit you set. See [docs/mcp.md](docs/mcp.md).
 
 ## Optional Blender and CLI workflows
 
+**Animatic.** With Blender installed, the Storyboard page has a **Watch the
+animatic** button. It renders a grey-box preview of every shot from the camera
+move, lens and framing the crew wrote, and plays them back to back. It costs
+nothing and shows whether the camera plan works before any paid generation;
+it shows a stand-in figure, not the story's action. Blender 4.2 or newer is
+found on `PATH` or through `MOVIECREW_BLENDER`. On a server with no screen,
+Blender also needs the system's EGL and Mesa libraries (on Ubuntu: `libegl1`
+and `libgl1-mesa-dri`).
+
 The Blender add-on can load a project, block camera/staging, and render previz takes.
 The legacy portal lets you review those takes and submit compatible generative
 renders using video references. Provider delivery must use a reachable media address;

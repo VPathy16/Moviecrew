@@ -53,7 +53,7 @@ SETTLED = ('complete', 'failed', 'uncertain', 'waiting')
 
 INSTRUCTIONS = (
     'MovieCrew turns an idea into a short film. The usual order: create_film, then get_film '
-    '(with wait_s) until planning is complete; generate_image for each shot; generate_video for '
+    '(with wait_s) until planning is complete; optionally render_animatic to check the camera plan for free; generate_image for each shot; generate_video for '
     'each shot; add_to_timeline for each finished video; export_film; list_videos until the export '
     'is complete. Generation can cost real money: call estimate_image / estimate_video first, tell '
     'the user the price, and pass it as max_cost_usd only once they agree. studio_status shows '
@@ -421,6 +421,29 @@ class Tools:
         return {'videos': [view for view in views if view['kind'] == 'video'], 'exports': [view for view in views if view['kind'] == 'export'],
                 'still_working': sum(1 for item in items if item.get('status') not in SETTLED)}
 
+    def render_animatic(self, film_id: str, wait_s: float = 0) -> dict:
+        started = self.studio.post(_film_path(film_id) + '/animatic')
+        shots = started['shots']
+        deadline = time.monotonic() + _wait(wait_s)
+        while any(entry['item'].get('status') not in SETTLED for entry in shots) and time.monotonic() < deadline:
+            self.sleep(POLL_S)
+            fresh = {item['id']: item for item in self.studio.get(_film_path(film_id) + '/videos').get('items', [])}
+            for entry in shots:
+                entry['item'] = fresh.get(entry['item']['id'], entry['item'])
+        views = []
+        for entry in shots:
+            item, camera = entry['item'], entry['item'].get('camera') or {}
+            view = {'shot_id': entry['shot_id'], 'video_id': item['id'], 'status': item.get('status'), 'camera_as_written': camera.get('written')}
+            if camera.get('notes'):
+                view['not_understood'] = camera['notes']
+            if item.get('error'):
+                view['error'] = item['error']
+            if item.get('status') == 'complete':
+                view['url'] = self.studio.link(f"{_film_path(film_id)}/film-media/{_quote(item['id'])}")
+            views.append(view)
+        return {'shots': views, 'still_working': sum(1 for view in views if view['status'] not in SETTLED),
+                'watch': self.studio.link('/studio?project=' + _quote(film_id)) + ' (Storyboard, then Watch the animatic)'}
+
     # the timeline -------------------------------------------------------------------------
 
     def _timeline_view(self, film_id: str, stored: dict) -> dict:
@@ -520,6 +543,10 @@ TOOLS: tuple[dict, ...] = (
      'inputSchema': _schema({**_VIDEO, **_MAX_COST}, ('film_id', 'shot_id'))},
     {'name': 'list_videos', 'description': 'The film’s videos and exports with their status; finished ones have a url.',
      'inputSchema': _schema({**_FILM, **_WAIT}, ('film_id',)), 'annotations': {'readOnlyHint': True}},
+    {'name': 'render_animatic', 'description': (
+        'Render a grey-box camera preview of every shot with Blender, from the camera move, lens and framing the crew wrote. Free. '
+        'It shows a stand-in figure and the camera, not the story’s action. Each result is a video of its shot; the studio plays them back to back. Needs Blender on the studio’s machine.'),
+     'inputSchema': _schema({**_FILM, **_WAIT}, ('film_id',))},
     {'name': 'get_timeline', 'description': 'The film’s edit: its clips in order, its sounds and its length.',
      'inputSchema': _schema(_FILM, ('film_id',)), 'annotations': {'readOnlyHint': True}},
     {'name': 'add_to_timeline', 'description': 'Put a finished video into the film’s edit, at the end unless a position is given.',

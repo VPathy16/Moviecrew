@@ -40,6 +40,7 @@ sign-in, so only expose this address to people you would give the studio to.
 | `studio_status` | What is connected, and how much may still be spent |
 | `list_films`, `create_film`, `get_film` | Start a film from an idea; read its scenes and shots |
 | `list_models` | Image and video models the film can use |
+| `render_animatic` | A free grey-box camera preview of every shot (needs Blender) |
 | `estimate_image`, `generate_image` | A shot's storyboard picture |
 | `estimate_video`, `generate_video`, `list_videos` | A shot's video, started and then checked |
 | `get_timeline`, `add_to_timeline`, `edit_timeline` | The edit |

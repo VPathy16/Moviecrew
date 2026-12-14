@@ -229,3 +229,9 @@ def test_the_timeline_editor_has_sound_rows():
     assert {'add_lane', 'add_lane_clip', 'move_lane_clip', 'trim_lane_clip', 'remove_lane_clip',
             'set_lane_clip_gain', 'set_lane_clip_fades', 'set_lane_clip_mute'} <= sent
     assert sent <= set(COMMAND_OPS)
+
+
+def test_the_storyboard_can_play_an_animatic():
+    studio = (EDIT_DIR.parent / 'studio.html').read_text()
+    for needed in ('id="watch-animatic"', 'id="animatic-dialog"', 'id="animatic-video"', "'/animatic','POST'"):
+        assert needed in studio

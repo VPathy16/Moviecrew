@@ -1607,3 +1607,21 @@ section#final-edit label { color: var(--text-2); font-size: 13px; font-weight: 6
 /* The current step is a bright pill in both themes, so its label stays Ink. */
 #film-nav [aria-current=page], #film-nav [aria-current=page]:hover { color: var(--on); }
 #film-nav [aria-current=page] .icon { background: #fff; color: var(--on); border-color: var(--on); }
+
+/* ---- Animatic ---- */
+#watch-animatic { display: inline-flex; align-items: center; gap: 6px; }
+#watch-animatic .icon { width: 16px; height: 16px; }
+#animatic-dialog { width: min(820px, calc(100vw - 24px)); }
+.animatic-stage { position: relative; aspect-ratio: 16 / 9; margin: 14px 0 10px; border: 2px solid var(--ink); border-radius: 18px; background: var(--stage); overflow: hidden; box-shadow: var(--lip); }
+.animatic-stage video { width: 100%; height: 100%; object-fit: contain; display: block; }
+#animatic-wait { position: absolute; inset: 0; margin: 0; display: grid; place-items: center; padding: 20px; text-align: center; color: #f4f1eb; font-weight: 650; font-size: 15px; background: #17191dcc; }
+.animatic-caption { display: grid; gap: 2px; min-height: 62px; }
+.animatic-caption strong { font-family: var(--font-display); font-size: 17px; font-weight: 800; letter-spacing: -.02em; }
+.animatic-caption span { font-size: 14.5px; }
+.animatic-caption small { font-size: 12.5px; color: var(--text-2); }
+#animatic-strip { list-style: none; display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 0; padding: 0; }
+#animatic-strip button { min-height: 28px; padding: 2px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; box-shadow: none; }
+#animatic-strip button[data-state=ready] { background: var(--sun-tint); border-color: var(--ink); }
+#animatic-strip button[data-state=failed] { border-style: dashed; opacity: .6; }
+#animatic-strip button[data-state=working] { opacity: .6; }
+#animatic-strip button[aria-current=true] { background: var(--sun); color: var(--on); box-shadow: 0 2px 0 var(--ink); }

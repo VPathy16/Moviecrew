@@ -164,6 +164,7 @@ def test_video_settings_the_model_cannot_do_are_refused():
 @pytest.fixture
 def studio(tmp_path, monkeypatch):
     monkeypatch.setenv('MOVIECREW_PROJECTS_ROOT', str(tmp_path / 'db'))
+    monkeypatch.setattr('moviecrew.portal.previz.find_blender', lambda: None)
     for name in ('OPENROUTER_API_KEY', 'ANTHROPIC_API_KEY', 'FAL_KEY'):
         monkeypatch.delenv(name, raising=False)
     client = TestClient(portal.app)
@@ -190,6 +191,9 @@ def test_an_agent_can_make_a_whole_film_offline_for_free(studio):
     assert shots
     assert any(entry['film_id'] == film_id for entry in call(server, 'list_films')[0]['films'])
     assert call(server, 'list_models', film_id=film_id)[0]['video_provider_connected'] is False
+
+    # No Blender on the test machine: the tool says so instead of failing oddly.
+    assert 'Blender' in call(server, 'render_animatic', film_id=film_id)[1]
 
     # A video starts from the shot's picture, so the picture comes first.
     assert 'generate_image first' in call(server, 'generate_video', film_id=film_id, shot_id=shots[0])[1]

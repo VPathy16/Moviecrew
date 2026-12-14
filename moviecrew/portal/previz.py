@@ -17,9 +17,11 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import hashlib
 import threading
 import time
 import uuid
+from types import SimpleNamespace
 from typing import Literal, Optional
 
 from fastapi import APIRouter, HTTPException, Request
@@ -27,9 +29,9 @@ from fastapi.exceptions import RequestValidationError
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from ..angles import catalogue, get_angle
-from ..blocking import FRAMING_DISTANCE_M, MOVE_KINDS, SPEED_SCALE, CameraBlocking, block_camera
+from ..blocking import FRAMING_DISTANCE_M, MOVE_KINDS, SPEED_SCALE, CameraBlocking, block_camera, block_shot
 from ..previz import BLENDER_ENV, PrevizError, find_blender, render_previz
-from .film_workflow import PREVIZ_BACKEND, PREVIZ_INTERRUPTED, db, folder, get, init, probe, public, put, session
+from .film_workflow import PREVIZ_BACKEND, PREVIZ_INTERRUPTED, db, folder, get, init, items, probe, public, put, session
 
 router = APIRouter()
 log = logging.getLogger(__name__)
@@ -228,3 +230,90 @@ def _work(project, item_id, blocking, width, height, blender):
     finally:
         with _lock:
             _rendering.discard(item_id)
+
+
+# --- the animatic: every shot's written camera, rendered as previz --------------------
+
+# Blender renders at once. More would make a laptop unusable for the minute it takes.
+_ANIMATIC_SLOTS = threading.BoundedSemaphore(2)
+MAX_ANIMATIC_SHOTS = 200
+
+
+class AnimaticRequest(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+
+    shot_ids: Optional[list[str]] = Field(default=None, max_length=MAX_ANIMATIC_SHOTS)
+    aspect_ratio: Literal['16:9', '9:16', '1:1'] = '16:9'
+
+
+def _signature(shot, aspect_ratio):
+    """What the previz of a shot depends on; a shot whose camera is rewritten gets a new one."""
+    written = json.dumps([shot.camera_move, shot.lens, shot.framing, float(shot.duration_s or 0), aspect_ratio])
+    return hashlib.sha256(written.encode()).hexdigest()[:16]
+
+
+def _work_animatic(*args):
+    with _ANIMATIC_SLOTS:
+        _work(*args)
+
+
+@router.post('/api/projects/{project}/animatic')
+def create_animatic(project: str, req: AnimaticRequest):
+    """Queue a previz for each shot from its written camera move, lens and framing.
+
+    A shot that already has an up-to-date previz (finished or on its way) is
+    not rendered again, so asking twice is cheap and asking after rewriting
+    one shot's camera renders only that shot. Answers with every shot in film
+    order and the item to play for it. 503 without Blender.
+    """
+    s = session(project)
+    shots = [shot for scene in s.project.scenes for shot in scene.shots]
+    if req.shot_ids is not None:
+        known = {shot.id for shot in shots}
+        missing = [shot_id for shot_id in req.shot_ids if shot_id not in known]
+        if missing:
+            raise HTTPException(404, f'Shot not found in this film: {missing[0]}')
+        shots = [shot for shot in shots if shot.id in set(req.shot_ids)]
+    if not shots:
+        raise HTTPException(409, 'This film has no shots yet. Wait for the crew to finish planning.')
+    if len(shots) > MAX_ANIMATIC_SHOTS:
+        raise HTTPException(400, f'An animatic covers at most {MAX_ANIMATIC_SHOTS} shots at a time')
+    init()
+    width, height = SIZES[req.aspect_ratio]
+    result, started = [], []
+    with _lock:
+        current = {}
+        for item in items(project):
+            mark = item.get('animatic')
+            if item.get('previz') and mark and _settle(item).get('status') in ('queued', 'running', 'complete'):
+                current.setdefault((item.get('shot_id'), mark), item)
+        blender = None
+        for shot in shots:
+            mark = _signature(shot, req.aspect_ratio)
+            item = current.get((shot.id, mark))
+            if item is None:
+                blender = blender or find_blender()
+                if not blender:
+                    raise HTTPException(503, f'The animatic needs Blender. Install Blender, or set {BLENDER_ENV} '
+                                             'to the Blender executable, then try again.')
+                seconds = min(MAX_DURATION_S, max(MIN_DURATION_S, float(shot.duration_s or 0) or 3.0))
+                blocking = block_shot(SimpleNamespace(id=shot.id, duration_s=seconds, camera_move=shot.camera_move,
+                                                      lens=shot.lens, framing=shot.framing), fps=FPS)
+                item_id = str(uuid.uuid4())
+                item = {'id': item_id, 'project': project, 'kind': 'video', 'status': 'queued', 'shot_id': shot.id,
+                        'duration_s': blocking.frame_count / blocking.fps, 'width': width, 'height': height,
+                        'created': time.time(), 'model': MODEL, 'backend': BACKEND, 'offline': False, 'previz': True,
+                        'animatic': mark, 'error': None,
+                        'camera': {'angle': None, 'azimuth_deg': blocking.azimuth_deg, 'elevation_deg': blocking.elevation_deg,
+                                   'move': blocking.move, 'lens_mm': blocking.focal_length_mm,
+                                   'duration_s': blocking.frame_count / blocking.fps, 'fps': blocking.fps,
+                                   'written': {'camera_move': shot.camera_move, 'lens': shot.lens, 'framing': shot.framing},
+                                   'notes': list(blocking.notes)}}
+                put(item)
+                _rendering.add(item_id)
+                started.append((project, item_id, blocking, width, height, blender))
+            result.append({'shot_id': shot.id, 'description': shot.description, 'planned_duration_s': shot.duration_s,
+                           'item': public(item)})
+    for args in started:
+        _spawn(_work_animatic, *args)
+    return {'shots': result, 'started': len(started)}
