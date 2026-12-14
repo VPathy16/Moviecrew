@@ -36,6 +36,16 @@
   minus:'<line x1="5" y1="12" x2="19" y2="12"/>',
   plus:'<line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>',
   snap:'<path d="M6 4v7a6 6 0 0 0 12 0V4"/><path d="M6 4h4"/><path d="M14 4h4"/><path d="M6 10h4"/><path d="M14 10h4"/>',
+  trim:'<path d="M8 4H5v16h3"/><path d="M16 4h3v16h-3"/><line x1="9" y1="12" x2="15" y2="12"/>',
+  cut:'<circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><path d="M8.1 7.5 20 18"/><path d="M8.1 16.5 20 6"/>',
+  volume:'<path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16.5 8.5a5 5 0 0 1 0 7"/>',
+  'volume-off':'<path d="M4 9v6h4l5 4V5L8 9z"/><line x1="16" y1="9.5" x2="21" y2="14.5"/><line x1="21" y1="9.5" x2="16" y2="14.5"/>',
+  'extend-before':'<line x1="5" y1="5" x2="5" y2="19"/><path d="M19 12H9"/><path d="m13 8-4 4 4 4"/>',
+  'extend-after':'<line x1="19" y1="5" x2="19" y2="19"/><path d="M5 12h10"/><path d="m11 8 4 4-4 4"/>',
+  expand:'<path d="M9 4H4v5"/><path d="M15 4h5v5"/><path d="M9 20H4v-5"/><path d="M15 20h5v-5"/>',
+  sparkles:'<path d="M10 4l1.6 4.4L16 10l-4.4 1.6L10 16l-1.6-4.4L4 10l4.4-1.6z"/><path d="M18 14l.8 2.2L21 17l-2.2.8L18 20l-.8-2.2L15 17l2.2-.8z"/>',
+  link:'<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
+  trash:'<path d="M5 7h14"/><path d="M10 7V4h4v3"/><path d="M7 7l1 13h8l1-13"/>',
  };
  function setIcon(btn,name,label){btn.replaceChildren(iconSvg(ICONS[name]));btn.setAttribute('aria-label',label);btn.title=label}
  function iconButton(name,fn,label,parent){const b=crewEl('button');b.type='button';b.className='icon-btn';setIcon(b,name,label);b.onclick=fn;if(parent)parent.append(b);return b}
@@ -143,8 +153,18 @@
  zoom.oninput=()=>{userZoomed=true;pixelsPerSecond=Number(zoom.value);renderTiles();refreshClock()};
  const timelineStyle=crewEl('style');timelineStyle.textContent=`
  #cut-clips .clip-options{position:absolute;right:13px;top:5px;width:26px;height:24px;min-height:0;padding:0;border:1px solid var(--veil-2);border-radius:6px;background:#111c;line-height:18px;font-size:20px;color:var(--k7);z-index:4;cursor:pointer}
- #clip-menu{position:fixed;z-index:1000;width:208px;max-height:calc(100dvh - 16px);overflow-y:auto;padding:5px;border:1px solid var(--veil-2);border-radius:12px;background:var(--k1);box-shadow:0 12px 40px #0009;backdrop-filter:blur(20px)}#clip-menu[hidden]{display:none}
- #clip-menu .clip-menu-title{padding:7px 9px;font-size:10px;color:var(--k6);letter-spacing:.04em}#clip-menu button{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;min-height:0;text-align:left;font-size:12px;font-weight:400;line-height:18px;padding:6px 9px;margin:0;border:0;border-radius:6px;background:transparent;color:var(--k7)}#clip-menu button:hover,#clip-menu button:focus-visible{background:var(--veil-1);outline:none}#clip-menu button:disabled{opacity:.3}#clip-menu button.clip-menu-remove{color:#f0a69d}#clip-menu hr{margin:4px 5px;border:0;border-top:1px solid var(--veil-1)}#clip-menu .menu-hint{font-size:10px;color:var(--k5);flex-shrink:0}
+ #clip-menu{position:fixed;z-index:1000;width:296px;max-height:calc(100dvh - 16px);overflow-y:auto;padding:8px;border:2px solid var(--ink);border-radius:20px;background:var(--card);color:var(--text);box-shadow:0 5px 0 var(--ink)}#clip-menu[hidden]{display:none}
+ #clip-menu .clip-menu-title{display:flex;align-items:baseline;justify-content:space-between;gap:10px;padding:6px 10px 8px;border-bottom:1.5px dashed var(--line-strong);margin-bottom:4px}#clip-menu .clip-menu-title strong{font-family:var(--font-display);font-size:17px;font-weight:800;letter-spacing:-.03em}#clip-menu .clip-menu-title span{font-size:12px;font-weight:600;color:var(--text-3)}
+ #clip-menu .clip-menu-group{padding:8px 10px 4px;font-size:12px;font-weight:700;color:var(--text-3)}
+ #clip-menu button{display:flex;align-items:center;gap:10px;width:100%;min-height:0;margin:0;padding:6px 8px;border:0;border-radius:12px;background:transparent;box-shadow:none;color:var(--text);text-align:left;transform:none}
+ #clip-menu button:hover:not(:disabled),#clip-menu button:focus-visible{background:var(--soft);outline:none;transform:none;box-shadow:none}#clip-menu button:disabled{opacity:.45}
+ #clip-menu .menu-icon{display:grid;place-items:center;width:32px;height:32px;flex:none;border:1.5px solid var(--ink);border-radius:50%;background:var(--sun-tint);color:var(--text)}
+ #clip-menu button[data-tone=ai] .menu-icon{background:var(--grape-tint)}#clip-menu button[data-tone=danger] .menu-icon{background:var(--ember-tint)}
+ #clip-menu button:hover:not(:disabled) .menu-icon{background:var(--sun);color:var(--on)}#clip-menu button[data-tone=ai]:hover:not(:disabled) .menu-icon{background:var(--grape);color:var(--on)}#clip-menu button[data-tone=danger]:hover:not(:disabled) .menu-icon{background:var(--ember);color:var(--on)}
+ #clip-menu .menu-text{display:grid;min-width:0;flex:1;line-height:1.25}#clip-menu .menu-text strong{font-size:14px;font-weight:650}#clip-menu .menu-text small{font-size:12px;font-weight:450;color:var(--text-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+ #clip-menu button[data-tone=danger] .menu-text strong{color:var(--danger)}
+ #clip-menu .menu-hint{flex:none;font:600 11px ui-monospace,Menlo,monospace;padding:1px 6px;border:1.5px solid var(--ink);border-bottom-width:3px;border-radius:6px;background:var(--soft);color:var(--text)}
+ #clip-menu hr{margin:6px 8px;border:0;border-top:1.5px dashed var(--line-strong)}
  #editor-dialog.trim-dialog{width:min(360px,90vw);padding:20px;border-radius:14px}#editor-dialog.trim-dialog h2{font-size:17px;margin:0 0 12px}#editor-dialog.trim-dialog .trim-control{margin:16px 0;justify-content:space-between}#editor-dialog.trim-dialog .trim-control input[type=range]{flex:1;min-width:40px}#editor-dialog.trim-dialog .trim-control input[type=number]{width:76px}#editor-dialog.trim-dialog>button{padding:6px 12px}
  #cut-clips{display:block;position:relative;border:1px solid var(--k3);background:var(--k1);border-radius:12px;padding:0;min-height:164px;overflow-x:auto;touch-action:pan-x}
  .timeline-surface{position:relative;height:190px;min-width:100%}.timeline-ruler{position:absolute;top:0;left:24px;right:24px;height:30px;border-bottom:1px solid var(--k3);cursor:crosshair;touch-action:none}.timeline-tick{position:absolute;top:0;height:29px;border-left:1px solid var(--k3);color:var(--k6);font-size:10px;padding:5px;pointer-events:none}.timeline-track{position:absolute;left:24px;right:24px;top:40px;height:80px;background:var(--k2);border-radius:6px}
@@ -263,17 +283,23 @@
   document.querySelectorAll('.edit-tile').forEach((el,n)=>el.setAttribute('aria-pressed',String(n===index)));
   const c=cut.clips[index],m=media(c);if(!c)return;
   menuTrigger=trigger;trigger.setAttribute('aria-expanded','true');clipMenu.replaceChildren();clipMenu.setAttribute('aria-label',`Clip ${index+1} actions`);
-  clipMenu.append(crewEl('div',friendlyShot(m?.shot_id||'Clip').toUpperCase(),'clip-menu-title'));
-  const action=(label,fn,disabled=false,hint='')=>{const b=button(label,()=>{closeClipMenu(true);if(cut.clips[index]!==c)return;fn()},clipMenu);b.setAttribute('role','menuitem');b.disabled=disabled;if(hint)b.append(crewEl('span',hint,'menu-hint'));return b};
-  const divider=()=>{const hr=crewEl('hr');hr.setAttribute('role','separator');clipMenu.append(hr)};
-  action('Trim…',()=>showTrim(index));
-  action('Split at playhead',()=>splitAtPlayhead(index),false,'S');
-  action(c.mute?'Unmute':'Mute',()=>{remember();c.mute=!c.mute;player.muted=c.mute;changed()});divider();
-  action('Extend before…',()=>extendClip(index,'before'));action('Extend after…',()=>extendClip(index,'after'));
-  action('Expand canvas…',()=>showEnhance(m,c,'expand'));action('Upscale · FLUX…',()=>showEnhance(m,c,'upscale'));
-  action('Regenerate take…',()=>showRegenerate(index));
-  action('Connect to next clip…',()=>showConnect(index),index>=cut.clips.length-1);divider();
-  action('Remove from edit',()=>{remember();cut.clips.splice(index,1);changed();renderCut()}).className='clip-menu-remove';
+  const head=crewEl('div',undefined,'clip-menu-title');head.append(crewEl('strong',friendlyShot(m?.shot_id||'Clip')),crewEl('span',`Clip ${index+1} · ${(c.end-c.start).toFixed(1)}s`));clipMenu.append(head);
+  // Every row says what it does: an icon, a plain name and one line of help.
+  const action=(icon,label,help,fn,{disabled=false,hint='',tone=''}={})=>{const b=crewEl('button');b.type='button';b.setAttribute('role','menuitem');b.disabled=disabled;if(tone)b.dataset.tone=tone;const badge=crewEl('span',undefined,'menu-icon');badge.setAttribute('aria-hidden','true');badge.append(iconSvg(ICONS[icon],16));const text=crewEl('span',undefined,'menu-text');text.append(crewEl('strong',label));if(help)text.append(crewEl('small',help));b.append(badge,text);if(hint)b.append(crewEl('kbd',hint,'menu-hint'));b.onclick=()=>{closeClipMenu(true);if(cut.clips[index]!==c)return;fn()};clipMenu.append(b);return b};
+  const group=title=>{const label=crewEl('div',title,'clip-menu-group');label.setAttribute('role','presentation');clipMenu.append(label)};
+  group('Edit this clip');
+  action('trim','Trim','Set where it starts and ends',()=>showTrim(index));
+  action('cut','Split at the playhead','Cut this clip in two',()=>splitAtPlayhead(index),{hint:'S'});
+  action(c.mute?'volume':'volume-off',c.mute?'Unmute':'Mute',c.mute?'Bring its sound back':'Silence this clip',()=>{remember();c.mute=!c.mute;player.muted=c.mute;changed()});
+  group('Make more with AI');
+  action('extend-before','Extend before','Generate what happens just before',()=>extendClip(index,'before'),{tone:'ai'});
+  action('extend-after','Extend after','Generate what happens next',()=>extendClip(index,'after'),{tone:'ai'});
+  action('link','Connect to next clip',index>=cut.clips.length-1?'This is the last clip':'Generate a bridge between the two',()=>showConnect(index),{disabled:index>=cut.clips.length-1,tone:'ai'});
+  action('refresh','Regenerate take','Try this shot again',()=>showRegenerate(index),{tone:'ai'});
+  action('expand','Expand canvas','Widen the frame around the picture',()=>showEnhance(m,c,'expand'),{tone:'ai'});
+  action('sparkles','Upscale','Sharpen to a higher resolution',()=>showEnhance(m,c,'upscale'),{tone:'ai'});
+  const hr=crewEl('hr');hr.setAttribute('role','separator');clipMenu.append(hr);
+  action('trash','Remove from edit','The video stays in your library',()=>{remember();cut.clips.splice(index,1);changed();renderCut()},{tone:'danger'});
   clipMenu.hidden=false;clipMenu.style.left=Math.max(8,Math.min(x,innerWidth-clipMenu.offsetWidth-8))+'px';clipMenu.style.top=Math.max(8,Math.min(y,innerHeight-clipMenu.offsetHeight-8))+'px';clipMenu.querySelector('button').focus({preventScroll:true});
  }
  function showTrim(index){

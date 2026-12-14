@@ -20,6 +20,7 @@ import { createTimeline } from './timeline.js';
 import { createBrowser } from './browser.js';
 import { createInspector } from './inspector.js';
 import { installKeys, renderHelp } from './keys.js';
+import { createClipMenu } from './menu.js';
 
 const $ = (id) => document.getElementById(id);
 const EXPORT_POLL_MS = 2000;
@@ -452,6 +453,25 @@ async function startEditor(project) {
     viewer.setCanvas(state.sequence.canvas);
     media.ensure(primaryMediaIds(state.sequence));
     scheduleRender();
+  });
+
+  // ---- right-click menu ----------------------------------------------------------------------
+  createClipMenu({
+    track: $('tl-track'),
+    getClip: (id) => store.sequence.primary.find((clip) => clip.id === id) ?? null,
+    describe: (clip) => {
+      const index = clipIndex(store.sequence, clip.id);
+      const take = clip.takes[clip.active];
+      const frames = take.source_out - take.source_in;
+      return { name: labels.get(take.media_id)?.code ?? `Clip ${index + 1}`, detail: `Clip ${index + 1} · ${(frames * store.sequence.rate.den / store.sequence.rate.num).toFixed(1)}s` };
+    },
+    select,
+    actions: {
+      blade,
+      cycleTake,
+      deleteClip,
+      setMute: (id, mute) => edit([{ op: 'set_clip_mute', clip_id: id, mute }], mute ? 'Mute clip' : 'Unmute clip'),
+    },
   });
 
   // ---- keys ---------------------------------------------------------------------------------

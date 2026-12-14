@@ -1413,9 +1413,6 @@ header #duplicate:hover { background: var(--soft); border-color: transparent; bo
 #final-edit .board-actions { display: flex; align-items: center; gap: 10px; margin: 22px 0; }
 #final-edit .board-actions button { border-radius: 999px; }
 #edit-jobs .edit-job { border-top: 1.5px dashed var(--line-strong); }
-#clip-menu { border: 2px solid var(--ink); border-radius: var(--r-lg); background: var(--card); color: var(--text); box-shadow: 0 5px 0 var(--ink); }
-#clip-menu button { border: 0; background: transparent; box-shadow: none; }
-#clip-menu button:hover { background: var(--soft); transform: none; box-shadow: none; }
 
 /* ---------------------------------------------------------------- dialogs */
 

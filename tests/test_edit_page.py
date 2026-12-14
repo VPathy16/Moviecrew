@@ -163,6 +163,18 @@ def test_the_studio_design_system_is_served(setup):
     assert asked and asked <= defined, asked - defined
 
 
+def test_the_timeline_has_a_right_click_menu(setup):
+    client = setup[0]
+    page = (EDIT_DIR / 'index.html').read_text()
+    for row in ('menu-blade', 'menu-take', 'menu-mute', 'menu-delete'):
+        assert f'id="{row}"' in page
+    # Every row carries an icon that exists in the page's sprite.
+    menu = page[page.index('id="clip-menu"'):page.index('<footer')]
+    icons = set(re.findall(r'<use href="#(i-[a-z-]+)"', menu))
+    assert len(icons) == 4 and all(f'<symbol id="{name}"' in page for name in icons)
+    assert client.get('/edit/static/menu.js').status_code == 200
+
+
 def test_javascript_tests_pass():
     node = shutil.which('node')
     if node is None:

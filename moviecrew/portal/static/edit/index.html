@@ -16,6 +16,8 @@
     <symbol id="i-mark" viewBox="0 0 32 32"><rect x="3" y="14" width="26" height="16" rx="5" fill="#f27656" stroke="#17191d" stroke-width="2"/><g transform="rotate(-13 4 13.500)"><rect x="3" y="6.500" width="26" height="7" rx="2.500" fill="#ffcb47" stroke="#17191d" stroke-width="2"/><path d="M10.500 6.500l-3 7M17.500 6.500l-3 7M24.500 6.500l-3 7" stroke="#17191d" stroke-width="2"/></g><path d="M13.500 18v8l7-4z" fill="#fff" stroke="#17191d" stroke-width="1.800" stroke-linejoin="round"/></symbol>
     <symbol id="i-moon" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></symbol>
     <symbol id="i-sun" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2.5V5M12 19v2.5M2.500 12H5M19 12h2.500M5.300 5.300l1.800 1.800M16.900 16.900l1.800 1.800M5.300 18.700l1.800-1.800M16.900 7.100l1.800-1.800"/></g></symbol>
+    <symbol id="i-sound" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M4 9v6h4l5 4V5L8 9zM16.5 8.5a5 5 0 0 1 0 7"/></symbol>
+    <symbol id="i-take" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M4 8l8-4 8 4-8 4zM4 12l8 4 8-4M4 16l8 4 8-4"/></symbol>
     <symbol id="i-play" viewBox="0 0 24 24"><path fill="currentColor" d="M8 5.5v13l10.5-6.5z"/></symbol>
     <symbol id="i-pause" viewBox="0 0 24 24"><path fill="currentColor" d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z"/></symbol>
     <symbol id="i-back" viewBox="0 0 24 24"><path fill="currentColor" d="M6 5h2v14H6zM19 5.5v13L9.5 12z"/></symbol>
@@ -164,6 +166,14 @@
     </section>
   </main>
 
+  <div id="clip-menu" class="clip-menu" role="menu" aria-label="Clip actions" hidden>
+    <div class="clip-menu-title"><strong id="clip-menu-name">Clip</strong><span id="clip-menu-detail"></span></div>
+    <button type="button" role="menuitem" id="menu-blade"><span class="menu-icon" aria-hidden="true"><svg><use href="#i-blade"/></svg></span><span class="menu-text"><strong>Cut at the playhead</strong><small>Split the clip in two there</small></span><kbd hidden></kbd></button>
+    <button type="button" role="menuitem" id="menu-take"><span class="menu-icon" aria-hidden="true"><svg><use href="#i-take"/></svg></span><span class="menu-text"><strong>Next take</strong><small>Switch to this clip’s other take</small></span><kbd hidden></kbd></button>
+    <button type="button" role="menuitem" id="menu-mute"><span class="menu-icon" aria-hidden="true"><svg><use href="#i-sound"/></svg></span><span class="menu-text"><strong>Mute</strong><small>Silence this clip</small></span><kbd hidden></kbd></button>
+    <hr role="separator">
+    <button type="button" role="menuitem" id="menu-delete" data-tone="danger"><span class="menu-icon" aria-hidden="true"><svg><use href="#i-delete"/></svg></span><span class="menu-text"><strong>Delete clip</strong><small>The film closes the gap</small></span><kbd hidden></kbd></button>
+  </div>
   <footer class="statusbar">
     <span id="status" class="status" role="status" aria-live="polite"></span>
     <span id="selection-info" class="selection-info"></span>
