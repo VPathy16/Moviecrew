@@ -23,7 +23,7 @@ const MIN_PX_PER_FRAME = 0.005;
 const TAIL_PX = 240; // empty room after the last clip
 const DRAG_THRESHOLD_PX = 4;
 
-export function createTimeline({ elements, transport, media, labels, getSequence, getSelected, select, edit }) {
+export function createTimeline({ elements, transport, media, labels, getSequence, getSelected, select, edit, onRender = () => {} }) {
   const { scroll, content, ruler, track, marker, skimmer, playhead, empty } = elements;
   let pxPerFrame = 2;
   let fitted = false; // zoom follows the window until the user zooms
@@ -234,6 +234,7 @@ export function createTimeline({ elements, transport, media, labels, getSequence
     empty.hidden = items.length > 0;
     drawRuler();
     movePlayhead();
+    onRender();
   }
 
   function updateSelection(selected = getSelected()) {
@@ -480,6 +481,9 @@ export function createTimeline({ elements, transport, media, labels, getSequence
 
   return {
     render,
+    get scale() {
+      return pxPerFrame;
+    },
     updateSelection: () => updateSelection(),
     zoomIn: () => {
       fitted = false;

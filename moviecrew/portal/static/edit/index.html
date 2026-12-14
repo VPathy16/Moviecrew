@@ -24,6 +24,10 @@
     <symbol id="i-link" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M10 14a4 4 0 0 0 5.700 0l3-3a4 4 0 0 0-5.700-5.700l-1 1M14 10a4 4 0 0 0-5.700 0l-3 3a4 4 0 0 0 5.700 5.700l1-1"/></symbol>
     <symbol id="i-expand" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5"/></symbol>
     <symbol id="i-upscale" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M4 20h7v-7H4zM14 4h6v6M20 4l-7 7"/></symbol>
+    <symbol id="i-music" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V6l10-2v12"/><circle cx="6.500" cy="18" r="2.500"/><circle cx="16.500" cy="16" r="2.500"/></g></symbol>
+    <symbol id="i-voice" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.500 11a6.500 6.500 0 0 0 13 0M12 17.500V21"/></g></symbol>
+    <symbol id="i-effects" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M13 3 5 13.500h6L10 21l8-10.500h-6z"/></symbol>
+    <symbol id="i-upload" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M12 16V5M7.500 9.500 12 5l4.500 4.500M5 19h14"/></symbol>
     <symbol id="i-play" viewBox="0 0 24 24"><path fill="currentColor" d="M8 5.5v13l10.5-6.5z"/></symbol>
     <symbol id="i-pause" viewBox="0 0 24 24"><path fill="currentColor" d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z"/></symbol>
     <symbol id="i-back" viewBox="0 0 24 24"><path fill="currentColor" d="M6 5h2v14H6zM19 5.5v13L9.5 12z"/></symbol>
@@ -123,7 +127,14 @@
 
   <main class="workspace">
     <section id="browser" class="panel browser" aria-labelledby="browser-title">
-      <h2 id="browser-title" class="panel-title">Media</h2>
+      <div class="media-head">
+        <h2 id="browser-title" class="panel-title">Media</h2>
+        <div class="media-tabs" role="tablist" aria-label="Kind of media">
+          <button type="button" role="tab" id="tab-videos" aria-selected="true" aria-controls="videos-pane">Videos</button>
+          <button type="button" role="tab" id="tab-sounds" aria-selected="false" aria-controls="sounds-pane">Sounds</button>
+        </div>
+      </div>
+      <div id="videos-pane" class="media-pane" role="tabpanel" aria-labelledby="tab-videos">
       <div id="ai-jobs" class="ai-jobs" aria-live="polite" hidden>
         <h3><svg aria-hidden="true"><use href="#i-sparkles"/></svg>Made with AI</h3>
         <ul id="ai-job-list"></ul>
@@ -134,6 +145,18 @@
         <button type="button" id="append">Append to storyline</button>
         <button type="button" id="insert">Insert at playhead</button>
         <button type="button" id="add-take">Add as take to selected clip</button>
+      </div>
+      </div>
+      <div id="sounds-pane" class="media-pane" role="tabpanel" aria-labelledby="tab-sounds" hidden>
+        <ul id="sound-list" class="browser-list" role="listbox" aria-label="Sound files"></ul>
+        <p id="sound-empty" class="empty" hidden>No sounds yet. Upload music, a voice recording or an effect to put under your film.</p>
+        <div class="browser-actions">
+          <button type="button" id="sound-upload" class="sound-upload"><svg aria-hidden="true"><use href="#i-upload"/></svg>Upload a sound</button>
+          <input type="file" id="sound-file" accept="audio/*,.mp3,.wav,.m4a,.aac,.ogg,.flac" hidden>
+          <button type="button" id="add-music" data-kind="music"><svg aria-hidden="true"><use href="#i-music"/></svg>Add as music</button>
+          <button type="button" id="add-dialogue" data-kind="dialogue"><svg aria-hidden="true"><use href="#i-voice"/></svg>Add as dialogue</button>
+          <button type="button" id="add-effects" data-kind="effects"><svg aria-hidden="true"><use href="#i-effects"/></svg>Add as an effect</button>
+        </div>
       </div>
     </section>
 
@@ -163,6 +186,7 @@
     <section id="inspector" class="panel inspector" aria-labelledby="inspector-title">
       <h2 id="inspector-title" class="panel-title">Inspector</h2>
       <div id="inspector-body"></div>
+      <div id="sound-inspector" class="sound-inspector" hidden></div>
     </section>
 
     <section id="timeline" class="timeline" aria-label="Timeline">
@@ -170,6 +194,11 @@
         <div id="tl-content" class="tl-content">
           <canvas id="tl-ruler" class="tl-ruler" aria-label="Time ruler: drag to move the playhead"></canvas>
           <div id="tl-track" class="tl-track" role="listbox" aria-label="Primary storyline" aria-orientation="horizontal"></div>
+          <div id="tl-lanes" class="tl-lanes" role="group" aria-label="Sound">
+            <div class="tl-lane" data-kind="music" role="listbox" aria-label="Music"><span class="tl-lane-name" title="Music"><svg aria-hidden="true"><use href="#i-music"/></svg></span></div>
+            <div class="tl-lane" data-kind="dialogue" role="listbox" aria-label="Dialogue"><span class="tl-lane-name" title="Dialogue"><svg aria-hidden="true"><use href="#i-voice"/></svg></span></div>
+            <div class="tl-lane" data-kind="effects" role="listbox" aria-label="Effects"><span class="tl-lane-name" title="Effects"><svg aria-hidden="true"><use href="#i-effects"/></svg></span></div>
+          </div>
           <div id="tl-marker" class="tl-marker" hidden></div>
           <div id="tl-skimmer" class="tl-skimmer" hidden></div>
           <div id="tl-playhead" class="tl-playhead"><span class="tl-playhead-cap"></span></div>

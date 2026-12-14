@@ -213,3 +213,19 @@ def test_the_studio_final_edit_step_opens_the_timeline_editor():
     assert "location.href='/edit?project='" in studio
     # "Add to final edit" writes to the timeline, not the older cut.
     assert "/sequence'" in studio and "op:'insert_clip'" in studio
+
+
+def test_the_timeline_editor_has_sound_rows():
+    """Music, dialogue and effects rows, a Sounds tab and an inspector, driven by lane commands."""
+    page = (EDIT_DIR / 'index.html').read_text()
+    script = (EDIT_DIR / 'sound.js').read_text()
+    for kind in ('music', 'dialogue', 'effects'):
+        assert f'class="tl-lane" data-kind="{kind}"' in page
+        assert f'id="add-{kind}"' in page
+    for needed in ('id="tab-sounds"', 'id="sound-upload"', 'id="sound-inspector"', 'id="i-music"'):
+        assert needed in page
+    from moviecrew.sequence import COMMAND_OPS
+    sent = set(re.findall(r"op: '([a-z_]+)'", script))
+    assert {'add_lane', 'add_lane_clip', 'move_lane_clip', 'trim_lane_clip', 'remove_lane_clip',
+            'set_lane_clip_gain', 'set_lane_clip_fades', 'set_lane_clip_mute'} <= sent
+    assert sent <= set(COMMAND_OPS)

@@ -22,6 +22,21 @@ Media panel; the film does not change until you press its button there, and
 that change is one undoable step. "Not now" leaves the video in Media. Jobs in
 flight are remembered in the browser, so a reload picks them up.
 
+### Sound
+
+Under the picture the timeline has three sound rows: **Music**, **Dialogue**
+and **Effects**. In the Media panel, switch to **Sounds**, upload a file, put
+the playhead where it should start and choose which row it goes in.
+
+- Drag a sound to move it; drag either end to trim it.
+- Music stays at its place in the film. Dialogue and effects follow the shot
+  under them, so they move with it when the cut changes.
+- Select a sound for its volume, mute, fade in and fade out. Music is added
+  at −10 dB so it sits under speech. "End with the film" trims a sound that
+  runs past the last shot and gives it a 1.5 s fade out.
+- Sound plays with the picture in the editor and is mixed into the export.
+  Anything past the last shot is not heard.
+
 The sections below describe the server side of these tools and the older cut
 view they came from.
 
