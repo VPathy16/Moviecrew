@@ -148,6 +148,8 @@ def test_the_studio_design_system_is_served(setup):
     assert css.status_code == 200 and css.headers['content-type'].startswith('text/css')
     assert '/fonts/inter.woff2' in css.text
     assert client.get('/fonts/inter.woff2').status_code == 200
+    assert '/fonts/bricolage.woff2' in css.text
+    assert client.get('/fonts/bricolage.woff2').status_code == 200
     page = client.get('/studio').text
     assert 'href="/studio.css"' in page
     # Every icon the page asks for, in markup or from script, is in its sprite.

@@ -1712,6 +1712,6 @@ def studio_stylesheet():
 
 @app.get('/fonts/{filename}')
 def font_file(filename: str):
-    if filename not in {'fraunces-normal.woff2', 'fraunces-italic.woff2', 'inter.woff2'}:
+    if filename not in {'fraunces-normal.woff2', 'fraunces-italic.woff2', 'inter.woff2', 'bricolage.woff2'}:
         raise HTTPException(404, 'Not found')
     return FileResponse(_STATIC_DIR / 'fonts' / filename, media_type='font/woff2')
