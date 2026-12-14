@@ -1681,6 +1681,8 @@ app.include_router(proxy_router)
 
 from .previz import router as previz_router
 app.include_router(previz_router)
+from .mcp_http import router as mcp_router
+app.include_router(mcp_router)
 
 from .sequences import router as sequences_router
 app.include_router(sequences_router)

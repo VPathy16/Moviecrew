@@ -234,6 +234,12 @@ boundary; run it locally until the SaaS access-control work is complete. A bucke
 connection or a Firebase project alone does not make this deployment a secure shared
 service.
 
+## Let an AI agent make the film
+
+MovieCrew is also an MCP server: Claude or any other MCP client can plan a
+film, generate its shots, cut them together and export it, with a spending
+limit you set. See [docs/mcp.md](docs/mcp.md).
+
 ## Optional Blender and CLI workflows
 
 The Blender add-on can load a project, block camera/staging, and render previz takes.
