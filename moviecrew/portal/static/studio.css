@@ -90,26 +90,11 @@
   --k5: var(--text-3);
   --k6: var(--text-2);
   --k7: var(--text);
+  --veil-1: rgba(23, 25, 29, .06);
+  --veil-2: rgba(23, 25, 29, .16);
   --bg: var(--page);
   --panel: var(--card);
   --muted: var(--text-2);
-}
-
-/* The legacy cut editor paints itself dark; inside it the tokens stay dark. */
-#final-edit, #editor-dialog, #export-dialog, .clip-menu, .edit-menu {
-  color-scheme: dark;
-  --page: #0d0e11;
-  --card: #17191d;
-  --soft: #24272d;
-  --line: #34383f;
-  --line-strong: #555b65;
-  --text: #f4f1eb;
-  --text-2: #a5abb5;
-  --text-3: #85898a;
-  --lip: 0 3px 0 #000;
-  --lip-soft: 0 2px 0 #0b0c0e;
-  --accent-soft: rgba(242, 118, 86, .14);
-  color: var(--text);
 }
 
 /* ------------------------------------------------------------------ base */
@@ -1313,36 +1298,66 @@ header #duplicate:hover { background: var(--soft); border-color: transparent; bo
 /* ------------------------------------------------------------ final edit */
 
 #final-edit {
+  --step: var(--ember);
+  --step-tint: var(--ember-tint);
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  column-gap: 18px;
+  align-items: center;
   max-width: 1240px;
-  margin: 28px auto 96px;
-  padding: 32px 36px 40px;
-  border: 2px solid var(--ink);
-  border-radius: 36px;
-  background: #17191d;
-  box-shadow: 0 6px 0 var(--ink);
+  margin: 0 auto;
+  padding: 36px 32px 96px;
 }
 
-#final-edit h1 { margin: 0; font-size: 40px; font-weight: 800; letter-spacing: -.04em; color: #f4f1eb; }
-#final-edit button { border-color: var(--line); box-shadow: none; }
-#final-edit button:hover { transform: none; box-shadow: none; border-color: var(--ember); }
-#final-edit .primary { border-color: #000; box-shadow: var(--lip); }
+#final-edit > * { grid-column: 1 / -1; }
+#final-edit > .crew-eyebrow { display: none; }
+#final-edit > .page-badge { grid-column: 1; grid-row: 1 / 3; align-self: start; }
+#final-edit > h1 { grid-column: 2; grid-row: 1; margin: 0; font-size: clamp(32px, 3.6vw, 46px); font-weight: 800; letter-spacing: -.04em; line-height: 1.02; }
+#final-edit > h1 + .editor-link, #final-edit > .editor-link { grid-column: 3; grid-row: 1 / 3; align-self: center; }
+#final-edit > p.muted { grid-column: 2; grid-row: 2; margin: 8px 0 0; color: var(--text-2); font-size: 16px; }
+#final-edit #edit-toolbar, #final-edit > label { margin-top: 24px; }
 
 .editor-link {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  margin: 12px 0 6px;
-  padding: 6px 14px;
-  border: 1.5px solid var(--sun);
+  min-height: 40px;
+  padding: 6px 16px;
+  border: 2px solid var(--ink);
   border-radius: 999px;
-  color: var(--sun);
-  font-size: 14px;
-  font-weight: 650;
+  background: var(--card);
+  color: var(--ink);
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-weight: 750;
   text-decoration: none;
+  box-shadow: var(--lip);
+  transition: transform .18s var(--spring), box-shadow .18s var(--ease-out), background .15s;
 }
 
-.editor-link:hover { background: var(--sun); color: var(--ink); }
-.editor-link .icon { width: 15px; height: 15px; }
+.editor-link:hover { background: var(--sun); box-shadow: 0 5px 0 var(--ink); transform: translateY(-2px); }
+.editor-link .icon { width: 16px; height: 16px; stroke-width: 2.4; }
+
+/* The older cut editor adds its own styles later in the page; these carry
+   the section's id so the shared look still applies to its controls. */
+#final-edit #edit-stage { overflow: hidden; border: 2px solid var(--ink); border-radius: var(--r-xl); background: var(--ink); box-shadow: 0 5px 0 var(--ink); }
+#final-edit .edit-transport { gap: 10px; margin: 18px 0 14px; }
+#final-edit .icon-btn { display: inline-grid; place-items: center; width: 40px; height: 40px; min-height: 40px; padding: 0; border: 1.5px solid var(--ink); border-radius: 50%; background: var(--card); color: var(--ink); box-shadow: 0 2px 0 var(--ink); }
+#final-edit .icon-btn:hover { background: var(--sun-tint); box-shadow: var(--lip); }
+#final-edit .icon-btn[aria-pressed=true] { background: var(--sun); box-shadow: var(--lip); }
+#final-edit .icon-btn svg { width: 18px; height: 18px; stroke-width: 2.2; }
+#final-edit .edit-transport .icon-btn:nth-child(2) { width: 48px; height: 48px; border-width: 2px; background: var(--ember); box-shadow: var(--lip); }
+#final-edit #edit-inspector { border: 2px solid var(--ink); border-radius: var(--r-lg); background: var(--card); box-shadow: var(--lip); }
+#final-edit #cut-clips { border: 2px solid var(--ink); border-radius: var(--r-lg); background: var(--card); box-shadow: var(--lip); }
+#final-edit #cut-clips .edit-tile { overflow: hidden; border: 2px solid var(--ink); border-radius: 10px; background: var(--ink); color: #f4f1eb; }
+#final-edit #cut-clips .edit-tile[aria-pressed=true] { box-shadow: 0 0 0 3px var(--sun), 0 5px 0 3px var(--ink); }
+#final-edit #cut-clips .edit-add { border-radius: 50%; }
+#final-edit .board-actions { display: flex; align-items: center; gap: 10px; margin: 22px 0; }
+#final-edit .board-actions button { border-radius: 999px; }
+#edit-jobs .edit-job { border-top: 1.5px dashed var(--line-strong); }
+#clip-menu { border: 2px solid var(--ink); border-radius: var(--r-lg); background: var(--card); color: var(--text); box-shadow: 0 5px 0 var(--ink); }
+#clip-menu button { border: 0; background: transparent; box-shadow: none; }
+#clip-menu button:hover { background: var(--soft); transform: none; box-shadow: none; }
 
 /* ---------------------------------------------------------------- dialogs */
 
@@ -1511,7 +1526,8 @@ dialog .actions button { border-radius: 999px; font-size: 14px; }
   .crew-intro p, #board-summary, #world-summary { font-size: 15px; }
   #film-board, #cast-world { grid-template-columns: auto minmax(0, 1fr); }
   #film-board > .board-actions { grid-column: 1 / -1; grid-row: auto; margin-top: 18px; flex-wrap: wrap; }
-  #final-edit { margin: 14px; padding: 22px 16px; border-radius: 24px; }
+  #final-edit { padding: 24px 14px 48px; grid-template-columns: auto minmax(0, 1fr); }
+  #final-edit > .editor-link { grid-column: 1 / -1; grid-row: auto; justify-self: start; margin-top: 14px; }
   .canvas { padding: 16px 14px; }
   .brief-fields { grid-template-columns: 1fr; }
   #create h2 { font-size: 28px; }
@@ -1527,3 +1543,7 @@ dialog .actions button { border-radius: 999px; font-size: 14px; }
 .world-card:nth-child(4n+2) .sheet-cover { --tile: var(--sky-tint); }
 .world-card:nth-child(4n+3) .sheet-cover { --tile: var(--pink-tint); }
 .world-card:nth-child(4n) .sheet-cover { --tile: var(--mint-tint); }
+
+section#final-edit > h1 { font-size: clamp(32px, 3.6vw, 46px); font-weight: 800; letter-spacing: -.04em; }
+section#final-edit select { min-height: 36px; padding: 6px 32px 6px 14px; border-radius: 999px; font-size: 13.5px; font-weight: 650; }
+section#final-edit label { color: var(--text-2); font-size: 13px; font-weight: 600; }

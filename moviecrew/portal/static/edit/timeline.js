@@ -94,13 +94,13 @@ export function createTimeline({ elements, transport, media, labels, getSequence
     for (let frame = first; frame <= last; frame += minor) {
       const x = Math.round(frame * pxPerFrame - left) + 0.5;
       const major = frame % step === 0;
-      ctx.strokeStyle = frame <= total ? (major ? '#a5abb5' : '#5a606a') : '#3a3f47';
+      ctx.strokeStyle = frame <= total ? (major ? '#17191d' : '#8b857c') : '#cdbfab';
       ctx.beginPath();
       ctx.moveTo(x, major ? height - 12 : height - 6);
       ctx.lineTo(x, height);
       ctx.stroke();
       if (major) {
-        ctx.fillStyle = frame <= total ? '#a5abb5' : '#5a606a';
+        ctx.fillStyle = frame <= total ? '#5f5a53' : '#8b857c';
         ctx.fillText(formatTimecode(frame, rate), x + 3, 4);
       }
     }
