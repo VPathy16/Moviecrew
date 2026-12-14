@@ -21,6 +21,7 @@ import { createBrowser } from './browser.js';
 import { createInspector } from './inspector.js';
 import { installKeys, renderHelp } from './keys.js';
 import { createClipMenu } from './menu.js';
+import { createAiTools } from './ai.js';
 
 const $ = (id) => document.getElementById(id);
 const EXPORT_POLL_MS = 2000;
@@ -249,6 +250,7 @@ async function startEditor(project) {
     $('undo').disabled = !store.canUndo;
     $('redo').disabled = !store.canRedo;
     $('delete').disabled = !selectedClip;
+    $('ai-tools').disabled = !selectedClip;
     $('blade').disabled = !sequence || !bladeTarget(sequence, transport.playhead);
     $('export').disabled = !sequence || !sequence.primary.length || exportState.busy;
     if (sequence) {
@@ -456,22 +458,40 @@ async function startEditor(project) {
   });
 
   // ---- right-click menu ----------------------------------------------------------------------
-  createClipMenu({
+  const describeClip = (clip) => {
+    const index = clipIndex(store.sequence, clip.id);
+    const take = clip.takes[clip.active];
+    const frames = take.source_out - take.source_in;
+    return { name: labels.get(take.media_id)?.code ?? `Clip ${index + 1}`, detail: `Clip ${index + 1} · ${(frames * store.sequence.rate.den / store.sequence.rate.num).toFixed(1)}s` };
+  };
+  const ai = createAiTools({
+    project,
+    getSequence,
+    getItem: (id) => items.find((item) => item.id === id) ?? null,
+    describe: describeClip,
+    loadVideos: () => loadVideos(),
+    framesFor,
+    edit,
+    select,
+    setStatus,
+    newId,
+  });
+  const clipMenu = createClipMenu({
     track: $('tl-track'),
     getClip: (id) => store.sequence.primary.find((clip) => clip.id === id) ?? null,
-    describe: (clip) => {
-      const index = clipIndex(store.sequence, clip.id);
-      const take = clip.takes[clip.active];
-      const frames = take.source_out - take.source_in;
-      return { name: labels.get(take.media_id)?.code ?? `Clip ${index + 1}`, detail: `Clip ${index + 1} · ${(frames * store.sequence.rate.den / store.sequence.rate.num).toFixed(1)}s` };
-    },
+    describe: describeClip,
     select,
     actions: {
       blade,
       cycleTake,
       deleteClip,
       setMute: (id, mute) => edit([{ op: 'set_clip_mute', clip_id: id, mute }], mute ? 'Mute clip' : 'Unmute clip'),
+      ai: (tool, id) => ai.open(tool, id),
+      hasNext: (id) => clipIndex(store.sequence, id) < store.sequence.primary.length - 1,
     },
+  });
+  $('ai-tools').addEventListener('click', () => {
+    if (selectedClip) clipMenu.openFor(selectedClip, $('ai-tools'));
   });
 
   // ---- keys ---------------------------------------------------------------------------------
@@ -532,6 +552,7 @@ async function startEditor(project) {
   timeline.zoomFit();
   const first = clipAt(store.sequence, 0);
   if (first) select(first.clip.id);
+  ai.restore();
   scheduleRender();
 }
 

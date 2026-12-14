@@ -18,6 +18,12 @@
     <symbol id="i-sun" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2.5V5M12 19v2.5M2.500 12H5M19 12h2.500M5.300 5.300l1.800 1.800M16.900 16.900l1.800 1.800M5.300 18.700l1.800-1.800M16.900 7.100l1.800-1.800"/></g></symbol>
     <symbol id="i-sound" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M4 9v6h4l5 4V5L8 9zM16.5 8.5a5 5 0 0 1 0 7"/></symbol>
     <symbol id="i-take" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M4 8l8-4 8 4-8 4zM4 12l8 4 8-4M4 16l8 4 8-4"/></symbol>
+    <symbol id="i-sparkles" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M10 4l1.600 4.400L16 10l-4.400 1.600L10 16l-1.600-4.400L4 10l4.400-1.600zM18 14l.800 2.200L21 17l-2.200.800L18 20l-.800-2.200L15 17l2.200-.800z"/></symbol>
+    <symbol id="i-extend-before" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M5 5v14M19 12H9M13 8l-4 4 4 4"/></symbol>
+    <symbol id="i-extend-after" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M19 5v14M5 12h10M11 8l4 4-4 4"/></symbol>
+    <symbol id="i-link" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M10 14a4 4 0 0 0 5.700 0l3-3a4 4 0 0 0-5.700-5.700l-1 1M14 10a4 4 0 0 0-5.700 0l-3 3a4 4 0 0 0 5.700 5.700l1-1"/></symbol>
+    <symbol id="i-expand" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5"/></symbol>
+    <symbol id="i-upscale" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M4 20h7v-7H4zM14 4h6v6M20 4l-7 7"/></symbol>
     <symbol id="i-play" viewBox="0 0 24 24"><path fill="currentColor" d="M8 5.5v13l10.5-6.5z"/></symbol>
     <symbol id="i-pause" viewBox="0 0 24 24"><path fill="currentColor" d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z"/></symbol>
     <symbol id="i-back" viewBox="0 0 24 24"><path fill="currentColor" d="M6 5h2v14H6zM19 5.5v13L9.5 12z"/></symbol>
@@ -63,6 +69,9 @@
     <div class="tool-group" aria-label="Edit">
       <button type="button" class="icon" id="blade" aria-label="Blade at playhead" title="Blade at playhead (⌘B)"><svg aria-hidden="true"><use href="#i-blade"/></svg></button>
       <button type="button" class="icon" id="delete" aria-label="Delete selected clip" title="Delete selected clip (Delete)"><svg aria-hidden="true"><use href="#i-delete"/></svg></button>
+    </div>
+    <div class="tool-group" aria-label="AI tools">
+      <button type="button" class="ai-button" id="ai-tools" aria-haspopup="menu" title="Extend, connect, regenerate, expand or upscale the selected clip"><svg aria-hidden="true"><use href="#i-sparkles"/></svg><span>Make more</span></button>
     </div>
     <div class="tool-group" aria-label="Timeline zoom">
       <button type="button" class="icon" id="zoom-out" aria-label="Zoom out" title="Zoom out (⌘−)"><svg aria-hidden="true"><use href="#i-zoom-out"/></svg></button>
@@ -115,6 +124,10 @@
   <main class="workspace">
     <section id="browser" class="panel browser" aria-labelledby="browser-title">
       <h2 id="browser-title" class="panel-title">Media</h2>
+      <div id="ai-jobs" class="ai-jobs" aria-live="polite" hidden>
+        <h3><svg aria-hidden="true"><use href="#i-sparkles"/></svg>Made with AI</h3>
+        <ul id="ai-job-list"></ul>
+      </div>
       <ul id="browser-list" class="browser-list" role="listbox" aria-label="Finished videos"></ul>
       <p id="browser-empty" class="empty" hidden></p>
       <div class="browser-actions">
@@ -172,8 +185,46 @@
     <button type="button" role="menuitem" id="menu-take"><span class="menu-icon" aria-hidden="true"><svg><use href="#i-take"/></svg></span><span class="menu-text"><strong>Next take</strong><small>Switch to this clip’s other take</small></span><kbd hidden></kbd></button>
     <button type="button" role="menuitem" id="menu-mute"><span class="menu-icon" aria-hidden="true"><svg><use href="#i-sound"/></svg></span><span class="menu-text"><strong>Mute</strong><small>Silence this clip</small></span><kbd hidden></kbd></button>
     <hr role="separator">
+    <p class="menu-group">Make more with AI</p>
+    <button type="button" role="menuitem" id="menu-extend-before" data-tone="ai"><span class="menu-icon" aria-hidden="true"><svg><use href="#i-extend-before"/></svg></span><span class="menu-text"><strong>Extend before</strong><small>Generate what happens just before</small></span></button>
+    <button type="button" role="menuitem" id="menu-extend-after" data-tone="ai"><span class="menu-icon" aria-hidden="true"><svg><use href="#i-extend-after"/></svg></span><span class="menu-text"><strong>Extend after</strong><small>Generate what happens next</small></span></button>
+    <button type="button" role="menuitem" id="menu-connect" data-tone="ai"><span class="menu-icon" aria-hidden="true"><svg><use href="#i-link"/></svg></span><span class="menu-text"><strong>Connect to the next clip</strong><small>Generate a bridge between the two</small></span></button>
+    <button type="button" role="menuitem" id="menu-regenerate" data-tone="ai"><span class="menu-icon" aria-hidden="true"><svg><use href="#i-sparkles"/></svg></span><span class="menu-text"><strong>Regenerate</strong><small>Make this shot again as a new take</small></span></button>
+    <button type="button" role="menuitem" id="menu-expand" data-tone="ai"><span class="menu-icon" aria-hidden="true"><svg><use href="#i-expand"/></svg></span><span class="menu-text"><strong>Expand the canvas</strong><small>Paint new picture around it</small></span></button>
+    <button type="button" role="menuitem" id="menu-upscale" data-tone="ai"><span class="menu-icon" aria-hidden="true"><svg><use href="#i-upscale"/></svg></span><span class="menu-text"><strong>Upscale</strong><small>Sharper and larger</small></span></button>
+    <hr role="separator">
     <button type="button" role="menuitem" id="menu-delete" data-tone="danger"><span class="menu-icon" aria-hidden="true"><svg><use href="#i-delete"/></svg></span><span class="menu-text"><strong>Delete clip</strong><small>The film closes the gap</small></span><kbd hidden></kbd></button>
   </div>
+  <dialog id="ai-dialog" class="ai-dialog" aria-labelledby="ai-title">
+    <form id="ai-form" method="dialog">
+      <header class="ai-head">
+        <span class="ai-badge" aria-hidden="true"><svg><use id="ai-icon" href="#i-sparkles"/></svg></span>
+        <div><h2 id="ai-title">Make more with AI</h2><p id="ai-intro"></p></div>
+      </header>
+      <div id="ai-frames" class="ai-frames" hidden>
+        <figure><img id="ai-frame-a" alt=""><figcaption id="ai-frame-a-label"></figcaption></figure>
+        <figure id="ai-frame-b-box" hidden><img id="ai-frame-b" alt=""><figcaption id="ai-frame-b-label"></figcaption></figure>
+      </div>
+      <label id="ai-prompt-box" class="ai-field"><span id="ai-prompt-label">What happens</span><textarea id="ai-prompt" rows="3"></textarea></label>
+      <div id="ai-generate" class="ai-row">
+        <label class="ai-field ai-wide"><span>Model</span><select id="ai-model"></select></label>
+        <label class="ai-field"><span>Length</span><select id="ai-seconds"></select></label>
+        <label class="ai-field"><span>Quality</span><select id="ai-resolution"></select></label>
+        <label class="ai-field"><span>Shape</span><select id="ai-ratio"></select></label>
+      </div>
+      <label id="ai-audio-box" class="ai-check"><input type="checkbox" id="ai-audio"> Make sound too</label>
+      <div id="ai-upscale" class="ai-row" hidden>
+        <label class="ai-field"><span>Size</span><select id="ai-factor"><option value="1.5">1.5× larger</option><option value="2" selected>2× larger</option><option value="2.5">2.5× larger</option><option value="3">3× larger</option></select></label>
+        <label class="ai-field ai-wide"><span>Style</span><select id="ai-mode"><option value="0">Precise · keep the detail</option><option value="1">Creative · add detail</option></select></label>
+      </div>
+      <label id="ai-keep-box" class="ai-check" hidden><input type="checkbox" id="ai-keep" checked> Keep the original picture in the centre</label>
+      <p id="ai-note" class="ai-note" role="status"></p>
+      <footer class="ai-foot">
+        <button type="button" id="ai-cancel">Cancel</button>
+        <button type="submit" class="primary" id="ai-submit" disabled>Generate</button>
+      </footer>
+    </form>
+  </dialog>
   <footer class="statusbar">
     <span id="status" class="status" role="status" aria-live="polite"></span>
     <span id="selection-info" class="selection-info"></span>

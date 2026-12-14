@@ -2,6 +2,7 @@
 // index.html; this fills in the clip's details, shows the menu at the pointer
 // and runs the same actions the toolbar and the keyboard run.
 import { SHORTCUTS } from './keys.js';
+import { AI_TOOLS } from './ai.js';
 
 const keysFor = (run) => SHORTCUTS.find((s) => s.run === run)?.keys?.[0] ?? '';
 
@@ -19,6 +20,7 @@ export function createClipMenu({ track, getClip, describe, select, actions }) {
     kbd.textContent = key;
     kbd.hidden = !key;
   }
+  const aiRows = Object.fromEntries(AI_TOOLS.map((tool) => [tool, document.getElementById(`menu-${tool}`)]));
   let opener = null;
 
   function close(restoreFocus = false) {
@@ -28,8 +30,7 @@ export function createClipMenu({ track, getClip, describe, select, actions }) {
     opener = null;
   }
 
-  function open(node, x, y) {
-    const id = node.dataset.clipId;
+  function open(node, x, y, id = node.dataset.clipId) {
     const clip = getClip(id);
     if (!clip) return;
     select(id);
@@ -46,6 +47,10 @@ export function createClipMenu({ track, getClip, describe, select, actions }) {
     rows.take.onclick = () => { close(true); actions.cycleTake(); };
     rows.mute.onclick = () => { close(true); actions.setMute(id, !clip.mute); };
     rows.delete.onclick = () => { close(true); actions.deleteClip(); };
+    for (const [tool, row] of Object.entries(aiRows)) row.onclick = () => { close(); actions.ai(tool, id); };
+    const last = !actions.hasNext(id);
+    aiRows.connect.disabled = last;
+    aiRows.connect.querySelector('small').textContent = last ? 'This is the last clip' : 'Generate a bridge between the two';
     menu.hidden = false;
     menu.style.left = `${Math.max(8, Math.min(x, innerWidth - menu.offsetWidth - 8))}px`;
     menu.style.top = `${Math.max(8, Math.min(y, innerHeight - menu.offsetHeight - 8))}px`;
@@ -86,5 +91,10 @@ export function createClipMenu({ track, getClip, describe, select, actions }) {
   }, true);
   window.addEventListener('blur', () => close());
   window.addEventListener('resize', () => close());
-  return { close };
+  // The toolbar's "Make more" button opens the same menu for the selected clip.
+  function openFor(id, anchor) {
+    const box = anchor.getBoundingClientRect();
+    open(anchor, box.left, box.bottom + 6, id);
+  }
+  return { close, openFor };
 }

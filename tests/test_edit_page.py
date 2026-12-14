@@ -169,9 +169,9 @@ def test_the_timeline_has_a_right_click_menu(setup):
     for row in ('menu-blade', 'menu-take', 'menu-mute', 'menu-delete'):
         assert f'id="{row}"' in page
     # Every row carries an icon that exists in the page's sprite.
-    menu = page[page.index('id="clip-menu"'):page.index('<footer')]
+    menu = page[page.index('id="clip-menu"'):page.index('<dialog')]
     icons = set(re.findall(r'<use href="#(i-[a-z-]+)"', menu))
-    assert len(icons) == 4 and all(f'<symbol id="{name}"' in page for name in icons)
+    assert len(icons) == 10 and all(f'<symbol id="{name}"' in page for name in icons)
     assert client.get('/edit/static/menu.js').status_code == 200
 
 
@@ -190,3 +190,26 @@ def test_javascript_tests_pass():
     assert re.search(r'^# fail 0$', result.stdout, re.M), result.stdout[-3000:]
     passed = re.search(r'^# pass (\d+)$', result.stdout, re.M)
     assert passed and int(passed.group(1)) > 0, result.stdout[-3000:]
+
+
+def test_the_timeline_editor_has_the_ai_tools():
+    """One editor: extend, connect, regenerate, expand and upscale live on the timeline."""
+    page = (EDIT_DIR / 'index.html').read_text()
+    script = (EDIT_DIR / 'ai.js').read_text()
+    for tool in ('extend-before', 'extend-after', 'connect', 'regenerate', 'expand', 'upscale'):
+        assert f'id="menu-{tool}"' in page
+        assert f"'{tool}'" in script or f'{tool}:' in script
+    for needed in ('id="ai-dialog"', 'id="ai-jobs"', 'id="ai-tools"', 'id="i-sparkles"', 'id="i-upscale"'):
+        assert needed in page
+    for endpoint in ('/extension-boundary', '/video-models', '/video-estimate', '/videos', '/enhancement-options', '/enhancements'):
+        assert endpoint in script
+    # A result is only ever put in the film by a command the person asks for.
+    assert "op: 'add_take'" in script and "op: 'insert_clip'" in script
+
+
+def test_the_studio_final_edit_step_opens_the_timeline_editor():
+    studio = (EDIT_DIR.parent / 'studio.html').read_text()
+    assert "$('nav-edit').onclick=openEditor" in studio
+    assert "location.href='/edit?project='" in studio
+    # "Add to final edit" writes to the timeline, not the older cut.
+    assert "/sequence'" in studio and "op:'insert_clip'" in studio
