@@ -150,6 +150,13 @@ def _cost_of(payload: dict[str, Any]) -> Optional[float]:
     return float(cost) if isinstance(cost, (int, float)) else None
 
 
+def _lists_video_input(modalities: Any) -> bool:
+    """Whether a catalogue entry's `input_modalities` names video (as a string or a typed entry)."""
+    if not isinstance(modalities, (list, tuple)):
+        return False
+    return any(item == "video" or (isinstance(item, dict) and item.get("type") == "video") for item in modalities)
+
+
 class OpenRouterRenderClient(RenderClient):
     name = "openrouter"
 
@@ -248,6 +255,7 @@ class OpenRouterRenderClient(RenderClient):
         max_videos = int(entry.get("max_video_references") or 0)
         if not max_videos and (
             VIDEO_INPUT_SKU in skus or entry.get("supports_video_reference")
+            or _lists_video_input(entry.get("input_modalities"))
         ):
             max_videos = 1
 
@@ -333,10 +341,6 @@ class OpenRouterRenderClient(RenderClient):
         body["generate_audio"] = bool(spec.generate_audio)
 
         options: dict[str, Any] = {}
-        if spec.reference_video and capabilities.supports_video_reference:
-            options["video_urls"] = [spec.reference_video][
-                : max(1, capabilities.max_video_references)
-            ]
         frames = []
         for frame_type, url in (("first_frame", spec.first_frame), ("last_frame", spec.last_frame)):
             if url:
@@ -344,12 +348,20 @@ class OpenRouterRenderClient(RenderClient):
                 if frame_type not in supported:
                     raise ValueError(f"This model does not support {frame_type}")
                 frames.append({"type":"image_url", "image_url":{"url":url}, "frame_type":frame_type})
+        # A reference video travels in `input_references` as a `video_url`
+        # entry, next to any reference images. The API treats a request with
+        # `frame_images` as image-to-video and lets the frames win, so a video
+        # reference only has effect when no frame is pinned; it is still sent,
+        # so what was asked for is what the provider receives.
+        references = []
         if frames:
             body["frame_images"] = frames
         elif spec.reference_images:
-            capped = capabilities.cap_image_references(spec.reference_images)
-            if capped:
-                body["input_references"] = [{"type":"image_url", "image_url":{"url":url}} for url in capped]
+            references = [{"type":"image_url", "image_url":{"url":url}} for url in capabilities.cap_image_references(spec.reference_images)]
+        if spec.reference_video and capabilities.supports_video_reference:
+            references.append({"type":"video_url", "video_url":{"url":spec.reference_video}})
+        if references:
+            body["input_references"] = references
         if spec.negative_prompt:
             options["negative_prompt"] = spec.negative_prompt
         if options:

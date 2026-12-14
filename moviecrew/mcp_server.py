@@ -324,7 +324,8 @@ class Tools:
                   if not needle or needle in (model['id'] + ' ' + str(model.get('name', ''))).lower()]
         found = self.studio.get(_film_path(film_id) + '/video-models')
         videos = [{'id': model['id'], 'name': model.get('name'), 'lengths_s': model.get('durations') or f"1-{model.get('duration_max')}",
-                   'shapes': model.get('ratios'), 'sizes': model.get('resolutions'), 'sound': bool(model.get('audio'))}
+                   'shapes': model.get('ratios'), 'sizes': model.get('resolutions'), 'sound': bool(model.get('audio')),
+                   'can_follow_animatic': bool(model.get('camera_reference'))}
                   for model in found.get('models', []) if not needle or needle in (model['id'] + ' ' + str(model.get('name', ''))).lower()]
         result = {'image_models': images[:25], 'video_models': videos[:25], 'video_provider_connected': not found.get('offline')}
         if len(images) > 25:
@@ -362,7 +363,7 @@ class Tools:
     # video ------------------------------------------------------------------------------
 
     def _video_body(self, film_id: str, shot_id: str, prompt: str, model: str, duration_s: Optional[int], resolution: str,
-                    aspect_ratio: str, audio: bool, image_version_id: str) -> dict:
+                    aspect_ratio: str, audio: bool, image_version_id: str, follow_animatic: bool = False) -> dict:
         film = self.studio.get(_film_path(film_id))
         _planned(film)
         shot = _shot(film, shot_id)
@@ -387,27 +388,41 @@ class Tools:
         text = prompt.strip() or _motion_prompt(shot)
         if not text:
             raise ToolError('This shot has no description to animate; pass a prompt.')
-        return {'shot_id': shot_id, 'frame_id': frame_id, 'prompt': text, 'model': entry['id'], 'duration_s': int(length),
+        camera = ''
+        if follow_animatic:
+            if not entry.get('camera_reference'):
+                able = [m['id'] for m in models if m.get('camera_reference')]
+                raise ToolError(f'{entry["id"]} does not accept a reference video, so it cannot follow the animatic. '
+                                + (f'Models that can: {", ".join(able)}.' if able else 'No connected model can.'))
+            previews = [item for item in self.studio.get(_film_path(film_id) + '/videos').get('items', [])
+                        if item.get('previz') and item.get('animatic') and item.get('shot_id') == shot_id and item.get('status') == 'complete']
+            if not previews:
+                raise ToolError(f'Shot {shot_id} has no finished camera preview. Call render_animatic (with wait_s) first.')
+            camera = max(previews, key=lambda item: item.get('created') or 0)['id']
+        return {'shot_id': shot_id, 'camera_reference_id': camera, 'frame_id': frame_id, 'prompt': text, 'model': entry['id'], 'duration_s': int(length),
                 'aspect_ratio': aspect_ratio or ('16:9' if '16:9' in shapes else shapes[0]),
                 'resolution': resolution or ('720p' if '720p' in sizes else sizes[0]), 'audio': bool(audio)}
 
     def estimate_video(self, film_id: str, shot_id: str, prompt: str = '', model: str = '', duration_s: Optional[int] = None,
-                       resolution: str = '', aspect_ratio: str = '', audio: bool = False, image_version_id: str = '') -> dict:
-        body = self._video_body(film_id, shot_id, prompt, model, duration_s, resolution, aspect_ratio, audio, image_version_id)
+                       resolution: str = '', aspect_ratio: str = '', audio: bool = False, image_version_id: str = '',
+                       follow_animatic: bool = False) -> dict:
+        body = self._video_body(film_id, shot_id, prompt, model, duration_s, resolution, aspect_ratio, audio, image_version_id, follow_animatic)
         found = self.studio.post(_film_path(film_id) + '/video-estimate', {**body, 'request_id': str(uuid.uuid4())})
         return {'estimated_cost_usd': found.get('cost'), 'offline_preview': bool(found.get('offline')),
+                'follows_animatic': bool(body['camera_reference_id']),
                 **{key: body[key] for key in ('model', 'duration_s', 'resolution', 'aspect_ratio', 'audio', 'prompt')}}
 
     def generate_video(self, film_id: str, shot_id: str, prompt: str = '', model: str = '', duration_s: Optional[int] = None,
                        resolution: str = '', aspect_ratio: str = '', audio: bool = False, image_version_id: str = '',
-                       max_cost_usd: Optional[float] = None) -> dict:
-        body = self._video_body(film_id, shot_id, prompt, model, duration_s, resolution, aspect_ratio, audio, image_version_id)
+                       follow_animatic: bool = False, max_cost_usd: Optional[float] = None) -> dict:
+        body = self._video_body(film_id, shot_id, prompt, model, duration_s, resolution, aspect_ratio, audio, image_version_id, follow_animatic)
         body['request_id'] = str(uuid.uuid4())
         estimate = self.studio.post(_film_path(film_id) + '/video-estimate', body).get('cost')
         amount = self.budget.approve(estimate, max_cost_usd, 'This video')
         job = self.studio.post(_film_path(film_id) + '/videos', body)
         self.budget.record(amount, f'video for {shot_id}', film_id)
         return {'video_id': job['id'], 'status': job.get('status'), 'cost_usd': amount, 'model': body['model'], 'duration_s': body['duration_s'],
+                'follows_animatic': bool(body['camera_reference_id']),
                 'next': 'Call list_videos with wait_s until it is complete, then add_to_timeline.'}
 
     def list_videos(self, film_id: str, wait_s: float = 0) -> dict:
@@ -513,7 +528,10 @@ _VIDEO = {**_FILM, **_SHOT, **_PROMPT,
           'resolution': {'type': 'string', 'description': 'For example 720p. Must be one the model offers.'},
           'aspect_ratio': {'type': 'string', 'description': 'For example 16:9 or 9:16. Must be one the model offers.'},
           'audio': {'type': 'boolean', 'description': 'Make sound too, if the model can.'},
-          'image_version_id': {'type': 'string', 'description': 'The picture to start from. Left out, the shot’s current image.'}}
+          'image_version_id': {'type': 'string', 'description': 'The picture to start from. Left out, the shot’s current image.'},
+          'follow_animatic': {'type': 'boolean', 'description': (
+              'Give the model this shot’s camera preview (from render_animatic) as a reference video so its camera follows it. '
+              'The picture is then a look reference, not an exact first frame. Only models that accept a reference video; results vary by model.')}}
 _IMAGE = {**_FILM, **_SHOT, **_PROMPT,
           'model': {'type': 'string', 'description': 'An image model id from list_models. Left out, a free offline placeholder is made.'}}
 

@@ -151,6 +151,37 @@ def test_a_paid_video_is_not_started_without_approval_and_is_charged_once_starte
     assert calls.count(('POST', 'videos')) == 1
 
 
+def test_following_the_animatic_needs_a_model_that_can_and_a_finished_preview(tmp_path):
+    film = {'project': {'title': 'T', 'scenes': [{'id': 'sc1', 'shots': [{'id': 'sc1-sh1', 'description': 'A door opens', 'duration_s': 5}]}]},
+            'plan_progress': {'status': 'complete'}, 'frames': [{'shot_id': 'sc1-sh1', 'version_id': 'v1', 'image_url': '/img'}]}
+    base = {'durations': [5], 'ratios': ['16:9'], 'resolutions': ['720p'], 'audio': False}
+    state = {'previews': [], 'sent': None}
+
+    def send(method, path, body):
+        if path.endswith('/video-models'):
+            return 200, {'models': [{'id': 'plain/video', **base, 'camera_reference': False}, {'id': 'ref/video', **base, 'camera_reference': True}], 'offline': False}
+        if path.endswith('/video-estimate'):
+            return 200, {'cost': 0.0, 'offline': False}
+        if path.endswith('/videos') and method == 'POST':
+            state['sent'] = body
+            return 200, {'id': 'job-1', 'status': 'queued'}
+        if path.endswith('/videos'):
+            return 200, {'items': state['previews']}
+        return 200, film
+    server = Server(Tools(Studio('http://studio.test', send), Budget(0, tmp_path / 'ledger.json')))
+
+    assert 'Models that can: ref/video' in call(server, 'estimate_video', film_id='f', shot_id='sc1-sh1', model='plain/video', follow_animatic=True)[1]
+    assert 'render_animatic' in call(server, 'estimate_video', film_id='f', shot_id='sc1-sh1', model='ref/video', follow_animatic=True)[1]
+    state['previews'] = [{'id': 'old', 'previz': True, 'animatic': 'a', 'shot_id': 'sc1-sh1', 'status': 'complete', 'created': 1},
+                         {'id': 'new', 'previz': True, 'animatic': 'b', 'shot_id': 'sc1-sh1', 'status': 'complete', 'created': 2},
+                         {'id': 'other-shot', 'previz': True, 'animatic': 'c', 'shot_id': 'sc1-sh9', 'status': 'complete', 'created': 3}]
+    assert call(server, 'estimate_video', film_id='f', shot_id='sc1-sh1', model='ref/video', follow_animatic=True)[0]['follows_animatic'] is True
+    started, _ = call(server, 'generate_video', film_id='f', shot_id='sc1-sh1', model='ref/video', follow_animatic=True)
+    assert started['follows_animatic'] is True and state['sent']['camera_reference_id'] == 'new'
+    call(server, 'generate_video', film_id='f', shot_id='sc1-sh1', model='ref/video')
+    assert state['sent']['camera_reference_id'] == ''
+
+
 def test_video_settings_the_model_cannot_do_are_refused():
     server = Server(Tools(Studio('http://studio.test', paid_studio([])), Budget(0)))
     assert 'not 4K' in call(server, 'estimate_video', film_id='f', shot_id='sc1-sh1', resolution='4K')[1]

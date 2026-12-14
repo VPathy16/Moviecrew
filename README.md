@@ -251,6 +251,13 @@ found on `PATH` or through `MOVIECREW_BLENDER`. On a server with no screen,
 Blender also needs the system's EGL and Mesa libraries (on Ubuntu: `libegl1`
 and `libgl1-mesa-dri`).
 
+**Follow the animatic's camera.** Once a shot has an animatic, the Shots video
+form has a **Follow the animatic's camera** checkbox for models that accept a
+reference video. The model is sent the grey-box preview as a reference video
+and told to copy only its camera; the storyboard image goes along as a look
+reference instead of an exact first frame. How closely a model follows the
+reference depends on the model, so compare a take with and without it.
+
 The Blender add-on can load a project, block camera/staging, and render previz takes.
 The legacy portal lets you review those takes and submit compatible generative
 renders using video references. Provider delivery must use a reachable media address;

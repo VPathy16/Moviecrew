@@ -235,3 +235,9 @@ def test_the_storyboard_can_play_an_animatic():
     studio = (EDIT_DIR.parent / 'studio.html').read_text()
     for needed in ('id="watch-animatic"', 'id="animatic-dialog"', 'id="animatic-video"', "'/animatic','POST'"):
         assert needed in studio
+
+
+def test_the_video_form_can_follow_the_animatic_camera():
+    studio = (EDIT_DIR.parent / 'studio.html').read_text()
+    for needed in ('id="video-camera"', 'camera_reference_id:', 'function shotAnimatic()', 'm?.camera_reference'):
+        assert needed in studio

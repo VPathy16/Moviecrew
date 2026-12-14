@@ -49,6 +49,10 @@ sign-in, so only expose this address to people you would give the studio to.
 Planning, video and export run in the background. The tools that read them
 take `wait_s` (at most 30) to wait briefly for work to finish.
 
+`estimate_video` and `generate_video` take `follow_animatic: true` to send the
+shot's animatic as a camera reference. It needs a rendered animatic and a
+model that `list_models` marks `can_follow_animatic`.
+
 ## Spending
 
 Generation through a connected provider costs real money. The server is

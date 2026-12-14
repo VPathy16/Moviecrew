@@ -337,7 +337,8 @@ def test_take_is_sent_as_a_video_reference():
         ShotSpec(shot_id="s1", prompt="p", reference_video="https://x/take_001.mp4"),
         model="bytedance/seedance-2.5",
     )
-    assert body["provider"]["options"]["video_urls"] == ["https://x/take_001.mp4"]
+    assert body["input_references"] == [{"type": "video_url", "video_url": {"url": "https://x/take_001.mp4"}}]
+    assert "provider" not in body
 
 
 def test_video_reference_is_dropped_for_a_model_that_cannot_take_one():
@@ -346,7 +347,7 @@ def test_video_reference_is_dropped_for_a_model_that_cannot_take_one():
         ShotSpec(shot_id="s1", prompt="p", reference_video="https://x/take.mp4"),
         model="someone/unlisted",
     )
-    assert "video_urls" not in body.get("provider", {}).get("options", {})
+    assert "input_references" not in body
 
 
 def test_image_references_are_capped_at_the_model_limit():
