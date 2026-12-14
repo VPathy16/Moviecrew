@@ -246,9 +246,16 @@ class AnimaticRequest(BaseModel):
     aspect_ratio: Literal['16:9', '9:16', '1:1'] = '16:9'
 
 
+def aim_height(framing):
+    """Where the camera aims for a shot's written framing: the shot size it names, else a medium's chest."""
+    text = (framing or '').lower()
+    return next((AIM_HEIGHT_M[phrase] for phrase, _ in FRAMING_DISTANCE_M if phrase in text), AIM_HEIGHT_M['medium'])
+
+
 def _signature(shot, aspect_ratio):
     """What the previz of a shot depends on; a shot whose camera is rewritten gets a new one."""
-    written = json.dumps([shot.camera_move, shot.lens, shot.framing, float(shot.duration_s or 0), aspect_ratio])
+    # 'aim-2': the aim follows the shot size, so previews rendered aiming at the top of the head are redone.
+    written = json.dumps([shot.camera_move, shot.lens, shot.framing, float(shot.duration_s or 0), aspect_ratio, 'aim-2'])
     return hashlib.sha256(written.encode()).hexdigest()[:16]
 
 
@@ -298,7 +305,8 @@ def create_animatic(project: str, req: AnimaticRequest):
                                              'to the Blender executable, then try again.')
                 seconds = min(MAX_DURATION_S, max(MIN_DURATION_S, float(shot.duration_s or 0) or 3.0))
                 blocking = block_shot(SimpleNamespace(id=shot.id, duration_s=seconds, camera_move=shot.camera_move,
-                                                      lens=shot.lens, framing=shot.framing), fps=FPS)
+                                                      lens=shot.lens, framing=shot.framing), fps=FPS,
+                                      subject_height_m=aim_height(shot.framing))
                 item_id = str(uuid.uuid4())
                 item = {'id': item_id, 'project': project, 'kind': 'video', 'status': 'queued', 'shot_id': shot.id,
                         'duration_s': blocking.frame_count / blocking.fps, 'width': width, 'height': height,
