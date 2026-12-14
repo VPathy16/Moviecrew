@@ -88,19 +88,21 @@ export function createTimeline({ elements, transport, media, labels, getSequence
     const left = scroll.scrollLeft;
     const first = Math.max(0, Math.floor(left / pxPerFrame / minor) * minor);
     const last = (left + width) / pxPerFrame;
+    const theme = getComputedStyle(document.documentElement);
+    const ink = name => theme.getPropertyValue(name).trim();
     ctx.font = '11px ui-monospace, Menlo, monospace';
     ctx.textBaseline = 'top';
     const total = duration(sequence);
     for (let frame = first; frame <= last; frame += minor) {
       const x = Math.round(frame * pxPerFrame - left) + 0.5;
       const major = frame % step === 0;
-      ctx.strokeStyle = frame <= total ? (major ? '#17191d' : '#8b857c') : '#cdbfab';
+      ctx.strokeStyle = frame <= total ? (major ? ink('--ruler-major') : ink('--ruler-minor')) : ink('--ruler-off');
       ctx.beginPath();
       ctx.moveTo(x, major ? height - 12 : height - 6);
       ctx.lineTo(x, height);
       ctx.stroke();
       if (major) {
-        ctx.fillStyle = frame <= total ? '#5f5a53' : '#8b857c';
+        ctx.fillStyle = frame <= total ? ink('--ruler-text') : ink('--ruler-minor');
         ctx.fillText(formatTimecode(frame, rate), x + 3, 4);
       }
     }

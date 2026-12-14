@@ -32,4 +32,5 @@ The studio's look lives in one stylesheet, `moviecrew/portal/static/studio.css`,
 - **Type.** Bricolage Grotesque for titles, buttons and numbers; Inter for reading text. Both are bundled in `static/fonts` so the app works offline. Sentence case everywhere.
 - **Steps.** A film is five steps (Crew, Cast & world, Storyboard, Shots, Final edit), each with its own colour, shown as pills in the film bar with a "Next" button on the right. On phones they become a tab bar along the bottom.
 - **Empty states.** No grey boxes. A frame without a picture is a tinted tile with the shot's number; a film without a cover gets one of the genre illustrations.
+- **Themes.** Bright is the default. The moon button in the app bar (and in the timeline editor) switches to the black theme, remembered in the browser. The black theme keeps every shape and colour; the page turns near-black, outlines and lips turn Ivory, tints turn deep, and text on a bright fill stays Ink (`--on`). The hero and the illustrated tiles stay bright in both.
 - **Icons.** The line set in the sprite at the top of `studio.html`. Add a symbol there and use it by id; no text glyphs or emoji as icons.

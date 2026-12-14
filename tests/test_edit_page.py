@@ -149,6 +149,11 @@ def test_the_studio_design_system_is_served(setup):
     assert '/fonts/inter.woff2' in css.text
     assert client.get('/fonts/inter.woff2').status_code == 200
     assert '/fonts/bricolage.woff2' in css.text
+    # Both themes are defined, and both pages carry the switch.
+    assert ':root[data-theme=dark]' in css.text
+    assert 'id="theme-toggle"' in client.get('/studio').text
+    assert 'id="theme-toggle"' in client.get('/edit?project=missing').text or 'id="theme-toggle"' in (EDIT_DIR / 'index.html').read_text()
+    assert client.get('/edit/static/theme.js').status_code == 200
     assert client.get('/fonts/bricolage.woff2').status_code == 200
     page = client.get('/studio').text
     assert 'href="/studio.css"' in page
