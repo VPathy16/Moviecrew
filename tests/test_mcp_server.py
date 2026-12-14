@@ -178,6 +178,7 @@ def test_following_the_animatic_needs_a_model_that_can_and_a_finished_preview(tm
     assert call(server, 'estimate_video', film_id='f', shot_id='sc1-sh1', model='ref/video', follow_animatic=True)[0]['follows_animatic'] is True
     started, _ = call(server, 'generate_video', film_id='f', shot_id='sc1-sh1', model='ref/video', follow_animatic=True)
     assert started['follows_animatic'] is True and state['sent']['camera_reference_id'] == 'new'
+    assert 'not tested' in started['warning']
     call(server, 'generate_video', film_id='f', shot_id='sc1-sh1', model='ref/video')
     assert state['sent']['camera_reference_id'] == ''
 

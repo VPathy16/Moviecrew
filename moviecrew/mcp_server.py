@@ -43,6 +43,8 @@ from typing import Any, Callable, Optional
 SERVER_NAME = 'moviecrew'
 SERVER_VERSION = '0.1.0'
 PROTOCOL_VERSIONS = ('2025-06-18', '2025-03-26', '2024-11-05')
+ANIMATIC_WARNING = ('Following the animatic is not tested with a real video model. It may ignore the camera or change the look of the shot. '
+                    'Tell the user, and compare one take with it and one without before spending more.')
 URL_ENV = 'MOVIECREW_URL'
 BUDGET_ENV = 'MOVIECREW_MCP_BUDGET_USD'
 LEDGER_ENV = 'MOVIECREW_MCP_LEDGER'
@@ -410,6 +412,7 @@ class Tools:
         found = self.studio.post(_film_path(film_id) + '/video-estimate', {**body, 'request_id': str(uuid.uuid4())})
         return {'estimated_cost_usd': found.get('cost'), 'offline_preview': bool(found.get('offline')),
                 'follows_animatic': bool(body['camera_reference_id']),
+                **({'warning': ANIMATIC_WARNING} if body['camera_reference_id'] else {}),
                 **{key: body[key] for key in ('model', 'duration_s', 'resolution', 'aspect_ratio', 'audio', 'prompt')}}
 
     def generate_video(self, film_id: str, shot_id: str, prompt: str = '', model: str = '', duration_s: Optional[int] = None,
@@ -423,6 +426,7 @@ class Tools:
         self.budget.record(amount, f'video for {shot_id}', film_id)
         return {'video_id': job['id'], 'status': job.get('status'), 'cost_usd': amount, 'model': body['model'], 'duration_s': body['duration_s'],
                 'follows_animatic': bool(body['camera_reference_id']),
+                **({'warning': ANIMATIC_WARNING} if body['camera_reference_id'] else {}),
                 'next': 'Call list_videos with wait_s until it is complete, then add_to_timeline.'}
 
     def list_videos(self, film_id: str, wait_s: float = 0) -> dict:

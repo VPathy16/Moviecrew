@@ -1294,6 +1294,8 @@ header #duplicate:hover { background: var(--soft); border-color: transparent; bo
 .video-controls .duration-control input { width: 70px; min-height: 30px; padding: 3px 8px; border-color: var(--line); background: var(--soft); font-weight: 650; text-align: right; }
 .video-controls .audio-control { flex-direction: row-reverse; padding-right: 14px; }
 .video-controls .audio-control input { width: 18px; height: 18px; }
+.video-controls .camera-warning { margin: 0; padding: 10px 14px; border: 2px solid var(--ink); border-radius: 14px; background: var(--sun); color: #1a1a1a; font-size: 13px; line-height: 1.4; }
+.video-controls .camera-warning[hidden] { display: none; }
 
 #inspector #generate-image { width: 100%; min-height: 52px; border-radius: 999px; font-size: 18px; }
 
