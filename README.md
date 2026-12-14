@@ -234,6 +234,13 @@ boundary; run it locally until the SaaS access-control work is complete. A bucke
 connection or a Firebase project alone does not make this deployment a secure shared
 service.
 
+## Install it on your phone
+
+The studio installs on a phone as an app (icon, full screen). It still runs on
+your computer, so the phone needs a secure way to reach it, and
+`MOVIECREW_ACCESS_CODE` puts a sign-in in front of the studio when other
+devices can. Setup is in [docs/phone.md](docs/phone.md).
+
 ## Let an AI agent make the film
 
 MovieCrew is also an MCP server: Claude or any other MCP client can plan a

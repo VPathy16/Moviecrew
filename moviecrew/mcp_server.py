@@ -46,6 +46,7 @@ PROTOCOL_VERSIONS = ('2025-06-18', '2025-03-26', '2024-11-05')
 ANIMATIC_WARNING = ('Following the animatic is not tested with a real video model. It may ignore the camera or change the look of the shot. '
                     'Tell the user, and compare one take with it and one without before spending more.')
 URL_ENV = 'MOVIECREW_URL'
+ACCESS_ENV = 'MOVIECREW_ACCESS_CODE'
 BUDGET_ENV = 'MOVIECREW_MCP_BUDGET_USD'
 LEDGER_ENV = 'MOVIECREW_MCP_LEDGER'
 DEFAULT_URL = 'http://127.0.0.1:8000'
@@ -78,8 +79,11 @@ def http_transport(base_url: str, timeout: float = 120.0) -> Transport:
 
     def send(method: str, path: str, body: Optional[dict]) -> tuple[int, Any]:
         data = None if body is None else json.dumps(body).encode()
-        request = urllib.request.Request(base + path, data=data, method=method,
-                                         headers={'Content-Type': 'application/json'} if data is not None else {})
+        headers = {'Content-Type': 'application/json'} if data is not None else {}
+        code = os.environ.get(ACCESS_ENV, '').strip()
+        if code:  # a studio that asks for its access code (see portal/access.py)
+            headers['X-MovieCrew-Access'] = code
+        request = urllib.request.Request(base + path, data=data, method=method, headers=headers)
         try:
             with urllib.request.urlopen(request, timeout=timeout) as response:
                 return response.status, _json(response.read())

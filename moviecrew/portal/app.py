@@ -790,6 +790,14 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+# Added last, so it runs first: with an access code set, nothing above answers
+# a request that does not carry it.
+from .access import AccessGate, router as access_router
+app.add_middleware(AccessGate)
+app.include_router(access_router)
+from .pwa import router as pwa_router
+app.include_router(pwa_router)
+
 
 @app.get("/api/health")
 def health() -> dict:
@@ -1321,7 +1329,7 @@ def storyboard_image(session_id: str, shot_id: str):
 
 @app.get("/")
 def index() -> FileResponse:
-    return FileResponse(_STATIC_DIR / "studio.html")
+    return FileResponse(_STATIC_DIR / "studio.html", headers={'Cache-Control': 'no-cache'})  # always revalidated: an installed app must not open a stale studio
 
 
 @app.get("/legacy")
@@ -1446,7 +1454,7 @@ def version_image(session_id: str, version_id: str):
 
 @app.get('/studio')
 def studio_workspace():
-    return FileResponse(_STATIC_DIR / 'studio.html')
+    return FileResponse(_STATIC_DIR / 'studio.html', headers={'Cache-Control': 'no-cache'})  # always revalidated: an installed app must not open a stale studio
 
 
 @app.get('/api/image-models')
