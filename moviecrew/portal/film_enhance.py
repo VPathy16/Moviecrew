@@ -336,3 +336,80 @@ def extension_boundary(project: str, req: ExtensionBoundary):
         projects.save(s)
     return {**created, 'anchor_position':'last_frame' if req.direction == 'before' else 'first_frame',
             'image_url':f"/api/projects/{project}/versions/{created['frame_id']}/image"}
+
+
+class LeadInStart(BaseModel):
+    boundary_id: str
+    prompt: str = Field(min_length=1, max_length=4000)
+
+
+LEAD_IN_PROMPT = ('Draw the moment just before the reference image, as a single film still: {prompt}\n'
+                  'Keep the same characters, faces, costumes, setting, lighting, colour and camera framing as the '
+                  'reference image; only the action and positions differ, so a short video can move from this '
+                  'picture to the reference image.')
+
+
+@router.post('/api/projects/{project}/lead-in-start')
+def lead_in_start(project: str, req: LeadInStart):
+    """Draw a starting picture for Extend before, from its ending frame.
+
+    Providers refuse a clip pinned to an ending frame alone, so a lead-in needs
+    a start. This makes one with the shot's own image model (paid unless that
+    is the offline preview), using the boundary as the reference image.
+    """
+    from ..studio import StoryboardFrame
+    from .. import projects, image_studio
+    from .app import _OPENROUTER_KEY_ENV
+    s = f.session(project)
+    boundary = next((v for v in s.versions if v.version_id == req.boundary_id and v.status == 'ok' and v.image_path), None)
+    if boundary is None or (boundary.settings.get('extension') or {}).get('direction') != 'before' or not Path(boundary.image_path).is_file():
+        raise HTTPException(400, 'Open Extend before on a clip again, then draw its starting picture')
+    settings = s.image_settings.get(boundary.shot_id) or {}
+    model = settings.get('model') or getattr(s.image_provider, 'model', '') or 'offline'
+    options = settings.get('options') or {}
+    refs = [{'id': 'boundary', 'path': boundary.image_path}]
+    if model in ('offline', 'MockImageProvider') or not os.environ.get(_OPENROUTER_KEY_ENV):
+        provider = image_studio.OfflineStudioProvider({}, refs)
+        model = 'offline'
+    else:
+        try:
+            endpoint = image_studio.choose_endpoint(image_studio.endpoints(model), options, True)
+        except ValueError:
+            raise HTTPException(400, 'This shot’s image model cannot work from a picture. Choose another image model for the shot in the studio.')
+        except Exception:
+            raise HTTPException(502, 'Could not reach the image service. Try again.')
+        provider = image_studio.StudioImageProvider(model=model, options=options, references=refs, endpoint=endpoint)
+    if not s.image_lock.acquire(blocking=False):
+        raise HTTPException(409, 'An image is already being made for this film. Try again in a moment.')
+    try:
+        raw = provider.generate(LEAD_IN_PROMPT.format(prompt=req.prompt.strip()), boundary.shot_id)
+    except Exception:
+        raise HTTPException(502, 'The image service could not draw this picture. Try again or pick one instead.')
+    finally:
+        s.image_lock.release()
+    frame = StoryboardFrame(shot_id=boundary.shot_id, prompt_used=req.prompt.strip(), status='ok', model=model,
+                            settings={'lead_in_for': boundary.version_id},
+                            cost_usd=getattr(provider, 'last_cost', None))
+    dest = f.folder(project)
+    dest.mkdir(parents=True, exist_ok=True)
+    path = dest / (frame.version_id + '.png')
+    source = dest / (frame.version_id + '.src')
+    source.write_bytes(raw)
+    if model == 'offline':
+        source.replace(path)  # the offline placeholder is already a PNG
+    else:
+        try:
+            # Decode to PNG whatever the service returned (JPEG, WebP…).
+            f.run_ffmpeg(['-i', str(source), '-frames:v', '1', str(path)])
+        except ValueError:
+            pass
+        finally:
+            source.unlink(missing_ok=True)
+    if not path.is_file():
+        raise HTTPException(502, 'The image service returned a picture that could not be read')
+    frame.image_path = str(path)
+    with s.plan_lock:
+        s.versions.append(frame)
+        projects.save(s)
+    return {'frame_id': frame.version_id, 'shot_id': frame.shot_id, 'offline': model == 'offline',
+            'cost': frame.cost_usd, 'image_url': f"/api/projects/{project}/versions/{frame.version_id}/image"}

@@ -13,7 +13,7 @@ const TOOLS = {
   'extend-before': {
     icon: 'i-extend-before',
     title: 'Extend before',
-    intro: 'Describe the action leading into this clip. The new clip ends on this clip’s first frame.',
+    intro: 'Describe the action leading into this clip. The new clip goes from a picture you choose to this clip’s first frame.',
     placeholder: 'What happens just before this moment?',
     submit: 'Generate the lead-in',
     working: 'Extending before',
@@ -74,6 +74,7 @@ export function createAiTools({ project, getSequence, getItem, describe, loadVid
     icon: $('ai-icon'), title: $('ai-title'), intro: $('ai-intro'),
     frames: $('ai-frames'), frameA: $('ai-frame-a'), frameALabel: $('ai-frame-a-label'),
     frameBBox: $('ai-frame-b-box'), frameB: $('ai-frame-b'), frameBLabel: $('ai-frame-b-label'),
+    startBox: $('ai-start-box'), start: $('ai-start'), draw: $('ai-draw'),
     promptBox: $('ai-prompt-box'), promptLabel: $('ai-prompt-label'), prompt: $('ai-prompt'),
     generate: $('ai-generate'), model: $('ai-model'), seconds: $('ai-seconds'), resolution: $('ai-resolution'), ratio: $('ai-ratio'),
     audioBox: $('ai-audio-box'), audio: $('ai-audio'),
@@ -141,6 +142,11 @@ export function createAiTools({ project, getSequence, getItem, describe, loadVid
     el.frameBBox.hidden = true;
     el.frameA.removeAttribute('src');
     el.frameB.removeAttribute('src');
+    el.startBox.hidden = true;
+    el.start.replaceChildren();
+    el.start.onchange = null;
+    el.draw.onclick = null;
+    el.draw.disabled = false;
     el.promptBox.hidden = tool === 'upscale';
     el.promptLabel.textContent = tool === 'expand' ? 'What the new edges show' : tool === 'regenerate' ? 'The shot' : 'What happens';
     el.prompt.value = '';
@@ -218,12 +224,39 @@ export function createAiTools({ project, getSequence, getItem, describe, loadVid
     el.submit.disabled = false;
   }
 
+  // Pictures a lead-in can start on: the end of the clip before it on the
+  // timeline, then the film's storyboard images. Providers refuse an ending
+  // frame without a starting one, so Extend before always sends both.
+  async function startChoices(clip, offline) {
+    const primary = getSequence().primary;
+    const before = primary[primary.findIndex((entry) => entry.id === clip.id) - 1] ?? null;
+    const [previous, info] = await Promise.all([
+      before ? call('/extension-boundary', { ...span(before), direction: 'after' }).catch(() => null) : null,
+      call(''),
+    ]);
+    const shots = new Map();
+    (info.project?.scenes || []).forEach((scene, sceneIndex) => (scene.shots || []).forEach((shot, shotIndex) => {
+      shots.set(shot.id, { code: `S${sceneIndex + 1}.${shotIndex + 1}`, order: sceneIndex * 1000 + shotIndex, count: 0 });
+    }));
+    const pictures = (info.versions || [])
+      .filter((v) => v.status === 'ok' && v.image_url && shots.has(v.shot_id) && !v.settings?.extension && !v.settings?.boundary_time_s)
+      .filter((v) => offline || !['offline', 'MockImageProvider'].includes(v.model))
+      .sort((a, b) => shots.get(a.shot_id).order - shots.get(b.shot_id).order || String(a.created_at).localeCompare(String(b.created_at)))
+      .map((v) => {
+        const shot = shots.get(v.shot_id);
+        shot.count += 1;
+        return { frame_id: v.version_id, shot_id: v.shot_id, image_url: v.image_url, label: `Storyboard ${shot.code} · picture ${shot.count}` };
+      });
+    return previous ? [{ ...previous, label: 'End of the clip before' }, ...pictures] : pictures;
+  }
+
   async function prepareGenerate(tool, clip, next, alive) {
     const source = span(clip);
     const item = getItem(source.video_id);
     let boundary = null;
     let far = null;
     let nextSource = null;
+    let starts = [];
     if (tool === 'regenerate') {
       if (!item || !item.shot_id) {
         note('This video was not made from a storyboard shot, so there is nothing to regenerate it from.', 'warning');
@@ -239,12 +272,21 @@ export function createAiTools({ project, getSequence, getItem, describe, loadVid
       boundary = await call('/extension-boundary', { ...source, direction: tool === 'extend-before' ? 'before' : 'after' });
     }
     const available = await call('/video-models');
+    if (tool === 'extend-before') starts = await startChoices(clip, available.offline);
     if (!alive()) return;
+    const start = () => starts.find((entry) => entry.frame_id === el.start.value) ?? null;
 
     if (boundary) {
       el.frames.hidden = false;
       el.frameA.src = boundary.image_url;
-      el.frameALabel.textContent = tool === 'extend-before' ? 'Ends on this frame' : 'Starts on this frame';
+      el.frameALabel.textContent = 'Starts on this frame';
+      if (tool === 'extend-before') {
+        el.frameBBox.hidden = false;
+        el.frameB.src = boundary.image_url;
+        el.frameBLabel.textContent = 'Ends on this frame';
+        el.frameA.removeAttribute('src');
+        el.frameALabel.textContent = 'Choose a starting picture';
+      }
       if (far) {
         el.frameBBox.hidden = false;
         el.frameB.src = far.image_url;
@@ -253,7 +295,7 @@ export function createAiTools({ project, getSequence, getItem, describe, loadVid
     }
     const positions = (model) => model.frame_positions || [];
     const choices = (available.models || []).filter((model) => {
-      if (tool === 'connect') return positions(model).includes('first_frame') && positions(model).includes('last_frame');
+      if (tool === 'connect' || tool === 'extend-before') return positions(model).includes('first_frame') && positions(model).includes('last_frame');
       if (tool === 'regenerate') return item.reference_mode !== 'character' || model.character_references;
       return positions(model).includes(boundary.anchor_position);
     });
@@ -263,7 +305,7 @@ export function createAiTools({ project, getSequence, getItem, describe, loadVid
       el.audioBox.hidden = true;
       note(tool === 'regenerate'
         ? 'No connected video model can make this shot. Choose another provider in the studio’s Settings.'
-        : `No connected video model can ${tool === 'extend-after' ? 'start from a picture' : tool === 'connect' ? 'go from one picture to another' : 'end on a picture'}. Choose another provider in the studio’s Settings.`, 'warning');
+        : `No connected video model can ${tool === 'extend-after' ? 'start from a picture' : 'go from one picture to another'}. Choose another provider in the studio’s Settings.`, 'warning');
       return;
     }
     fill(el.model, choices.map((model) => model.id), (id) => choices.find((model) => model.id === id).name || id);
@@ -288,6 +330,10 @@ export function createAiTools({ project, getSequence, getItem, describe, loadVid
           regenerate_of: { ...source, clip_id: clip.id },
         };
       }
+      if (tool === 'extend-before') {
+        const from = start();
+        return { ...common, shot_id: from?.shot_id || boundary.shot_id, frame_id: from?.frame_id || '', end_frame_id: boundary.frame_id, reference_mode: 'shot' };
+      }
       if (tool === 'connect') {
         return {
           ...common, shot_id: boundary.shot_id, frame_id: boundary.frame_id, end_frame_id: far.frame_id, reference_mode: 'shot',
@@ -303,6 +349,10 @@ export function createAiTools({ project, getSequence, getItem, describe, loadVid
     async function estimate() {
       const token = ++version;
       el.submit.disabled = true;
+      if (tool === 'extend-before' && !start()) {
+        note(starts.length ? 'Choose the picture the lead-in starts on, or draw one with AI.' : 'Describe what happens, then draw a starting picture with AI.');
+        return;
+      }
       if (!el.prompt.value.trim()) {
         note('Describe it to see what it costs.');
         return;
@@ -336,6 +386,50 @@ export function createAiTools({ project, getSequence, getItem, describe, loadVid
       el.audio.checked = false;
       el.audioBox.title = model.audio ? '' : 'This model makes silent video';
       changed();
+    }
+    if (tool === 'extend-before') {
+      el.startBox.hidden = false;
+      const list = () => fill(el.start, ['', ...starts.map((entry) => entry.frame_id)], (id) => (id ? starts.find((entry) => entry.frame_id === id).label : 'Choose a picture…'));
+      list();
+      if (starts[0]?.label === 'End of the clip before') el.start.value = starts[0].frame_id;
+      const show = () => {
+        const from = start();
+        if (from) el.frameA.src = from.image_url;
+        else el.frameA.removeAttribute('src');
+        el.frameALabel.textContent = from ? 'Starts on this picture' : 'Choose a starting picture';
+      };
+      show();
+      el.start.onchange = () => {
+        show();
+        changed();
+      };
+      let drawn = 0;
+      el.draw.onclick = async () => {
+        const prompt = el.prompt.value.trim();
+        if (!prompt) {
+          note('Describe what happens first. The picture is drawn from that.', 'warning');
+          el.prompt.focus();
+          return;
+        }
+        el.draw.disabled = true;
+        el.submit.disabled = true;
+        version += 1; // an estimate still in flight is for the old start
+        note(available.offline ? 'Drawing an offline placeholder…' : 'Drawing a starting picture with this shot’s image model. This is a paid image.');
+        try {
+          const made = await call('/lead-in-start', { boundary_id: boundary.frame_id, prompt });
+          if (!alive()) return;
+          drawn += 1;
+          starts = [{ ...made, label: `Drawn with AI · ${drawn}` }, ...starts];
+          list();
+          el.start.value = made.frame_id;
+          show();
+          changed();
+        } catch (error) {
+          if (alive()) note(error.message, 'error');
+        } finally {
+          el.draw.disabled = false;
+        }
+      };
     }
     let timer = null;
     el.model.onchange = sync;
