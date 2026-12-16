@@ -34,13 +34,25 @@ router = APIRouter()
 _active: set[str] = set()
 _lock = threading.Lock()
 TERMINAL = {'complete', 'failed', 'uncertain'}
-# Explicitly documented reference-to-video support; do not infer it from I2V.
 # Models that take character reference images (OpenRouter's input_references)
-# without a pinned frame. The catalogue has no field for this, so each one is
-# checked against the model's own OpenRouter page; HappyWan's says
-# "reference-to-video generation guided by up to 50 images".
-CHARACTER_VIDEO_MODELS = {'minimax/hailuo-3', 'bytedance/seedance-2.5', 'bytedance/seedance-2.0-fast',
-                          'alibaba/happywan', 'alibaba/happywan-prime'}
+# with no pinned frame. The catalogue has no field for this, so each entry is
+# taken from the model's own OpenRouter page (read 2026-12-16); do not infer it
+# from image-to-video support. Left out on purpose: Wan 3.0 Prime (page says
+# text- and first-frame-to-video only), Veo 3.1, Runway Gen-4.5, Grok Imagine
+# 1.5, H3 Max, FLUX.3 Video, and Hailuo 2.3 (its "reference images" reads as a
+# starting image). Add a model here when its page says it takes references.
+CHARACTER_VIDEO_MODELS = {
+    'alibaba/happywan', 'alibaba/happywan-prime',  # "reference-to-video ... up to 50 images"
+    'alibaba/wan-3.0',  # "reference-guided video generation"; OpenRouter's own input_references example
+    'alibaba/happyhorse-1.0', 'alibaba/happyhorse-1.1',  # "a set of reference images"
+    'black-forest-labs/flux-3-1-video',  # "up to 8 mixed image, video and audio references"
+    'bytedance/seedance-2.0', 'bytedance/seedance-2.0-fast', 'bytedance/seedance-2.0-mini',
+    'bytedance/seedance-2.5', 'bytedance/seedance-2.5-flash',  # "multimodal reference-to-video"
+    'google/gemini-omni-1.1-flash', 'google/gemini-omni-1.2-flash',  # "subject and video references"
+    'heygen/heygen-video-1',  # "a set of image, video, and audio references"
+    'minimax/hailuo-3',  # "reference-driven generation"
+    'x-ai/grok-imagine-video',  # "reference-to-video ... up to seven reference images"
+}
 # Previz items (previz.py) are rendered locally, never through `work`.
 PREVIZ_BACKEND = 'previz'
 PREVIZ_INTERRUPTED = 'The app stopped before this previz finished. Request it again.'
@@ -416,7 +428,7 @@ def prepare(project, req):
         if client.name == 'fake':
             raise HTTPException(400, 'Character-only video requires a connected video provider')
         if req.model not in CHARACTER_VIDEO_MODELS:
-            raise HTTPException(400, 'Choose a model that takes character references: Hailuo 3, Seedance or HappyWan')
+            raise HTTPException(400, 'This model does not take character references. Choose one that does, such as Seedance, HappyWan, Wan 3.0 or Grok Imagine Video')
         if req.frame_id and not (frame and frame.settings.get('extension')):
             raise HTTPException(400, 'Character-only mode cannot include a shot frame')
         refs = {r['id']: r for r in s.image_references}
