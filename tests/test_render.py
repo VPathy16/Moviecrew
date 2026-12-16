@@ -596,3 +596,26 @@ def test_explicit_submission_rejection_retains_http_status():
     assert job.status == JobStatus.FAILED
     assert not job.job_id
     assert job.raw['http_status'] == 400
+
+
+def test_happywan_character_references_travel_as_input_references():
+    """HappyWan does reference-to-video, and the portal lists it as taking
+    character references. Its catalogue entry (shape as read 2026-12) names
+    only frame roles, so this checks the references still reach the request."""
+    from moviecrew.portal.film_workflow import CHARACTER_VIDEO_MODELS
+    assert {"alibaba/happywan", "alibaba/happywan-prime"} <= CHARACTER_VIDEO_MODELS
+    catalogue = {"data": [{
+        "id": "alibaba/happywan", "supported_durations": [2, 5, 10, 45],
+        "supported_resolutions": ["480p", "720p", "1080p"], "supported_aspect_ratios": ["16:9"],
+        "supported_frame_images": ["first_frame", "last_frame"], "generate_audio": True,
+        "allowed_passthrough_parameters": ["reference_task_type"],
+    }]}
+    client = OpenRouterRenderClient(api_key="k", transport=_transport([catalogue]))
+    spec = ShotSpec(shot_id="s1", prompt="She walks in", duration_s=5,
+                    reference_images=["https://example.test/a.png", "https://example.test/b.png"])
+    body = client.build_request(spec, model="alibaba/happywan")
+    assert "frame_images" not in body
+    assert body["input_references"] == [
+        {"type": "image_url", "image_url": {"url": "https://example.test/a.png"}},
+        {"type": "image_url", "image_url": {"url": "https://example.test/b.png"}},
+    ]

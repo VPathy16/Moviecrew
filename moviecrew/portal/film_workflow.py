@@ -35,7 +35,12 @@ _active: set[str] = set()
 _lock = threading.Lock()
 TERMINAL = {'complete', 'failed', 'uncertain'}
 # Explicitly documented reference-to-video support; do not infer it from I2V.
-CHARACTER_VIDEO_MODELS = {'minimax/hailuo-3', 'bytedance/seedance-2.5', 'bytedance/seedance-2.0-fast'}
+# Models that take character reference images (OpenRouter's input_references)
+# without a pinned frame. The catalogue has no field for this, so each one is
+# checked against the model's own OpenRouter page; HappyWan's says
+# "reference-to-video generation guided by up to 50 images".
+CHARACTER_VIDEO_MODELS = {'minimax/hailuo-3', 'bytedance/seedance-2.5', 'bytedance/seedance-2.0-fast',
+                          'alibaba/happywan', 'alibaba/happywan-prime'}
 # Previz items (previz.py) are rendered locally, never through `work`.
 PREVIZ_BACKEND = 'previz'
 PREVIZ_INTERRUPTED = 'The app stopped before this previz finished. Request it again.'
@@ -411,7 +416,7 @@ def prepare(project, req):
         if client.name == 'fake':
             raise HTTPException(400, 'Character-only video requires a connected video provider')
         if req.model not in CHARACTER_VIDEO_MODELS:
-            raise HTTPException(400, 'Choose H3 or Seedance for character references through OpenRouter')
+            raise HTTPException(400, 'Choose a model that takes character references: Hailuo 3, Seedance or HappyWan')
         if req.frame_id and not (frame and frame.settings.get('extension')):
             raise HTTPException(400, 'Character-only mode cannot include a shot frame')
         refs = {r['id']: r for r in s.image_references}
