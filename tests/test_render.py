@@ -302,6 +302,18 @@ def test_audio_support_read_from_allowed_passthrough_parameters():
     assert client.capabilities("someone/audio-model").supports_audio is True
 
 
+def test_audio_support_read_from_the_catalogues_own_generate_audio_field():
+    """What the live catalogue says today: a top-level boolean per model,
+    with nothing about sound in allowed_passthrough_parameters."""
+    catalogue = {"data": [
+        {"id": "google/gemini-omni-1.2-flash", "generate_audio": True, "allowed_passthrough_parameters": ["task"]},
+        {"id": "runway/gen-4.5", "generate_audio": False, "allowed_passthrough_parameters": ["contentModeration"]},
+    ]}
+    client = OpenRouterRenderClient(api_key="k", transport=_transport([catalogue, catalogue]))
+    assert client.capabilities("google/gemini-omni-1.2-flash").supports_audio is True
+    assert client.capabilities("runway/gen-4.5").supports_audio is False
+
+
 def test_audio_support_false_without_any_signal():
     catalogue = {"data": [{"id": "someone/silent-model", "allowed_passthrough_parameters": ["watermark"]}]}
     client = OpenRouterRenderClient(api_key="k", transport=_transport([catalogue]))

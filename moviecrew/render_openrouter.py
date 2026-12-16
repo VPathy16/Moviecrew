@@ -307,8 +307,13 @@ class OpenRouterRenderClient(RenderClient):
             # in the model's own allowed_passthrough_parameters list. The
             # legacy key is still checked first so a differently shaped
             # catalogue does not regress, exactly as above.
+            # The live catalogue (read 2026-12) states it outright in a
+            # top-level boolean, "generate_audio", on every model; the
+            # passthrough list no longer mentions it for any of them, which
+            # left sound switched off for all models but the override below.
             supports_audio=bool(
-                entry.get("supports_audio")
+                entry.get("generate_audio") is True
+                or entry.get("supports_audio")
                 or "generate_audio" in (entry.get("allowed_passthrough_parameters") or ())
                 or (model or self.model) in KNOWN_AUDIO_CAPABLE_MODELS
             ),
