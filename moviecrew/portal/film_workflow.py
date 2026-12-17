@@ -57,27 +57,49 @@ CHARACTER_VIDEO_MODELS = {
 PREVIZ_BACKEND = 'previz'
 PREVIZ_INTERRUPTED = 'The app stopped before this previz finished. Request it again.'
 
-# Provider error codes worth translating into plain, actionable language
-# before they reach the user, instead of a raw vendor JSON fragment. Not a
-# workaround — these are hard content-policy rejections with no parameter
-# to disable them (Seedance refuses any reference image with a detectable
-# real human face, to prevent non-consensual likeness generation) — only
-# the wording changes, never the outcome.
-_KNOWN_PROVIDER_ERRORS = {
-    'InputImageSensitiveContentDetected.PrivacyInformation': (
-        'This model refused the reference image because it detected a real '
-        'human face. Seedance does not generate video from real-person '
-        'likenesses under any settings - use an illustrated or stylized '
-        'reference image, or choose a different video model for this shot.'
-    ),
-}
+# Seedance runs a real-face check on every input image. It refuses a face
+# unless ByteDance's own Seedream image model drew it: OpenRouter's error
+# says "To use a face, generate it with bytedance-seed/seedream-5-5 or
+# bytedance-seed/seedream-5-0-lite on OpenRouter, then send that image
+# unmodified ... within 30 days". There is no parameter to turn the check
+# off, so only the wording changes here, never the outcome. Older replies
+# carry the code; newer ones carry only the sentence.
+_REAL_FACE_MARKERS = ('InputImageSensitiveContentDetected.PrivacyInformation', 'may contain real person')
+FACE_SAFE_IMAGE_MODELS = ('bytedance-seed/seedream-5-5', 'bytedance-seed/seedream-5-0-lite')
 
 
-def _friendly_provider_error(detail: str) -> str:
-    for code, message in _KNOWN_PROVIDER_ERRORS.items():
-        if code in detail:
-            return message
-    return ''
+def _flagged_inputs(detail: str, item: dict | None) -> list[str]:
+    """Names of the images a real-face rejection points at, when known.
+
+    The provider numbers its inputs content[1], content[2]... after the
+    prompt, in the order the images were sent: the references in a
+    character video, or the starting then ending picture in a shot video.
+    """
+    if not item:
+        return []
+    if item.get('reference_mode') == 'character':
+        inputs = item.get('reference_labels') or []
+    elif item.get('reference_mode', 'shot') == 'shot' and not item.get('camera_reference_path'):
+        inputs = ['the starting picture'] + (['the ending picture'] if item.get('end_source_path') else [])
+    else:
+        inputs = []
+    names = []
+    for number in dict.fromkeys(int(n) for n in re.findall(r"content\[(\d+)\]", detail)):
+        if 1 <= number <= len(inputs) and inputs[number - 1] not in names:
+            names.append(inputs[number - 1])
+    return names
+
+
+def _friendly_provider_error(detail: str, item: dict | None = None) -> str:
+    if not any(marker in detail for marker in _REAL_FACE_MARKERS):
+        return ''
+    names = _flagged_inputs(detail, item)
+    which = (' and '.join(names) if names else 'a reference image')
+    return (f'Seedance flagged {which} as a possible real person. It only accepts a face '
+            'drawn by ByteDance\'s Seedream image model on OpenRouter (Seedream 5.5 or '
+            'Seedream 5.0 Lite), sent unchanged within 30 days of being made. Redraw '
+            + ('it' if len(names) == 1 else 'the flagged images') +
+            ' with Seedream 5.5 and generate again, or choose a different video model for this shot.')
 
 
 def db():
@@ -542,6 +564,11 @@ def create_video(project: str, req: VideoRequest):
                 'camera_reference_path': spec.reference_video or '',
                 'reference_mode': req.reference_mode, 'reference_ids': req.reference_ids if req.reference_mode == 'character' else [],
                 'reference_paths': [next(r['path'] for r in session(project).image_references if r['id'] == rid) for rid in req.reference_ids] if req.reference_mode == 'character' else [],
+                # Names (and the image model that drew each) so a provider
+                # rejection can say which reference it refused.
+                'reference_labels': [next(r['name'] + (' (made with ' + r['model'] + ')' if r.get('model') else '')
+                                          for r in session(project).image_references if r['id'] == rid)
+                                     for rid in req.reference_ids] if req.reference_mode == 'character' else [],
                 'spec': asdict(spec), 'duration_s': req.duration_s, 'created': time.time(), 'offline': client.name == 'fake'}
         # Reserve the request atomically; an ID owned by another film cannot overwrite it.
         with db() as conn:
@@ -659,7 +686,7 @@ def work(project, item_id):
                     detail = re.sub(r'https?://\S+', '[provider URL]', str(job.error or ''))
                     detail = re.sub(r'sk-or-v1-[A-Za-z0-9]+', '[redacted]', detail)[:500]
                     rejected = (job.raw or {}).get('http_status') in (400, 401, 402, 403, 404, 422, 429)
-                    friendly = _friendly_provider_error(detail) if rejected else ''
+                    friendly = _friendly_provider_error(detail, item) if rejected else ''
                     message = friendly or (('The provider rejected this request.' if rejected else 'The provider did not return a job ID. Check its history before retrying.') + (' Details: '+detail if detail else ''))
                     item.update(status='failed' if rejected else 'uncertain', error=message)
                     put(item)
@@ -684,7 +711,7 @@ def work(project, item_id):
                     return
                 if job.is_terminal:
                     item['status'] = 'failed'
-                    raise ValueError(_friendly_provider_error(job.error or '') or job.error or 'Video generation did not complete')
+                    raise ValueError(_friendly_provider_error(job.error or '', item) or job.error or 'Video generation did not complete')
                 time.sleep(3)
             else:
                 item.update(status='waiting', error='Still processing. Resume to check the existing job.')
