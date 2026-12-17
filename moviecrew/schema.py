@@ -298,6 +298,12 @@ class Shot:
     transition: str = 'cut'  # cut | continuous | ellipsis
     cinematic_spec: Optional[CinematicSpec] = None
     beats: list[Beat] = field(default_factory=list)
+    # Short-form flows (see formats.py) only; empty for a film. beat_role is
+    # the flow beat this shot plays (hook, demo, cta, ...), spoken_line the
+    # words said aloud in it, on_screen_text the caption laid over it at export.
+    beat_role: str = ''
+    spoken_line: str = ''
+    on_screen_text: str = ''
     cut_reason: str = ''
 
 

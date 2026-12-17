@@ -10,6 +10,7 @@ from typing import Literal
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 from .. import projects
+from .. import formats
 from ..brief import BriefedLLM
 from ..crew import MovieCrew
 from ..schema import Character, Location, Prop
@@ -372,7 +373,7 @@ def finish(s,approved):
                 projects.save(s)
         s.planning_scenes = copy.deepcopy(completed)
         s.plan_progress.prompts_completed = 0
-        result=MovieCrew(llm).make('',approved_project=approved,run_continuity=False,
+        result=MovieCrew(llm, **formats.crew_options(s.creative_brief)).make('',approved_project=approved,run_continuity=False,
                                    completed_scenes=completed,on_progress=progress,strict_sequence=False)
         with s.plan_lock:
             s.project=result
