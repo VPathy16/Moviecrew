@@ -549,8 +549,27 @@ def test_friendly_provider_error_translates_the_known_seedance_rejection():
               '{"error":{"code":"InputImageSensitiveContentDetected.PrivacyInformation",'
               '"message":"The request failed because the input image may contain a real person"}}')
     friendly = flow._friendly_provider_error(detail)
-    assert 'real human face' in friendly
+    assert 'possible real person' in friendly and 'Seedream 5.5' in friendly
     assert 'InputImageSensitiveContentDetected' not in friendly
+
+
+def test_real_face_rejection_names_the_flagged_character_reference():
+    # OpenRouter's newer wording has no error code, only the sentence.
+    detail = ('{"error":{"message":"HTTP 400: The request failed because the input image '
+              "'content[2]' may contain real person. To use a face, generate it with "
+              'bytedance-seed/seedream-5-5 or bytedance-seed/seedream-5-0-lite on OpenRouter"}}')
+    item = {'reference_mode': 'character',
+            'reference_labels': ['Asha · Reference (made with bytedance-seed/seedream-5-0-pro)',
+                                 'Milo · Reference (made with openai/gpt-image-2)']}
+    friendly = flow._friendly_provider_error(detail, item)
+    assert 'Milo · Reference (made with openai/gpt-image-2)' in friendly
+    assert 'Asha' not in friendly
+
+
+def test_real_face_rejection_names_both_frames_of_a_shot():
+    detail = "the input image 'content[1]' 'content[2]' may contain real person"
+    friendly = flow._friendly_provider_error(detail, {'reference_mode': 'shot', 'end_source_path': '/x.png'})
+    assert 'the starting picture and the ending picture' in friendly
 
 
 def test_friendly_provider_error_passes_through_unknown_errors():
@@ -648,3 +667,21 @@ def test_lead_in_start_draws_a_starting_picture_from_the_boundary(setup, monkeyp
     frame = next(v for v in s.versions if v.version_id == body['frame_id'])
     assert frame.settings['lead_in_for'] == before['frame_id'] and Path(frame.image_path).is_file()
     assert client.get(body['image_url']).status_code == 200
+
+
+def test_seedance_gets_input_images_inline_so_seedream_faces_pass(tmp_path):
+    # OpenRouter only lets a Seedream face through Seedance when it arrives
+    # unmodified as a data URL; a re-hosted copy may fail the face check.
+    import base64
+    png = b'\x89PNG\r\n\x1a\n' + b'\x00' * 32
+    path = tmp_path / 'face.png'
+    path.write_bytes(png)
+
+    class Store:
+        def put_reference(self, local, key):
+            return type('Asset', (), {'url': 'https://store.example/' + key})()
+
+    inline = flow._provider_image(Store(), str(path), 'films/a/characters/r.png', 'bytedance/seedance-2.5')
+    assert inline == 'data:image/png;base64,' + base64.b64encode(png).decode()
+    hosted = flow._provider_image(Store(), str(path), 'films/a/characters/r.png', 'alibaba/happywan')
+    assert hosted == 'https://store.example/films/a/characters/r.png'
