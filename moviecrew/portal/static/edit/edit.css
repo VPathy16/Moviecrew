@@ -277,6 +277,7 @@ button.play.is-playing .when-paused{display:none}
 .ai-field select,.ai-field textarea{width:100%;font:inherit;font-size:14px;font-weight:500;color:var(--text);background:var(--panel);border:1.5px solid var(--line-strong);border-radius:12px;padding:8px 10px}
 .ai-field textarea{resize:vertical;min-height:76px;line-height:1.45}
 .ai-field select:focus-visible,.ai-field textarea:focus-visible{outline:none;border-color:var(--ink);box-shadow:0 0 0 3px var(--grape-soft)}
+.ai-start{display:grid;grid-template-columns:1fr auto;gap:10px;align-items:end}
 .ai-row{display:grid;grid-template-columns:2fr 1fr 1fr 1fr;gap:10px}
 #ai-upscale{grid-template-columns:1fr 2fr}
 .ai-check{display:flex;align-items:center;gap:8px;font-size:13.5px;font-weight:600}

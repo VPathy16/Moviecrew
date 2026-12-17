@@ -376,16 +376,27 @@ def test_extensions_use_trimmed_boundaries_and_correct_anchor_positions(setup, m
         if direction=='after':
             assert .39 < frame.settings['boundary_time_s'] < .4  # Last 48fps frame, not end - 1/24.
         req={**request_for(s),'model':'both','duration_s':5,'frame_id':boundary['frame_id'],'anchor_position':position}
+        expected=[{'type':'image_url','image_url':{'url':'https://example.test/boundary.png'},'frame_type':position}]
         if direction=='before':
             assert client.post('/api/projects/film-a/videos',json={**req,'model':'start-only'}).status_code==400
             assert client.post('/api/projects/film-a/videos',json={**req,'anchor_position':'first_frame'}).status_code==400
+            # Providers refuse an ending frame alone ("last_frame requires a
+            # first_frame"), so it is refused here before anything is paid for.
+            refused=client.post('/api/projects/film-a/videos',json=req)
+            assert refused.status_code==400 and 'starting picture' in refused.json()['detail']
+            start=client.post('/api/projects/film-a/editor-frame',json={'shot_id':s.board[0].shot_id,'video_id':source['id'],'time_s':0}).json()
+            req={**req,'request_id':str(uuid.uuid4()),'shot_id':start['shot_id'],'frame_id':start['frame_id'],'end_frame_id':boundary['frame_id'],'anchor_position':'first_frame'}
+            # The boundary is the end: using it as the start is refused.
+            assert client.post('/api/projects/film-a/videos',json={**req,'frame_id':boundary['frame_id'],'end_frame_id':start['frame_id']}).status_code==400
+            expected=[{'type':'image_url','image_url':{'url':'https://example.test/boundary.png'},'frame_type':'first_frame'},
+                      {'type':'image_url','image_url':{'url':'https://example.test/boundary.png'},'frame_type':'last_frame'}]
         created=client.post('/api/projects/film-a/videos',json=req)
         assert created.status_code==200,created.text
         assert created.json()['extension']==trim
         assert client.post('/api/projects/film-a/videos',json=req).json()['id']==req['request_id']
         flow.work('film-a',req['request_id'])
         assert len(calls)==1
-        assert calls[0]['frame_images']==[{'type':'image_url','image_url':{'url':'https://example.test/boundary.png'},'frame_type':position}]
+        assert calls[0]['frame_images']==expected
         calls.clear()
     assert client.post('/api/projects/film-b/extension-boundary',json=trim).status_code==404
     assert client.post('/api/projects/film-a/extension-boundary',json={**trim,'end':2}).status_code==400
@@ -616,3 +627,24 @@ def test_a_video_can_follow_a_camera_preview_as_a_reference_video(setup, monkeyp
     flow.work('film-a', plain['request_id'])
     assert calls[1]['frame_images'][0]['frame_type'] == 'first_frame' and 'input_references' not in calls[1]
     assert 'camera rehearsal' not in calls[1]['prompt']
+
+
+@pytest.mark.skipif(not shutil.which('ffmpeg') or not shutil.which('ffprobe'), reason='ffmpeg required')
+def test_lead_in_start_draws_a_starting_picture_from_the_boundary(setup, monkeypatch):
+    client, _, s, tmp = setup
+    path = tmp/'clip.mp4'
+    flow.run_ffmpeg(['-f','lavfi','-i','testsrc2=s=96x96:r=24','-t','1','-c:v','libx264','-pix_fmt','yuv420p',str(path)])
+    source = dict(id=str(uuid.uuid4()), project='film-a', kind='video', status='complete', shot_id=s.board[0].shot_id, path=str(path), duration_s=1)
+    flow.put(source)
+    after = client.post('/api/projects/film-a/extension-boundary', json={'video_id':source['id'],'start':0,'end':.5,'direction':'after'}).json()
+    # Only an Extend before boundary can be drawn towards.
+    assert client.post('/api/projects/film-a/lead-in-start', json={'boundary_id':after['frame_id'],'prompt':'She walks in'}).status_code == 400
+    before = client.post('/api/projects/film-a/extension-boundary', json={'video_id':source['id'],'start':0,'end':.5,'direction':'before'}).json()
+    monkeypatch.delenv('OPENROUTER_API_KEY', raising=False)
+    drawn = client.post('/api/projects/film-a/lead-in-start', json={'boundary_id':before['frame_id'],'prompt':'She walks in'})
+    assert drawn.status_code == 200, drawn.text
+    body = drawn.json()
+    assert body['offline'] and body['shot_id'] == before['shot_id']
+    frame = next(v for v in s.versions if v.version_id == body['frame_id'])
+    assert frame.settings['lead_in_for'] == before['frame_id'] and Path(frame.image_path).is_file()
+    assert client.get(body['image_url']).status_code == 200

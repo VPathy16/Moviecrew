@@ -418,6 +418,12 @@ def prepare(project, req):
             if role != expected:
                 raise HTTPException(400, 'The extension boundary must be used as the '+expected.replace('_', ' '))
     elif req.reference_mode == 'shot':
+        if req.anchor_position == 'last_frame':
+            # The catalogue lists last_frame as a position, but providers
+            # (Veo, Seedance, Kling…) refuse an ending frame on its own:
+            # "last_frame requires a first_frame". Ask for a start instead
+            # of sending a request that is certain to be rejected.
+            raise HTTPException(400, 'Ending on a picture needs a starting picture too. Choose one under “Starts on”.')
         if req.anchor_position not in frame_positions(client, req.model):
             raise HTTPException(400, 'This model does not support the required '+req.anchor_position.replace('_', ' '))
         if frame and frame.settings.get('extension'):
@@ -524,7 +530,10 @@ def create_video(project: str, req: VideoRequest):
                 # extension-boundary endpoint and carry the same metadata,
                 # but this is not an extend job — tagging it 'extension'
                 # too would surface a second, misleading insert action.
-                'extension': frame.settings.get('extension') if frame and not req.end_frame_id else None,
+                # Extend before sends a chosen start and the boundary as its
+                # end, so there the extension rides on the end frame.
+                'extension': (end_frame.settings.get('extension') if end_frame and not req.connect_of
+                              else frame.settings.get('extension') if frame and not req.end_frame_id else None),
                 'regenerate_of': req.regenerate_of.model_dump() if req.regenerate_of else None,
                 'connect_of': req.connect_of.model_dump() if req.connect_of else None,
                 'model': req.model, 'backend': client.name, 'source_path': frame.image_path if req.reference_mode == 'shot' else '',
