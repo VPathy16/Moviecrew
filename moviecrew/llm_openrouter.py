@@ -57,6 +57,9 @@ TASK_MODEL_ROUTING: dict[str, str] = {}
 
 DEFAULT_MAX_TOKENS = 8192
 
+# How long one request may wait for OpenRouter before it is given up.
+TIMEOUT_S = 300
+
 # Sent back as the user turn's own trailer on the one retry a malformed
 # structured output gets. Deliberately says nothing about *why* parsing
 # failed — the point is a clean second attempt, not a debugging session the
@@ -82,13 +85,18 @@ def _urllib_transport(
     data = json.dumps(body).encode("utf-8") if body is not None else None
     request = urllib.request.Request(url, data=data, headers=headers, method=method)
     try:
-        with urllib.request.urlopen(request, timeout=300) as response:
+        with urllib.request.urlopen(request, timeout=TIMEOUT_S) as response:
             return json.loads(response.read().decode("utf-8") or "{}")
     except urllib.error.HTTPError as exc:
         detail = exc.read().decode("utf-8", "replace")[:400]
         raise LLMError(f"{method} {url} failed ({exc.code}): {detail}") from exc
     except urllib.error.URLError as exc:
         raise LLMError(f"{method} {url} unreachable: {exc.reason}") from exc
+    except TimeoutError as exc:
+        # A stall after the connection opened is raised by the socket read
+        # itself, not wrapped in URLError, and its own text ("The read
+        # operation timed out") never says which request it was.
+        raise LLMError(f"{method} {url} timed out: no response within {TIMEOUT_S} seconds") from exc
 
 
 def _text_and_finish_reason(payload: dict[str, Any]) -> tuple[str, Optional[str]]:

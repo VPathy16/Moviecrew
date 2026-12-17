@@ -424,3 +424,23 @@ def test_drives_the_whole_crew():
     project = MovieCrew(Replay()).make("A keeper and a sea spirit.")
     assert project.title
     assert project.scenes
+
+
+def test_read_timeout_becomes_a_named_llm_error(monkeypatch):
+    """A stall after the connection opens is a bare TimeoutError from the
+    socket read ("The read operation timed out"), not a URLError."""
+    from moviecrew import llm_openrouter
+
+    class Stalled:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def read(self):
+            raise TimeoutError("The read operation timed out")
+
+    monkeypatch.setattr(llm_openrouter.urllib.request, "urlopen", lambda *a, **k: Stalled())
+    with pytest.raises(LLMError, match="timed out: no response within 300 seconds"):
+        llm_openrouter._urllib_transport("POST", "https://example.test/x", {}, {})

@@ -229,3 +229,10 @@ def test_incomplete_plan_exposes_finished_scenes(tmp_path,monkeypatch):
     assert data['project']['scenes'][0]['shots']
     assert not session.project.scenes[0].shots
     portal._sessions.pop(session.session_id)
+
+
+def test_timeout_error_says_retry_not_settings():
+    from moviecrew.portal.world import world_error
+    for raw in ('The read operation timed out', 'POST https://openrouter.ai/api/v1/chat/completions timed out: no response within 300 seconds'):
+        message = world_error(raw)
+        assert 'took too long' in message and 'Settings' not in message
