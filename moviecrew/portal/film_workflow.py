@@ -63,7 +63,10 @@ PREVIZ_INTERRUPTED = 'The app stopped before this previz finished. Request it ag
 # bytedance-seed/seedream-5-0-lite on OpenRouter, then send that image
 # unmodified ... within 30 days". There is no parameter to turn the check
 # off, so only the wording changes here, never the outcome. Older replies
-# carry the code; newer ones carry only the sentence.
+# carry the code; newer ones carry only the sentence. Observed 2026-12-17:
+# Seedream 5.5 sheets drawn from text passed, while one drawn with a GPT
+# Image sheet as its input reference was refused, so an edit of an outside
+# face is not trusted.
 _REAL_FACE_MARKERS = ('InputImageSensitiveContentDetected.PrivacyInformation', 'may contain real person')
 FACE_SAFE_IMAGE_MODELS = ('bytedance-seed/seedream-5-5', 'bytedance-seed/seedream-5-0-lite')
 
@@ -97,7 +100,9 @@ def _friendly_provider_error(detail: str, item: dict | None = None) -> str:
     which = (' and '.join(names) if names else 'a reference image')
     return (f'Seedance flagged {which} as a possible real person. It only accepts a face '
             'drawn by ByteDance\'s Seedream image model on OpenRouter (Seedream 5.5 or '
-            'Seedream 5.0 Lite), sent unchanged within 30 days of being made. Redraw '
+            'Seedream 5.0 Lite) from the text description alone, sent unchanged within 30 days '
+            'of being made. A Seedream image drawn from another reference picture does not count. '
+            'Remove other references from the sheet, redraw '
             + ('it' if len(names) == 1 else 'the flagged images') +
             ' with Seedream 5.5 and generate again, or choose a different video model for this shot.')
 
