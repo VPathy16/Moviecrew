@@ -667,3 +667,21 @@ def test_lead_in_start_draws_a_starting_picture_from_the_boundary(setup, monkeyp
     frame = next(v for v in s.versions if v.version_id == body['frame_id'])
     assert frame.settings['lead_in_for'] == before['frame_id'] and Path(frame.image_path).is_file()
     assert client.get(body['image_url']).status_code == 200
+
+
+def test_seedance_gets_input_images_inline_so_seedream_faces_pass(tmp_path):
+    # OpenRouter only lets a Seedream face through Seedance when it arrives
+    # unmodified as a data URL; a re-hosted copy may fail the face check.
+    import base64
+    png = b'\x89PNG\r\n\x1a\n' + b'\x00' * 32
+    path = tmp_path / 'face.png'
+    path.write_bytes(png)
+
+    class Store:
+        def put_reference(self, local, key):
+            return type('Asset', (), {'url': 'https://store.example/' + key})()
+
+    inline = flow._provider_image(Store(), str(path), 'films/a/characters/r.png', 'bytedance/seedance-2.5')
+    assert inline == 'data:image/png;base64,' + base64.b64encode(png).decode()
+    hosted = flow._provider_image(Store(), str(path), 'films/a/characters/r.png', 'alibaba/happywan')
+    assert hosted == 'https://store.example/films/a/characters/r.png'

@@ -102,6 +102,23 @@ def _friendly_provider_error(detail: str, item: dict | None = None) -> str:
             ' with Seedream 5.5 and generate again, or choose a different video model for this shot.')
 
 
+def _provider_image(store, path: str, key: str, model: str) -> str:
+    """The address a video provider reads an input image from.
+
+    Seedance only lets a face through when it is a Seedream image sent
+    "unmodified as a data URL"; OpenRouter warns that re-hosted copies may
+    fail the check (openrouter.ai/docs/cookbook/video-generation/
+    reference-to-video). So Seedance gets the saved bytes inline, exactly
+    as the image model returned them; other models get a stored URL.
+    """
+    if model.startswith('bytedance/seedance'):
+        import base64
+        from ..image_studio import media_type
+        raw = Path(path).read_bytes()
+        return 'data:' + media_type(raw) + ';base64,' + base64.b64encode(raw).decode()
+    return store.put_reference(path, key).url
+
+
 def db():
     return projects.connect()
 
@@ -651,15 +668,14 @@ def work(project, item_id):
                     for rid, path in zip(item['reference_ids'], item['reference_paths']):
                         mime = media_type(Path(path).read_bytes())
                         suffix = {'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp'}[mime]
-                        asset = store.put_reference(path, f"films/{project}/characters/{rid}.{suffix}")
-                        spec.reference_images.append(asset.url)
+                        spec.reference_images.append(_provider_image(store, path, f"films/{project}/characters/{rid}.{suffix}", item['model']))
                 else:
                     mime = media_type(Path(item['source_path']).read_bytes())
                     suffix = {'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp'}[mime]
-                    asset = store.put_reference(item['source_path'], f"films/{project}/frames/{item['frame_id']}.{suffix}")
-                    spec.reference_images = [asset.url]
-                    spec.first_frame = asset.url if item.get('anchor_position', 'first_frame') == 'first_frame' else None
-                    spec.last_frame = asset.url if item.get('anchor_position') == 'last_frame' else None
+                    frame_url = _provider_image(store, item['source_path'], f"films/{project}/frames/{item['frame_id']}.{suffix}", item['model'])
+                    spec.reference_images = [frame_url]
+                    spec.first_frame = frame_url if item.get('anchor_position', 'first_frame') == 'first_frame' else None
+                    spec.last_frame = frame_url if item.get('anchor_position') == 'last_frame' else None
                     spec.reference_video = None
                     if item.get('camera_reference_path'):
                         # Following a previz: the storyboard image and the previz both go
@@ -670,10 +686,9 @@ def work(project, item_id):
                     if item.get('end_source_path'):
                         end_mime = media_type(Path(item['end_source_path']).read_bytes())
                         end_suffix = {'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp'}[end_mime]
-                        end_asset = store.put_reference(item['end_source_path'], f"films/{project}/frames/{item['end_frame_id']}.{end_suffix}")
                         spec.reference_images = []
-                        spec.first_frame = asset.url
-                        spec.last_frame = end_asset.url
+                        spec.first_frame = frame_url
+                        spec.last_frame = _provider_image(store, item['end_source_path'], f"films/{project}/frames/{item['end_frame_id']}.{end_suffix}", item['model'])
                 # Persist non-secret input evidence, without expiring signed URLs.
                 item['input_evidence'] = {'mode': item.get('reference_mode', 'shot'),
                                           'frame_images': 1 if item.get('reference_mode', 'shot') == 'shot' and not spec.reference_video else 0,
