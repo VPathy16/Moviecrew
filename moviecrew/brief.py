@@ -1,5 +1,6 @@
 """Carry the opening film brief to every creative crew role."""
 import json
+from . import formats
 from .llm import LLMClient
 
 
@@ -25,6 +26,6 @@ class BriefedLLM(LLMClient):
             'original story rather than reproducing their characters or plot. '
             'Do not invent dialogue, soundtrack or production features your output '
             'schema does not support. Preserve the required output schema.'
-        )
+        ) + formats.guidance(self.brief, task)
         return self.client.complete_json(task=task, system=system+instructions,
                                          user=json.dumps(payload, ensure_ascii=False))

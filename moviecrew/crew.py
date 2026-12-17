@@ -232,9 +232,10 @@ def _shots_for_scene(
     return shots
 
 
-def _out_of_range_shots(shots: list[Shot]) -> list[Shot]:
-    """Shots whose duration_s falls outside the [MIN, MAX] pacing policy."""
-    return [s for s in shots if not (MIN_SHOT_DURATION_S <= s.duration_s <= MAX_SHOT_DURATION_S)]
+def _out_of_range_shots(shots: list[Shot], low: float = MIN_SHOT_DURATION_S,
+                        high: float = MAX_SHOT_DURATION_S) -> list[Shot]:
+    """Shots whose duration_s falls outside the [low, high] pacing policy."""
+    return [s for s in shots if not (low <= s.duration_s <= high)]
 
 
 def _prompt_for_shot(
@@ -330,8 +331,16 @@ class MovieCrew:
         reference_provider: Optional[ReferenceImageProvider] = None,
         reference_out_dir: str = "reference_stills",
         prompt_detail: str = "cinematic",
+        min_shot_s: float = MIN_SHOT_DURATION_S,
+        max_shot_s: float = MAX_SHOT_DURATION_S,
+        aspect_ratio: str = DEFAULT_ASPECT_RATIO,
     ) -> None:
         self.llm = llm
+        # The pacing policy and picture shape. A film keeps the defaults; a
+        # short-form pipeline (formats.py) cuts faster and shoots vertical.
+        self.min_shot_s = min_shot_s
+        self.max_shot_s = max_shot_s
+        self.aspect_ratio = aspect_ratio
         # Reserved for a future per-task model override (e.g. a custom
         # AnthropicLLMClient routing table); unused by the offline pipeline.
         self.models = models or {}
@@ -341,7 +350,7 @@ class MovieCrew:
         self.director = DirectorAgent(llm)
         self.writer = WriterAgent(llm)
         self.designer = DesignerAgent(llm)
-        self.cinematographer = CinematographerAgent(llm)
+        self.cinematographer = CinematographerAgent(llm, min_shot_s=min_shot_s, max_shot_s=max_shot_s)
         self.prompter = PrompterAgent(llm, detail=prompt_detail)
         self.continuity = ContinuityAgent(llm)
         self.editor = EditorAgent(llm)
@@ -500,7 +509,7 @@ class MovieCrew:
             if cached_scene is None:
                 total = sum(shot.duration_s for shot in scene.shots)
                 over_budget = bool(scene.target_duration_s) and total > scene.target_duration_s * _DURATION_BUDGET_TOLERANCE
-                out_of_range = _out_of_range_shots(scene.shots)
+                out_of_range = _out_of_range_shots(scene.shots, self.min_shot_s, self.max_shot_s)
                 if over_budget or out_of_range:
                     seen_shot_ids.difference_update(shot.id for shot in scene.shots)
                     notice_parts = []
@@ -517,8 +526,8 @@ class MovieCrew:
                     if out_of_range:
                         detail = ", ".join(f"{shot.id} at {shot.duration_s:.1f}s" for shot in out_of_range)
                         notice_parts.append(
-                            f"Every shot's duration_s must be between {MIN_SHOT_DURATION_S:.0f} and "
-                            f"{MAX_SHOT_DURATION_S:.0f} seconds - a hard production limit, not a "
+                            f"Every shot's duration_s must be between {self.min_shot_s:g} and "
+                            f"{self.max_shot_s:g} seconds - a hard production limit, not a "
                             f"suggestion. Out of range last attempt: {detail}. Vary durations across "
                             "shots to match what each beat actually needs within that range; giving "
                             "every shot the same duration reads as monotonous, mechanical cutting."
@@ -536,16 +545,16 @@ class MovieCrew:
                                 "attempt."
                             ),
                         ))
-                    still_out_of_range = _out_of_range_shots(scene.shots)
+                    still_out_of_range = _out_of_range_shots(scene.shots, self.min_shot_s, self.max_shot_s)
                     if still_out_of_range:
                         detail = ", ".join(f"{shot.id} ({shot.duration_s:.1f}s)" for shot in still_out_of_range)
                         for shot in still_out_of_range:
-                            shot.duration_s = min(MAX_SHOT_DURATION_S, max(MIN_SHOT_DURATION_S, shot.duration_s))
+                            shot.duration_s = min(self.max_shot_s, max(self.min_shot_s, shot.duration_s))
                         duration_flags.append(ContinuityFlag(
                             target=scene.id, kind="warning",
                             message=(
                                 f"Scene {scene.id} still had shot(s) outside the "
-                                f"{MIN_SHOT_DURATION_S:.0f}-{MAX_SHOT_DURATION_S:.0f}s pacing policy "
+                                f"{self.min_shot_s:g}-{self.max_shot_s:g}s pacing policy "
                                 f"after one replan attempt and was clamped to fit: {detail}."
                             ),
                         ))
@@ -598,7 +607,7 @@ class MovieCrew:
                 description=description,
                 negative=raw_prompt.get("negative_prompt", ""),
                 duration_s=shot.duration_s,
-                aspect_ratio=DEFAULT_ASPECT_RATIO,
+                aspect_ratio=self.aspect_ratio,
                 compiler_version=COMPILER_VERSION,
                 direction_context=context,
             )

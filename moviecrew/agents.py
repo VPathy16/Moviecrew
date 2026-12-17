@@ -234,6 +234,21 @@ class CinematographerAgent(Agent):
         for t in sorted((t for t in TECHNIQUES.values() if t.category == category), key=lambda t: t.id)
     ]
 
+    def __init__(self, llm: LLMClient, *, min_shot_s: float = 5.0, max_shot_s: float = 15.0) -> None:
+        super().__init__(llm)
+        if (min_shot_s, max_shot_s) != (5.0, 15.0):
+            # A short-form pipeline (formats.py) cuts faster than a film; the
+            # film wording stays byte-identical when the bounds are the default.
+            self.system_prompt = self.system_prompt.replace(
+                "must be between 5 and 15 seconds", f"must be between {min_shot_s:g} and {max_shot_s:g} seconds"
+            ).replace(
+                "shots under 5s are too brief", f"shots under {min_shot_s:g}s are too brief"
+            ).replace(
+                "shots over 15s drag pacing", f"shots over {max_shot_s:g}s drag pacing"
+            ).replace(
+                "If a beat feels shorter than 5s", f"If a beat feels shorter than {min_shot_s:g}s"
+            )
+
     def build_user(self, *, scene: dict[str, Any]) -> str:
         return json.dumps({"scene": scene, "technique_catalogue": self._CATALOGUE}, indent=2)
 
