@@ -331,7 +331,9 @@ class Tools:
         found = self.studio.get(_film_path(film_id) + '/video-models')
         videos = [{'id': model['id'], 'name': model.get('name'), 'lengths_s': model.get('durations') or f"1-{model.get('duration_max')}",
                    'shapes': model.get('ratios'), 'sizes': model.get('resolutions'), 'sound': bool(model.get('audio')),
-                   'can_follow_animatic': bool(model.get('camera_reference'))}
+                   'can_follow_animatic': bool(model.get('camera_reference')),
+                   'starts_from_image': 'first_frame' in (model.get('frame_positions') or []),
+                   'takes_character_references': bool(model.get('character_references'))}
                   for model in found.get('models', []) if not needle or needle in (model['id'] + ' ' + str(model.get('name', ''))).lower()]
         result = {'image_models': images[:25], 'video_models': videos[:25], 'video_provider_connected': not found.get('offline')}
         if len(images) > 25:

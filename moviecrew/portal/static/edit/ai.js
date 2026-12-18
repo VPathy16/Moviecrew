@@ -296,7 +296,11 @@ export function createAiTools({ project, getSequence, getItem, describe, loadVid
     const positions = (model) => model.frame_positions || [];
     const choices = (available.models || []).filter((model) => {
       if (tool === 'connect' || tool === 'extend-before') return positions(model).includes('first_frame') && positions(model).includes('last_frame');
-      if (tool === 'regenerate') return item.reference_mode !== 'character' || model.character_references;
+      if (tool === 'regenerate') {
+        const mode = item.reference_mode || 'shot';
+        if (mode === 'character') return model.character_references;
+        return mode === 'text' || positions(model).includes('first_frame');
+      }
       return positions(model).includes(boundary.anchor_position);
     });
     if (!choices.length) {

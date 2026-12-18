@@ -51,6 +51,7 @@ CHARACTER_VIDEO_MODELS = {
     'google/gemini-omni-1.1-flash', 'google/gemini-omni-1.2-flash',  # "subject and video references"
     'heygen/heygen-video-1',  # "a set of image, video, and audio references"
     'minimax/hailuo-3',  # "reference-driven generation"
+    'meta/muse-video-2',  # "Up to 20 reference images keep characters and subjects consistent"
     'x-ai/grok-imagine-video',  # "reference-to-video ... up to seven reference images"
 }
 # Previz items (previz.py) are rendered locally, never through `work`.
@@ -486,7 +487,14 @@ def models(project: str):
     result = []
     for model in client.models():
         c = client.capabilities(model['id'])
-        if c.max_image_references == 0 or not c.supports_first_last_frame:
+        starts_from_image = c.max_image_references != 0 and c.supports_first_last_frame
+        # A model with no starting-frame support (Muse Video 2) can still make
+        # a shot from text or from character references. Leave out only the
+        # ones that cannot start from text at all: avatar, edit and upscale
+        # models that require an audio or video input.
+        needs = model.get('required_input_modalities')
+        from_text = model['id'] in CHARACTER_VIDEO_MODELS or (isinstance(needs, list) and set(needs) <= {'text'})
+        if not starts_from_image and not from_text:
             continue
         result.append({'id': model['id'], 'name': 'Offline preview · no AI generation' if client.name == 'fake' else model.get('name', model['id']),
                        'duration_max': c.max_duration_s, 'durations': c.supported_durations, 'ratios': c.supported_aspect_ratios or ['16:9'],

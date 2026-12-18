@@ -648,3 +648,22 @@ def test_lead_in_start_draws_a_starting_picture_from_the_boundary(setup, monkeyp
     frame = next(v for v in s.versions if v.version_id == body['frame_id'])
     assert frame.settings['lead_in_for'] == before['frame_id'] and Path(frame.image_path).is_file()
     assert client.get(body['image_url']).status_code == 200
+
+
+def test_models_without_a_starting_frame_are_offered_for_text_and_characters(setup, monkeypatch):
+    """Muse Video 2 has no frame support but makes video from text and references; avatar and edit models need other inputs."""
+    from moviecrew.render_openrouter import OpenRouterRenderClient
+    client, _, s, _ = setup
+    shared = {'supported_durations': [5], 'supported_resolutions': ['720p'], 'supported_aspect_ratios': ['16:9']}
+
+    def transport(method, url, headers, body):
+        return {'data': [{'id': 'meta/muse-video-2', **shared, 'supported_frame_images': [], 'required_input_modalities': ['text']},
+                         {'id': 'heygen/avatar', **shared, 'supported_frame_images': [], 'required_input_modalities': ['audio']},
+                         {'id': 'edit/only', **shared, 'supported_frame_images': [], 'required_input_modalities': ['text', 'video']},
+                         {'id': 'frames/model', **shared, 'supported_frame_images': ['first_frame']}]}
+    monkeypatch.setattr(portal, '_render_client', lambda: (OpenRouterRenderClient(transport=transport), None))
+    models = {m['id']: m for m in client.get('/api/projects/film-a/video-models').json()['models']}
+    assert set(models) == {'meta/muse-video-2', 'frames/model'}
+    assert models['meta/muse-video-2']['frame_positions'] == [] and models['meta/muse-video-2']['character_references'] is True
+    refused = client.post('/api/projects/film-a/video-estimate', json={**request_for(s), 'model': 'meta/muse-video-2', 'resolution': '720p', 'duration_s': 5})
+    assert refused.status_code == 400 and 'first frame' in refused.json()['detail']
