@@ -248,7 +248,8 @@ CHARACTER_VIEWS = {
 @router.post('/api/projects/{project}/world/{key}/generate-image')
 def generate_sheet_image(project: str,key: str,req: SheetImage):
     from .app import ImageSettingsRequest,validate_image_settings
-    from ..image_studio import media_type
+    from ..image_studio import media_type, provider_message
+    from ..image_openrouter import ImageError
     s=session(project)
     with s.plan_lock:
         mutable(s)
@@ -296,6 +297,8 @@ def generate_sheet_image(project: str,key: str,req: SheetImage):
             return response(s)
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
+    except ImageError as exc:
+        raise HTTPException(502, provider_message(exc)) from exc
     finally:
         s.image_lock.release()
 

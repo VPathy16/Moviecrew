@@ -151,3 +151,12 @@ def test_reference_limits_follow_provider_metadata(monkeypatch):
     assert len(provider.references)==5
     with pytest.raises(ValueError,match='at most 3'):
         portal.validate_image_settings(session,request.model_copy(update={'model':'small'}))
+
+
+def test_provider_refusals_reach_the_user_in_plain_words():
+    from moviecrew.image_studio import provider_message
+    region = ('POST https://openrouter.ai/api/v1/images failed (403): {"error":{"message":"This model is not available in your region.",'
+              '"code":403,"metadata":{"failed_routing_step":"Gate Meta Image Endpoints with Geo Restrictions"}}}')
+    assert 'not offer this model in your region' in provider_message(region)
+    assert provider_message('failed (400): {"error":{"message":"Prompt too long"}}').endswith('Prompt too long')
+    assert provider_message('unreachable: timed out') == 'Image generation failed. Try again or choose another model.'
