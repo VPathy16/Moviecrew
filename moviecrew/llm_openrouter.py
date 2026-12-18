@@ -21,7 +21,9 @@ voice of a project consistent across agents and the price predictable.
 
 `complete_json` distinguishes four ways a completion can fail rather than
 reporting all of them as "did not return JSON": the request itself failing
-(transport, auth, rate limit — surfaced immediately, never retried here),
+(a stall, dropped connection, rate limit or provider error is sent again
+up to twice with a pause first; auth and other request errors surface
+immediately),
 the model being cut off by its own token limit (`finish_reason == "length"`
 — a truncation error naming the limit, since retrying would just spend the
 same budget on the same failure), a complete but malformed response (parsed
@@ -38,6 +40,7 @@ from __future__ import annotations
 
 import json
 import os
+import time
 import urllib.error
 import urllib.request
 from typing import Any, Callable, Optional
@@ -57,8 +60,21 @@ TASK_MODEL_ROUTING: dict[str, str] = {}
 
 DEFAULT_MAX_TOKENS = 8192
 
-# How long one request may wait for OpenRouter before it is given up.
-TIMEOUT_S = 300
+# A request streams its answer, so a stall shows up as silence on the
+# socket. OpenRouter sends ": OPENROUTER PROCESSING" keep-alive comments
+# while a model thinks, so this many seconds with no bytes at all means the
+# request is stuck, not slow.
+IDLE_TIMEOUT_S = 90
+
+# A ceiling on one whole request, keep-alives included.
+TOTAL_TIMEOUT_S = 600
+
+# Retries for a request that stalled, could not connect, was rate limited
+# (429) or hit a provider error (5xx), and the waits before each of them.
+# Any other failure is not retried: it would fail the same way again.
+RETRY_DELAYS_S = (5.0, 20.0)
+MAX_RETRY_AFTER_S = 60.0
+_TRANSIENT_STATUS = {408, 429, 500, 502, 503, 504} | set(range(520, 530))
 
 # Sent back as the user turn's own trailer on the one retry a malformed
 # structured output gets. Deliberately says nothing about *why* parsing
@@ -79,24 +95,87 @@ class LLMError(RuntimeError):
     """A completion that could not be produced."""
 
 
+class LLMTransientError(LLMError):
+    """A failure that a later attempt can succeed past: a stall, a dropped
+    connection, a rate limit or a provider-side error."""
+
+    def __init__(self, message: str, retry_after: Optional[float] = None) -> None:
+        super().__init__(message)
+        self.retry_after = retry_after
+
+
+def _retry_after(exc: urllib.error.HTTPError) -> Optional[float]:
+    try:
+        return float(exc.headers.get("Retry-After"))
+    except (TypeError, ValueError, AttributeError):
+        return None
+
+
+def _read_stream(response, deadline: float, label: str) -> dict[str, Any]:
+    """Reassemble a streamed chat completion into the non-streamed shape.
+
+    Lines starting with a colon are keep-alive comments. A chunk with an
+    `error` object is a failure reported after the 200 status was sent.
+    """
+    parts: list[str] = []
+    finish_reason = None
+    for raw in response:
+        if time.monotonic() > deadline:
+            raise LLMTransientError(f"{label} timed out: still unfinished after {TOTAL_TIMEOUT_S} seconds")
+        line = raw.decode("utf-8", "replace").strip()
+        if not line.startswith("data:"):
+            continue
+        data = line[5:].strip()
+        if data == "[DONE]":
+            break
+        try:
+            chunk = json.loads(data)
+        except ValueError:
+            continue
+        if isinstance(chunk.get("error"), dict):
+            message = chunk["error"].get("message", "unknown error")
+            raise LLMTransientError(f"{label} failed mid-stream: {message}")
+        for choice in chunk.get("choices") or []:
+            delta = choice.get("delta") or {}
+            if isinstance(delta.get("content"), str):
+                parts.append(delta["content"])
+            if choice.get("finish_reason"):
+                finish_reason = choice["finish_reason"]
+    else:
+        if finish_reason is None:
+            raise LLMTransientError(f"{label} failed: the stream ended before the response finished")
+    return {"choices": [{"message": {"content": "".join(parts)}, "finish_reason": finish_reason}]}
+
+
 def _urllib_transport(
     method: str, url: str, headers: dict[str, str], body: Optional[dict]
 ) -> dict[str, Any]:
+    """POST a completion and stream it back, so a stuck request is noticed
+    after IDLE_TIMEOUT_S of silence rather than after the whole budget."""
+    streaming = body is not None
+    if streaming:
+        body = {**body, "stream": True}
     data = json.dumps(body).encode("utf-8") if body is not None else None
     request = urllib.request.Request(url, data=data, headers=headers, method=method)
+    label = f"{method} {url}"
     try:
-        with urllib.request.urlopen(request, timeout=TIMEOUT_S) as response:
+        with urllib.request.urlopen(request, timeout=IDLE_TIMEOUT_S) as response:
+            if streaming:
+                return _read_stream(response, time.monotonic() + TOTAL_TIMEOUT_S, label)
             return json.loads(response.read().decode("utf-8") or "{}")
     except urllib.error.HTTPError as exc:
         detail = exc.read().decode("utf-8", "replace")[:400]
-        raise LLMError(f"{method} {url} failed ({exc.code}): {detail}") from exc
+        message = f"{label} failed ({exc.code}): {detail}"
+        if exc.code in _TRANSIENT_STATUS:
+            raise LLMTransientError(message, _retry_after(exc)) from exc
+        raise LLMError(message) from exc
     except urllib.error.URLError as exc:
-        raise LLMError(f"{method} {url} unreachable: {exc.reason}") from exc
-    except TimeoutError as exc:
+        raise LLMTransientError(f"{label} unreachable: {exc.reason}") from exc
+    except (TimeoutError, ConnectionError) as exc:
         # A stall after the connection opened is raised by the socket read
         # itself, not wrapped in URLError, and its own text ("The read
         # operation timed out") never says which request it was.
-        raise LLMError(f"{method} {url} timed out: no response within {TIMEOUT_S} seconds") from exc
+        raise LLMTransientError(f"{label} timed out: no data for {IDLE_TIMEOUT_S} seconds") from exc
 
 
 def _text_and_finish_reason(payload: dict[str, Any]) -> tuple[str, Optional[str]]:
@@ -165,6 +244,7 @@ class OpenRouterLLMClient(LLMClient):
         transport: Optional[Callable[..., dict[str, Any]]] = None,
         referer: str = "https://github.com/VPathy16/Moviecrew",
         title: str = "MovieCrew",
+        sleep: Callable[[float], None] = time.sleep,
     ) -> None:
         self.model = model
         self.api_root = api_root.rstrip("/")
@@ -172,6 +252,7 @@ class OpenRouterLLMClient(LLMClient):
         self._transport = transport or _urllib_transport
         self._referer = referer
         self._title = title
+        self._sleep = sleep
 
         # An injected transport is the test seam, and needs no key.
         self._api_key = api_key or os.environ.get(API_KEY_ENV, "")
@@ -218,13 +299,29 @@ class OpenRouterLLMClient(LLMClient):
         neither is caught by the retry logic in `complete_json`.
         """
         body = self.build_request(task=task, system=system, user=user)
-        payload = self._transport(
-            "POST", f"{self.api_root}/chat/completions", self._headers(), body
-        )
+        payload = self._send_with_retries(body)
         if isinstance(payload.get("error"), dict):
             message = payload["error"].get("message", "unknown error")
             raise LLMError(f"{self.model_for_task(task)} failed: {message}")
         return _text_and_finish_reason(payload)
+
+    def _send_with_retries(self, body: dict[str, Any]) -> dict[str, Any]:
+        """Send one request, trying again after a stall, a dropped
+        connection, a rate limit or a provider error. Every other failure
+        is raised at once."""
+        attempts = len(RETRY_DELAYS_S) + 1
+        for attempt, delay in enumerate((*RETRY_DELAYS_S, None), start=1):
+            try:
+                return self._transport(
+                    "POST", f"{self.api_root}/chat/completions", self._headers(), body
+                )
+            except LLMTransientError as exc:
+                if delay is None:
+                    raise LLMTransientError(f"{exc} (gave up after {attempts} attempts)") from exc
+                if exc.retry_after is not None:
+                    delay = max(delay, min(exc.retry_after, MAX_RETRY_AFTER_S))
+                self._sleep(delay)
+        raise AssertionError("unreachable")
 
     def _truncation_error(
         self, *, task: str, text: str, finish_reason: str, attempt: int
@@ -244,8 +341,10 @@ class OpenRouterLLMClient(LLMClient):
         still failed to parse. MovieCrew distinguishes four failures rather
         than collapsing them into "did not return JSON":
 
-          - the request itself failed (`_call` raises `LLMError` directly —
-            transport/auth/rate-limit, never retried here)
+          - the request itself failed. A stall, dropped connection, rate
+            limit or provider error is sent again, twice at most, with a
+            pause before each try (`_send_with_retries`); anything else,
+            such as a rejected key, is raised at once
           - the model was cut off by its token limit (`finish_reason ==
             "length"` — reported as a truncation error, retry would just
             spend the same budget on the same failure)

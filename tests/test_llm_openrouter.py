@@ -6,6 +6,8 @@ needed on any path.
 
 from __future__ import annotations
 
+import json
+
 import pytest
 
 from moviecrew.llm_openrouter import (
@@ -426,21 +428,126 @@ def test_drives_the_whole_crew():
     assert project.scenes
 
 
-def test_read_timeout_becomes_a_named_llm_error(monkeypatch):
-    """A stall after the connection opens is a bare TimeoutError from the
-    socket read ("The read operation timed out"), not a URLError."""
-    from moviecrew import llm_openrouter
 
-    class Stalled:
-        def __enter__(self):
-            return self
+class _Stream:
+    """An HTTP response that yields SSE lines, then optionally stalls."""
 
-        def __exit__(self, *exc):
-            return False
+    def __init__(self, lines, stall=False):
+        self.lines, self.stall = lines, stall
 
-        def read(self):
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def __iter__(self):
+        for line in self.lines:
+            yield line.encode() + b"\n"
+        if self.stall:
             raise TimeoutError("The read operation timed out")
 
-    monkeypatch.setattr(llm_openrouter.urllib.request, "urlopen", lambda *a, **k: Stalled())
-    with pytest.raises(LLMError, match="timed out: no response within 300 seconds"):
+
+def _open(monkeypatch, stream, seen=None):
+    from moviecrew import llm_openrouter
+
+    def urlopen(request, timeout):
+        if seen is not None:
+            seen.append((json.loads(request.data), timeout))
+        return stream
+
+    monkeypatch.setattr(llm_openrouter.urllib.request, "urlopen", urlopen)
+    return llm_openrouter
+
+
+def test_streamed_answer_is_reassembled_past_keepalives(monkeypatch):
+    seen = []
+    mod = _open(monkeypatch, _Stream([
+        ": OPENROUTER PROCESSING",
+        'data: {"choices":[{"delta":{"content":"{\\"a\\": "}}]}',
+        "",
+        'data: {"choices":[{"delta":{"content":"1}"},"finish_reason":"stop"}]}',
+        "data: [DONE]",
+    ]), seen)
+    payload = mod._urllib_transport("POST", "https://example.test/x", {}, {"model": "m"})
+    assert payload["choices"][0] == {"message": {"content": '{"a": 1}'}, "finish_reason": "stop"}
+    assert seen == [({"model": "m", "stream": True}, mod.IDLE_TIMEOUT_S)]
+
+
+def test_silence_mid_stream_is_a_transient_timeout(monkeypatch):
+    mod = _open(monkeypatch, _Stream(['data: {"choices":[{"delta":{"content":"{"}}]}'], stall=True))
+    with pytest.raises(mod.LLMTransientError, match="timed out: no data for 90 seconds"):
+        mod._urllib_transport("POST", "https://example.test/x", {}, {})
+
+
+def test_error_chunk_after_200_is_transient(monkeypatch):
+    mod = _open(monkeypatch, _Stream([
+        'data: {"error":{"message":"Provider disconnected"},"choices":[{"delta":{"content":""},"finish_reason":"error"}]}',
+    ]))
+    with pytest.raises(mod.LLMTransientError, match="Provider disconnected"):
+        mod._urllib_transport("POST", "https://example.test/x", {}, {})
+
+
+def test_stream_cut_off_before_finishing_is_transient(monkeypatch):
+    mod = _open(monkeypatch, _Stream(['data: {"choices":[{"delta":{"content":"{"}}]}']))
+    with pytest.raises(mod.LLMTransientError, match="stream ended"):
+        mod._urllib_transport("POST", "https://example.test/x", {}, {})
+
+
+def _http_error(code, retry_after=None):
+    import io
+    import urllib.error
+    from email.message import Message
+
+    headers = Message()
+    if retry_after is not None:
+        headers["Retry-After"] = str(retry_after)
+    return urllib.error.HTTPError("https://example.test/x", code, "x", headers, io.BytesIO(b"busy"))
+
+
+@pytest.mark.parametrize("code,transient", [(429, True), (502, True), (503, True), (401, False), (400, False)])
+def test_http_status_decides_whether_a_retry_can_help(monkeypatch, code, transient):
+    from moviecrew import llm_openrouter
+
+    def urlopen(request, timeout):
+        raise _http_error(code)
+
+    monkeypatch.setattr(llm_openrouter.urllib.request, "urlopen", urlopen)
+    with pytest.raises(LLMError) as info:
         llm_openrouter._urllib_transport("POST", "https://example.test/x", {}, {})
+    assert isinstance(info.value, llm_openrouter.LLMTransientError) is transient
+
+
+_OK = {"choices": [{"message": {"content": '{"ok": true}'}, "finish_reason": "stop"}]}
+
+
+def test_stalls_are_retried_with_backoff_then_succeed():
+    from moviecrew.llm_openrouter import LLMTransientError, RETRY_DELAYS_S
+
+    slept = []
+    transport = _Transport([LLMTransientError("POST x timed out"), LLMTransientError("POST x timed out"), _OK])
+    client = OpenRouterLLMClient(api_key="k", transport=transport, sleep=slept.append)
+    assert client.complete_json(task="prompter", system="s", user="u") == {"ok": True}
+    assert len(transport.calls) == 3
+    assert slept == list(RETRY_DELAYS_S)
+
+
+def test_retry_after_is_honoured_within_a_cap():
+    from moviecrew.llm_openrouter import LLMTransientError, MAX_RETRY_AFTER_S
+
+    slept = []
+    transport = _Transport([LLMTransientError("429", retry_after=30), LLMTransientError("429", retry_after=999), _OK])
+    client = OpenRouterLLMClient(api_key="k", transport=transport, sleep=slept.append)
+    client.complete_json(task="prompter", system="s", user="u")
+    assert slept == [30, MAX_RETRY_AFTER_S]
+
+
+def test_persistent_stall_gives_up_with_a_clear_error():
+    from moviecrew.llm_openrouter import LLMTransientError, RETRY_DELAYS_S
+
+    attempts = len(RETRY_DELAYS_S) + 1
+    transport = _Transport([LLMTransientError("POST x timed out")] * attempts)
+    client = OpenRouterLLMClient(api_key="k", transport=transport, sleep=lambda s: None)
+    with pytest.raises(LLMTransientError, match=f"gave up after {attempts} attempts"):
+        client.complete_json(task="prompter", system="s", user="u")
+    assert len(transport.calls) == attempts

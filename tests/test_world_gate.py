@@ -236,3 +236,9 @@ def test_timeout_error_says_retry_not_settings():
     for raw in ('The read operation timed out', 'POST https://openrouter.ai/api/v1/chat/completions timed out: no response within 300 seconds'):
         message = world_error(raw)
         assert 'took too long' in message and 'Settings' not in message
+
+
+def test_exhausted_retries_say_wait_then_retry():
+    from moviecrew.portal.world import world_error
+    message = world_error('POST x timed out: no data for 90 seconds (gave up after 3 attempts)')
+    assert 'automatic retries' in message and 'Settings' not in message
