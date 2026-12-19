@@ -295,6 +295,20 @@
         <output id="layer-length" class="layer-length"></output>
         <p class="muted small layer-range-hint">Seconds into this shot. Tip: mark a range on the timeline with I and O first.</p>
       </fieldset>
+      <fieldset id="layer-area" class="layer-area">
+        <legend>Where in the frame</legend>
+        <div class="layer-area-choice" role="radiogroup" aria-label="Where in the frame">
+          <label><input type="radio" name="layer-area" value="all" checked>Whole frame</label>
+          <label><input type="radio" name="layer-area" value="part">Only an area</label>
+        </div>
+        <div id="layer-area-box" class="layer-area-box" hidden>
+          <canvas id="layer-area-canvas" class="layer-area-canvas" width="480" height="270" aria-label="The range's first frame: drag to draw the area to change"></canvas>
+          <div class="layer-area-row">
+            <p id="layer-area-text" class="muted small"></p>
+            <label class="layer-feather">Soft edge <input type="range" id="layer-feather" min="0" max="20" value="4"></label>
+          </div>
+        </div>
+      </fieldset>
       <div id="layer-relight" class="layer-relight">
         <div id="layer-presets" class="layer-presets" role="radiogroup" aria-label="Lighting looks"></div>
         <div id="layer-lights" class="layer-lights"></div>

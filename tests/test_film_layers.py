@@ -295,3 +295,69 @@ def test_export_shows_the_layer_over_its_range_with_a_dissolve(setup, monkeypatc
     assert 40 < dissolving[2] < 200                    # half way through the dissolve
     assert after[0] > 200 and after[2] < 40            # the shot again; the hidden layer never shows
     assert export['has_audio'] is True
+
+
+# ---- an area of the frame ----------------------------------------------------------------
+
+
+def test_an_area_is_named_in_the_prompt_and_must_fit_the_frame():
+    area = layers.Area(x=0.6, y=0.05, w=0.35, h=0.3)
+    text = layers.area_sentence(area)
+    assert text == ('Make the change only in the top right of the frame (from 60% to 95% across and 5% to 35% down); '
+                    'leave everything outside that area exactly as it is.')
+    assert 'the centre of the frame' in layers.area_sentence(layers.Area(x=0.3, y=0.3, w=0.4, h=0.4))
+    assert layers.area_sentence(None) == ''
+    with pytest.raises(ValueError):
+        layers.Area(x=0.8, y=0, w=0.3, h=0.5)
+    with pytest.raises(ValueError):
+        layers.Area(x=0, y=0, w=0.01, h=0.5)
+
+
+@needs_ffmpeg
+def test_an_area_layer_changes_only_inside_it_and_can_be_moved_for_free(setup, monkeypatch, tmp_path):
+    client, _ = setup
+    monkeypatch.setattr(flow, 'launch', lambda *args: None)
+    video = add_video(tmp_path, colour='gray')
+    # The right half only, with a hard edge: the left half stays the original grey.
+    body = relight(video['id'], area=dict(x=0.5, y=0, w=0.5, h=1, feather=0))
+    response = client.post('/api/projects/film-a/layers', json=body)
+    assert response.status_code == 200, response.text
+    assert 'raw_path' not in response.json()
+    assert 'top right' not in response.json()['layer']['model_prompt']
+    assert 'from 50% to 100% across' in response.json()['layer']['model_prompt']
+    flow.work('film-a', body['request_id'])
+    item = flow.get('film-a', body['request_id'])
+    assert item['status'] == 'complete', item.get('error')
+    assert Path(item['raw_path']).is_file(), 'the edit is kept so the area can change later'
+    left, right = pixel_at(item['path'], 5, 60), pixel_at(item['path'], 5, 260)
+    assert abs(left[0] - left[2]) < 12, 'outside the area: the original grey'
+    assert right[0] > right[2] + 30, 'inside the area: tinted'
+
+    # Move it to the left half: free, no model, from the kept edit.
+    moved = dict(request_id=str(uuid.uuid4()), area=dict(x=0, y=0, w=0.5, h=1, feather=0))
+    assert client.post(f"/api/projects/film-b/layers/{body['request_id']}/area", json=moved).status_code == 404
+    response = client.post(f"/api/projects/film-a/layers/{body['request_id']}/area", json=moved)
+    assert response.status_code == 200, response.text
+    assert response.json()['estimate_usd'] == 0 and response.json()['area_of'] == body['request_id']
+    flow.work('film-a', moved['request_id'])
+    copy = flow.get('film-a', moved['request_id'])
+    assert copy['status'] == 'complete', copy.get('error')
+    left, right = pixel_at(copy['path'], 5, 60), pixel_at(copy['path'], 5, 260)
+    assert left[0] > left[2] + 30 and abs(right[0] - right[2]) < 12
+    # And back to the whole frame.
+    whole = dict(request_id=str(uuid.uuid4()), area=None)
+    client.post(f"/api/projects/film-a/layers/{body['request_id']}/area", json=whole)
+    flow.work('film-a', whole['request_id'])
+    whole_item = flow.get('film-a', whole['request_id'])
+    left, right = pixel_at(whole_item['path'], 5, 60), pixel_at(whole_item['path'], 5, 260)
+    assert left[0] > left[2] + 30 and right[0] > right[2] + 30
+    # Only finished layers have an area to change.
+    plain = add_video(tmp_path)
+    assert client.post(f"/api/projects/film-a/layers/{plain['id']}/area",
+                       json=dict(request_id=str(uuid.uuid4()), area=None)).status_code == 400
+
+
+def pixel_at(path, frame, x):
+    out = subprocess.run(['ffmpeg', '-loglevel', 'error', '-i', str(path), '-vf', f'select=eq(n\\,{frame}),crop=2:2:{x}:90,scale=1:1',
+                          '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], capture_output=True, check=True).stdout
+    return tuple(out[:3])

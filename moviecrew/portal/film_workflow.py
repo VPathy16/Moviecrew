@@ -124,7 +124,7 @@ def folder(project):
 
 
 def public(item):
-    data = {k: v for k, v in item.items() if k not in {'path', 'source_path', 'end_source_path', 'camera_reference_path', 'provider_url', 'spec', 'reference_paths', 'fal_status_url', 'fal_response_url'}}
+    data = {k: v for k, v in item.items() if k not in {'path', 'source_path', 'end_source_path', 'camera_reference_path', 'provider_url', 'spec', 'reference_paths', 'fal_status_url', 'fal_response_url', 'raw_path'}}
     url = f"/api/projects/{item['project']}/film-media/{item['id']}" if item.get('path') and item['status'] == 'complete' else None
     # A sound item says so in its key, so code that plays every `video_url` never gets one.
     data['audio_url' if item['kind'] == 'audio' else 'video_url'] = url
@@ -573,7 +573,7 @@ def work(project, item_id):
             from .film_enhance import process
             if not process(item, output):
                 return
-        elif item.get('backend') in ('openrouter-layer', 'offline-layer'):
+        elif item.get('backend') in ('openrouter-layer', 'offline-layer', 'area-layer'):
             from .film_layers import process as make_layer
             if not make_layer(item, output):
                 return

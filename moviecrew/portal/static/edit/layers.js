@@ -87,6 +87,9 @@ export function createLayers({ project, elements, transport, media, getScale, ge
   let current = null; // the dialog's state: {kind, range, replaces}
   let lights = [];
   let look = null;
+  let area = null; // {x, y, w, h} as fractions of the frame, or null for the whole frame
+  let still = null; // the range's first frame, drawn under the area
+  let areaDrag = null;
 
   const rate = () => getSequence()?.rate ?? { num: 24, den: 1 };
   const seconds = (frames) => framesToSeconds(frames, rate());
@@ -405,11 +408,13 @@ export function createLayers({ project, elements, transport, media, getScale, ge
     fact('Model', item?.model_name ?? item?.model ?? '—');
     if (item?.cost != null) fact('Cost', money(item.cost));
     else if (item?.estimate_usd) fact('Cost', `about ${money(item.estimate_usd)}`);
+    else if (item?.area_of) fact('Cost', 'Free (a new area for an earlier edit)');
     fact('Starts', formatTimecode(start, sequence.rate));
     fact('Length', `${seconds(length).toFixed(2)} s`);
     const shot = clip.anchor_id ? sequence.primary.findIndex((entryClip) => entryClip.id === clip.anchor_id) : -1;
     fact('Over', shot >= 0 ? (labelFor(sequence.primary[shot]) ?? `Clip ${shot + 1}`) : 'A fixed time in the film');
     inspector.append(facts);
+    fact('Area', layer?.area ? `${Math.round(layer.area.w * 100)}% × ${Math.round(layer.area.h * 100)}% of the frame` : 'Whole frame');
     if (layer?.prompt) inspector.append(el('p', 'layer-prompt', `“${layer.prompt}”`));
 
     const show = el('label', 'check');
@@ -451,13 +456,18 @@ export function createLayers({ project, elements, transport, media, getScale, ge
     redo.title = 'Make it again over the same range, with the same or new settings. Paid again unless you choose Offline preview.';
     redo.disabled = !clip.anchor_id || !layer;
     redo.addEventListener('click', () => openRedo(entry, item));
+    const reArea = el('button', '', layer?.area ? 'Change the area' : 'Limit to an area');
+    reArea.type = 'button';
+    reArea.title = 'Blend this edit into a different part of the frame. Free: the model is not asked again.';
+    reArea.disabled = !clip.anchor_id || !layer;
+    reArea.addEventListener('click', () => openArea(entry, item));
     const look = el('button', '', 'Go to its start');
     look.type = 'button';
     look.addEventListener('click', () => transport.seek(start));
     const remove = el('button', 'danger', 'Remove the layer');
     remove.type = 'button';
     remove.addEventListener('click', deleteSelected);
-    actions.append(look, redo, remove);
+    actions.append(look, reArea, redo, remove);
     inspector.append(actions);
   }
 
@@ -611,9 +621,9 @@ export function createLayers({ project, elements, transport, media, getScale, ge
   function applyKind() {
     const k = kind();
     const spec = KINDS[k];
-    d.title.textContent = current?.replaces ? `Redo: ${spec.title}` : spec.title;
+    d.title.textContent = current?.areaOf ? `Change the area: ${spec.title}` : current?.replaces ? `Redo: ${spec.title}` : spec.title;
     d.icon.setAttribute('href', `#${spec.icon}`);
-    d.intro.textContent = spec.intro;
+    d.intro.textContent = current?.areaOf ? 'The same edit, blended into another part of the frame. Nothing is sent to the model, so this is free.' : spec.intro;
     d.relight.hidden = k !== 'relight';
     d.promptLabel.textContent = spec.promptLabel;
     d.prompt.placeholder = spec.placeholder;
@@ -650,6 +660,11 @@ export function createLayers({ project, elements, transport, media, getScale, ge
     const model = chosenModel();
     const length = seconds(current.range.length);
     let problem = '';
+    if (current.areaOf) {
+      d.submit.disabled = false;
+      note('Free: the edit you already have is blended into the new area on this computer.');
+      return;
+    }
     if (length < options.min_seconds) problem = `Make the range at least ${options.min_seconds} seconds long.`;
     else if (length > options.max_seconds + 1e-6) problem = `Make the range ${options.max_seconds} seconds or shorter; edit a longer stretch in parts.`;
     else if (k === 'relight' && !lights.length) problem = 'Add a light, or pick a look.';
@@ -665,6 +680,130 @@ export function createLayers({ project, elements, transport, media, getScale, ge
     d.submit.disabled = false;
     if (!model?.paid) note('Free. Makes a stand-in on this computer (a tint for Relight, black and white for an edit) so you can try layers.');
     else note(`${model.name}: about ${money(priceFor(model, length))} for ${length.toFixed(2)} s, paid through OpenRouter. ${model.note}.`);
+  }
+
+  // ---- the area: where in the frame the edit applies -------------------------------------
+
+  const DEFAULT_AREA = { x: 0.3, y: 0.25, w: 0.4, h: 0.5 };
+  const areaPart = () => d.form.querySelector('input[name="layer-area"]:checked')?.value === 'part';
+
+  function drawArea() {
+    const canvas = d.areaCanvas;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#000';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    if (still) ctx.drawImage(still, 0, 0, canvas.width, canvas.height);
+    const box = area ?? DEFAULT_AREA;
+    const x = box.x * canvas.width;
+    const y = box.y * canvas.height;
+    const w = box.w * canvas.width;
+    const h = box.h * canvas.height;
+    ctx.save();
+    ctx.fillStyle = 'rgba(23, 25, 29, 0.55)';
+    ctx.beginPath();
+    ctx.rect(0, 0, canvas.width, canvas.height);
+    ctx.rect(x, y, w, h);
+    ctx.fill('evenodd');
+    ctx.strokeStyle = '#9b7bff';
+    ctx.lineWidth = 3;
+    ctx.setLineDash([8, 5]);
+    ctx.strokeRect(x, y, w, h);
+    ctx.restore();
+    const pct = (v) => Math.round(v * 100);
+    d.areaText.textContent = `${pct(box.w)}% × ${pct(box.h)}% of the frame. Drag on the picture to draw another area; outside it nothing changes.`;
+  }
+
+  // The range's first frame, from the shot's editing proxy (or its original file).
+  function loadStill(range) {
+    still = null;
+    drawArea();
+    const mediaId = range.shot.take.media_id;
+    const url = media.resolveSource(mediaId) ?? `${base}/film-media/${encodeURIComponent(mediaId)}`;
+    const video = document.createElement('video');
+    video.muted = true;
+    video.preload = 'auto';
+    video.playsInline = true;
+    const source = sourceRange(range, getSequence().rate);
+    video.addEventListener('loadeddata', () => {
+      video.currentTime = frameToMediaTime(source.sourceIn, getSequence().rate);
+    }, { once: true });
+    video.addEventListener('seeked', () => {
+      if (!video.videoWidth) return;
+      const frame = document.createElement('canvas');
+      frame.width = video.videoWidth;
+      frame.height = video.videoHeight;
+      frame.getContext('2d').drawImage(video, 0, 0);
+      still = frame;
+      d.areaCanvas.height = Math.round((d.areaCanvas.width * frame.height) / frame.width);
+      d.areaCanvas.style.aspectRatio = `${frame.width} / ${frame.height}`;
+      drawArea();
+      video.removeAttribute('src');
+      video.load();
+    }, { once: true });
+    video.src = url;
+  }
+
+  function showArea() {
+    d.areaBox.hidden = !areaPart();
+    if (areaPart()) {
+      if (!area) area = { ...DEFAULT_AREA };
+      drawArea();
+    }
+    validate();
+  }
+
+  function areaPoint(event) {
+    const box = d.areaCanvas.getBoundingClientRect();
+    return {
+      x: Math.max(0, Math.min(1, (event.clientX - box.left) / box.width)),
+      y: Math.max(0, Math.min(1, (event.clientY - box.top) / box.height)),
+    };
+  }
+
+  d.areaCanvas.addEventListener('pointerdown', (event) => {
+    if (event.button !== 0) return;
+    areaDrag = areaPoint(event);
+    d.areaCanvas.setPointerCapture(event.pointerId);
+  });
+  d.areaCanvas.addEventListener('pointermove', (event) => {
+    if (!areaDrag) return;
+    const at = areaPoint(event);
+    const x = Math.min(at.x, areaDrag.x);
+    const y = Math.min(at.y, areaDrag.y);
+    const w = Math.abs(at.x - areaDrag.x);
+    const h = Math.abs(at.y - areaDrag.y);
+    if (w >= 0.02 && h >= 0.02) {
+      area = { x, y, w, h };
+      drawArea();
+    }
+  });
+  const endAreaDrag = () => {
+    areaDrag = null;
+  };
+  d.areaCanvas.addEventListener('pointerup', endAreaDrag);
+  d.areaCanvas.addEventListener('pointercancel', endAreaDrag);
+  // Arrow keys nudge the area, for keyboard users.
+  d.areaCanvas.tabIndex = 0;
+  d.areaCanvas.addEventListener('keydown', (event) => {
+    const step = event.shiftKey ? 0.05 : 0.01;
+    const move = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[event.key];
+    if (!move || !area) return;
+    event.preventDefault();
+    area = { ...area, x: Math.max(0, Math.min(1 - area.w, area.x + move[0])), y: Math.max(0, Math.min(1 - area.h, area.y + move[1])) };
+    drawArea();
+  });
+
+  function areaBody() {
+    if (!areaPart() || !area) return null;
+    const round = (v) => Math.round(v * 1000) / 1000;
+    const box = { x: round(area.x), y: round(area.y), w: round(area.w), h: round(area.h) };
+    box.w = Math.min(box.w, round(1 - box.x));
+    box.h = Math.min(box.h, round(1 - box.y));
+    return { ...box, feather: Number(d.feather.value) / 100 };
+  }
+
+  function setAreaChoice(value) {
+    d.form.querySelector(`input[name="layer-area"][value="${value ? 'part' : 'all'}"]`).checked = true;
   }
 
   async function open(k, clipId = null, preset = null) {
@@ -691,7 +830,12 @@ export function createLayers({ project, elements, transport, media, getScale, ge
     }
     const maxFrames = secondsToFrames(options.max_seconds, sequence.rate);
     if (range.length > maxFrames) range = rangeInShot(sequence, range.start, range.start + maxFrames);
-    current = { range, replaces: preset?.replaces ?? null, requestId: crypto.randomUUID() };
+    current = { range, replaces: preset?.replaces ?? null, requestId: crypto.randomUUID(), areaOf: preset?.areaOf ?? null };
+    d.form.classList.toggle('layer-area-only', Boolean(current.areaOf));
+    area = preset?.area ? { x: preset.area.x, y: preset.area.y, w: preset.area.w, h: preset.area.h } : null;
+    d.feather.value = String(Math.round((preset?.area?.feather ?? 0.04) * 100));
+    setAreaChoice(Boolean(preset?.area) || Boolean(preset?.areaOf));
+    loadStill(range);
     d.form.querySelector(`input[name="layer-kind"][value="${k}"]`).checked = true;
     lights = (preset?.lights?.length ? preset.lights : LOOKS[0].lights).map((light) => ({ ...light }));
     look = preset ? (LOOKS.find((entry) => entry.name === preset.look)?.id ?? null) : LOOKS[0].id;
@@ -708,6 +852,8 @@ export function createLayers({ project, elements, transport, media, getScale, ge
     renderLights();
     showRange();
     applyKind();
+    showArea();
+    d.submit.textContent = current.areaOf ? 'Use this area (free)' : 'Make the layer';
     d.dialog.showModal();
   }
 
@@ -718,7 +864,17 @@ export function createLayers({ project, elements, transport, media, getScale, ge
     if (!range) return;
     open(layer.operation, null, {
       range, replaces: entry.clip.id, lights: layer.lights, look: layer.preset, prompt: layer.prompt,
-      model: item.model, dissolve: entry.clip.fade_in,
+      model: item.model, dissolve: entry.clip.fade_in, area: layer.area,
+    });
+  }
+
+  function openArea(entry, item) {
+    const layer = item.layer;
+    const range = rangeInShot(getSequence(), entry.start, entry.start + entry.length);
+    if (!range) return;
+    open(layer.operation, null, {
+      range, replaces: entry.clip.id, areaOf: item.id, lights: layer.lights, look: layer.preset, prompt: layer.prompt,
+      model: item.model, dissolve: entry.clip.fade_in, area: layer.area,
     });
   }
 
@@ -730,6 +886,7 @@ export function createLayers({ project, elements, transport, media, getScale, ge
 
   d.form.addEventListener('change', (event) => {
     if (event.target.name === 'layer-kind') applyKind();
+    if (event.target.name === 'layer-area') showArea();
   });
   d.from.addEventListener('change', readRange);
   d.to.addEventListener('change', readRange);
@@ -753,12 +910,29 @@ export function createLayers({ project, elements, transport, media, getScale, ge
     if (!current || d.submit.disabled) return;
     const k = kind();
     const sequence = getSequence();
+    if (current.areaOf) {
+      d.submit.disabled = true;
+      try {
+        const item = await call(`/layers/${encodeURIComponent(current.areaOf)}/area`, { request_id: current.requestId, area: areaBody() });
+        addJob({
+          id: item.id, kind: k, status: 'working', shotId: current.range.shot.id, offset: current.range.start - current.range.shot.start,
+          length: current.range.length, dissolve: Number(d.dissolve.value), replaces: current.replaces, detail: 'New area',
+        });
+        close();
+        setStatus('Blending the edit into the new area…');
+      } catch (error) {
+        note(error.message, 'error');
+        d.submit.disabled = false;
+      }
+      return;
+    }
     const source = sourceRange(current.range, sequence.rate);
     const lookEntry = LOOKS.find((entry) => entry.id === look);
     const body = {
       request_id: current.requestId, video_id: source.mediaId, operation: k, start: source.startS, end: source.endS,
       model: d.model.value, prompt: d.prompt.value.trim(), preset: k === 'relight' ? (lookEntry?.name ?? 'Custom light') : '',
       lights: k === 'relight' ? lights : [],
+      area: areaBody(),
     };
     d.submit.disabled = true;
     note('Sending…');
@@ -837,7 +1011,7 @@ export function createLayers({ project, elements, transport, media, getScale, ge
     if (outcome.ok) {
       dropJob(job.id);
       select(placing[placing.length - 1].clip.id);
-      setStatus(`${KINDS[job.kind].title} layer added over its range. Undo removes it.`);
+      setStatus(job.replaces ? `${KINDS[job.kind].title} layer updated. Undo brings the previous one back.` : `${KINDS[job.kind].title} layer added over its range. Undo removes it.`);
     }
   }
 

@@ -57,6 +57,15 @@ layer above it, so the shot itself never changes.
    **Offline preview** is free and makes a stand-in on this computer (a tint
    for Relight, black and white for an edit) so you can try the flow.
 
+To change only part of the picture, choose **Only an area** under *Where in
+the frame* and drag a box on the range's first frame. The model is told the
+area in words, and the result is blended over the original only inside it,
+with a soft edge you can adjust, so nothing outside changes even if the model
+strays. The area is fixed in the frame, so it suits shots where the camera
+holds still. A layer's area can be changed later (**Change the area** in its
+inspector) for free: the edit you already have is blended in again, without
+asking the model.
+
 While the edit is made, a striped placeholder sits over the range; keep
 editing meanwhile. When it is ready it is added as a layer in an **AI** row
 above the storyline, as one undoable step. Layers that overlap go in separate

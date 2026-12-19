@@ -28,7 +28,7 @@ from pathlib import Path
 from typing import Literal, Optional
 
 from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from . import film_workflow as f
 
@@ -38,7 +38,9 @@ OPENROUTER_KEY_ENV = 'OPENROUTER_API_KEY'
 OFFLINE = 'offline'
 BACKEND_PAID = 'openrouter-layer'
 BACKEND_OFFLINE = 'offline-layer'
-BACKENDS = (BACKEND_PAID, BACKEND_OFFLINE)
+# A new area for a finished layer: its edited video blended in again, no model call.
+BACKEND_AREA = 'area-layer'
+BACKENDS = (BACKEND_PAID, BACKEND_OFFLINE, BACKEND_AREA)
 
 # Shortest and longest range one edit may cover. Providers bill a minimum
 # per job, and their length limits differ (Runway Aleph 2 is reported at
@@ -81,6 +83,24 @@ class Light(BaseModel):
     softness: float = Field(default=40, ge=0, le=100, allow_inf_nan=False)
 
 
+class Area(BaseModel):
+    """A part of the frame, as fractions of its width and height from the top left.
+
+    `feather` softens the edge, as a fraction of the frame's shorter side.
+    """
+    x: float = Field(ge=0, le=1, allow_inf_nan=False)
+    y: float = Field(ge=0, le=1, allow_inf_nan=False)
+    w: float = Field(ge=0.02, le=1, allow_inf_nan=False)
+    h: float = Field(ge=0.02, le=1, allow_inf_nan=False)
+    feather: float = Field(default=0.04, ge=0, le=0.25, allow_inf_nan=False)
+
+    @model_validator(mode='after')
+    def inside(self):
+        if self.x + self.w > 1.001 or self.y + self.h > 1.001:
+            raise ValueError('The area must lie inside the frame')
+        return self
+
+
 class LayerRequest(BaseModel):
     request_id: uuid.UUID
     video_id: str = Field(min_length=1, max_length=200)
@@ -91,6 +111,7 @@ class LayerRequest(BaseModel):
     prompt: str = Field(default='', max_length=2000)
     preset: str = Field(default='', max_length=60)
     lights: list[Light] = Field(default_factory=list, max_length=3)
+    area: Optional[Area] = None
 
 
 # ---- prompts -------------------------------------------------------------------
@@ -163,8 +184,27 @@ def edit_prompt(prompt: str) -> str:
     return f'{prompt.strip().rstrip(".")}. Change only what this asks for. {KEEP}'
 
 
+def area_words(area: Area) -> str:
+    """Where an area is, in words a model follows: a named part of the frame and its edges in percent."""
+    cx, cy = area.x + area.w / 2, area.y + area.h / 2
+    across = 'left' if cx < 0.36 else 'right' if cx > 0.64 else 'centre'
+    down = 'top' if cy < 0.36 else 'bottom' if cy > 0.64 else 'middle'
+    where = 'centre' if (across, down) == ('centre', 'middle') else f'{down} {across}' if across != 'centre' else f'{down} centre'
+    pct = lambda v: round(v * 100)  # noqa: E731
+    return (f'the {where} of the frame (from {pct(area.x)}% to {pct(area.x + area.w)}% across and '
+            f'{pct(area.y)}% to {pct(area.y + area.h)}% down)')
+
+
+def area_sentence(area: Optional[Area]) -> str:
+    if not area:
+        return ''
+    return f'Make the change only in {area_words(area)}; leave everything outside that area exactly as it is.'
+
+
 def model_prompt(req: LayerRequest) -> str:
-    return relight_prompt(req.lights, req.prompt) if req.operation == 'relight' else edit_prompt(req.prompt)
+    text = relight_prompt(req.lights, req.prompt) if req.operation == 'relight' else edit_prompt(req.prompt)
+    sentence = area_sentence(req.area)
+    return f'{text} {sentence}' if sentence else text
 
 
 # ---- prices --------------------------------------------------------------------
@@ -275,6 +315,7 @@ def create(project: str, req: LayerRequest):
         layer = {'operation': req.operation, 'label': OPERATIONS[req.operation], 'preset': req.preset.strip(),
                  'prompt': req.prompt.strip(), 'lights': [light.model_dump() for light in req.lights],
                  'start': req.start, 'end': req.end, 'model_prompt': model_prompt(req),
+                 'area': req.area.model_dump() if req.area else None,
                  'source_duration_s': source.get('duration_s')}
         item = dict(id=str(req.request_id), project=project, kind='video', status='queued',
                     backend=BACKEND_OFFLINE if offline else BACKEND_PAID, layer=layer,
@@ -282,6 +323,47 @@ def create(project: str, req: LayerRequest):
                     model_name=EDIT_MODELS.get(req.model, {}).get('name', 'Offline preview'),
                     estimate_usd=0.0 if offline else estimate(req.model, length, _catalogue_entries().get(req.model)),
                     duration_s=length, created=time.time(), offline=offline)
+        with f.db() as conn:
+            try:
+                conn.execute('INSERT INTO film_items VALUES (?,?,?,?)', (item['id'], project, 'video', json.dumps(item)))
+            except Exception:
+                raise HTTPException(409, 'This request ID has already been used') from None
+    f.launch(project, item['id'])
+    return f.public(item)
+
+
+class AreaRequest(BaseModel):
+    request_id: uuid.UUID
+    area: Optional[Area] = None
+
+
+@router.post('/api/projects/{project}/layers/{layer_id}/area')
+def change_area(project: str, layer_id: str, req: AreaRequest):
+    """A copy of a finished layer with the edit blended into another area (or the whole frame). Free."""
+    f.session(project)
+    f.init()
+    with f._lock:
+        try:
+            previous = f.get(project, str(req.request_id))
+        except HTTPException:
+            previous = None
+        if previous:
+            if previous.get('backend') != BACKEND_AREA:
+                raise HTTPException(409, 'This request ID has already been used')
+            return f.public(previous)
+        parent = f.get(project, layer_id)
+        if parent.get('backend') not in BACKENDS or parent.get('status') != 'complete':
+            raise HTTPException(400, 'Choose a finished AI layer')
+        # Without an area a layer's own video is the edit; with one, the edit was kept beside it.
+        edited = parent.get('raw_path') or parent.get('path')
+        if not edited or not Path(edited).is_file():
+            raise HTTPException(400, 'The edited video this layer came from is gone. Redo the edit instead.')
+        layer = {**parent['layer'], 'area': req.area.model_dump() if req.area else None}
+        item = dict(id=str(req.request_id), project=project, kind='video', status='queued', backend=BACKEND_AREA,
+                    layer=layer, shot_id=parent.get('shot_id', ''), source_id=parent['source_id'], model=parent.get('model'),
+                    model_name=parent.get('model_name'), estimate_usd=0.0,
+                    raw_path=edited, area_of=parent['id'], duration_s=parent.get('duration_s'), created=time.time(),
+                    offline=parent.get('offline', False))
         with f.db() as conn:
             try:
                 conn.execute('INSERT INTO film_items VALUES (?,?,?,?)', (item['id'], project, 'video', json.dumps(item)))
@@ -385,6 +467,14 @@ def process(item: dict, output: Path) -> bool:
     if not trimmed.exists():
         _trim(source['path'], spec, trimmed)
     raw = output.with_suffix('.edited.mp4')
+    if item['backend'] == BACKEND_AREA:
+        edited = Path(item['raw_path'])
+        if not edited.is_file():
+            item['status'] = 'failed'
+            raise ValueError('The edited video this layer came from is gone. Redo the edit instead.')
+        bake(trimmed, edited, spec.get('area'), output)
+        trimmed.unlink(missing_ok=True)
+        return True
     if item['backend'] == BACKEND_OFFLINE:
         f.run_ffmpeg(['-i', str(trimmed), '-vf', offline_filter(spec), '-an', '-c:v', 'libx264', '-crf', '20',
                       '-pix_fmt', 'yuv420p', str(raw)])
@@ -399,9 +489,40 @@ def process(item: dict, output: Path) -> bool:
     if duration < 0.4:
         item['status'] = 'failed'
         raise ValueError('The provider returned a video too short to use. The shot is unchanged.')
-    # A layer never carries sound: the shot's own sound keeps playing under it.
-    f.run_ffmpeg(['-i', str(raw), '-map', '0:v:0', '-an', '-c:v', 'libx264', '-crf', '18', '-pix_fmt', 'yuv420p',
-                  '-movflags', '+faststart', str(output)])
-    for scratch in (trimmed, raw):
-        scratch.unlink(missing_ok=True)
+    bake(trimmed, raw, spec.get('area'), output)
+    trimmed.unlink(missing_ok=True)
+    if spec.get('area'):
+        # Kept so the area can be changed later without asking the model again.
+        item['raw_path'] = str(raw)
+    else:
+        raw.unlink(missing_ok=True)
     return True
+
+
+def area_filter(area: dict, width: int, height: int) -> str:
+    """A white-inside, black-outside mask of the area, blurred by its feather (input label [m])."""
+    x, y = round(area['x'] * width), round(area['y'] * height)
+    w, h = max(2, round(area['w'] * width)), max(2, round(area['h'] * height))
+    sigma = area.get('feather', 0) * min(width, height) / 2
+    mask = (f'color=c=black:s={width}x{height}:r=24,format=gray,'
+            f'drawbox=x={x}:y={y}:w={w}:h={h}:color=white:t=fill')
+    if sigma >= 0.5:
+        mask += f',gblur=sigma={sigma:.2f}'
+    return mask
+
+
+def bake(original: Path, edited: Path, area: Optional[dict], output: Path) -> None:
+    """The layer video: the edit, silent; with an area, the edit only inside it over the original.
+
+    A layer never carries sound: the shot's own sound keeps playing under it.
+    """
+    encode = ['-an', '-c:v', 'libx264', '-crf', '18', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', str(output)]
+    if not area:
+        f.run_ffmpeg(['-i', str(edited), '-map', '0:v:0', *encode])
+        return
+    _, _, width, height = f.probe(original)
+    graph = (f'[1:v]scale={width}:{height},setsar=1,format=yuva420p[e];'
+             f'{area_filter(area, width, height)}[m];'
+             '[e][m]alphamerge[em];'
+             '[0:v]setsar=1[o];[o][em]overlay=shortest=1:format=auto,format=yuv420p[v]')
+    f.run_ffmpeg(['-i', str(original), '-i', str(edited), '-filter_complex', graph, '-map', '[v]', *encode])
