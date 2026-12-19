@@ -37,6 +37,42 @@ the playhead where it should start and choose which row it goes in.
 - Sound plays with the picture in the editor and is mixed into the export.
   Anything past the last shot is not heard.
 
+### AI edit layers
+
+**Edit a range** changes part of a shot with AI and keeps the result as a
+layer above it, so the shot itself never changes.
+
+1. Mark the range: put the playhead on its first frame and press **I**, then
+   on its last frame and press **O** (Esc clears the marks). Without marks
+   the whole selected shot is used. A range stays inside one shot and is at
+   most 15 seconds long.
+2. Choose **Edit a range** in the toolbar, or **Relight** / **Edit with a
+   prompt** in a clip's right-click menu. Relight offers looks (Golden hour,
+   Moonlight, Neon night…) and up to three lights you can set yourself:
+   colour, direction, height, strength and softness. Edit with a prompt takes
+   one described change.
+3. Pick the model. The dialog shows the price before anything is sent:
+   FLUX Video Edit (about $0.03 a second) or Runway Aleph 2 (about $0.28 a
+   second, $0.56 at least), both through OpenRouter and needing media storage.
+   **Offline preview** is free and makes a stand-in on this computer (a tint
+   for Relight, black and white for an edit) so you can try the flow.
+
+While the edit is made, a striped placeholder sits over the range; keep
+editing meanwhile. When it is ready it is added as a layer in an **AI** row
+above the storyline, as one undoable step. Layers that overlap go in separate
+rows; the top visible one is what the film shows.
+
+- Select a layer to show or hide it, change its dissolve in and out (¼ s by
+  default, so the seam with the original is soft), redo it with the same or
+  new settings, or remove it.
+- Drag either end of a layer to make it shorter. It can't grow past the
+  frames that were made.
+- A layer is tied to its shot: it moves with the shot when the cut changes,
+  and deleting the shot deletes its layers. If the shot switches to another
+  take, the layer is striped and its inspector suggests redoing it.
+- Layers are silent; the shot's own sound keeps playing. The viewer and the
+  export both composite the visible layers over the picture.
+
 The sections below describe the server side of these tools and the older cut
 view they came from.
 

@@ -324,10 +324,9 @@ def test_sound_goes_on_audio_lanes_only(setup, media):
     assert on_primary.status_code == 400 and 'the primary storyline holds only video' in on_primary.json()['detail']
     on_video_lane = post(client, 1, [add_lane('overlay', 'video'), add_lane_clip('overlay', 'v1', sound_item['id'], 0, 24)])
     assert on_video_lane.status_code == 400 and 'a video lane holds only video' in on_video_lane.json()['detail']
-    # A video lane with a clip cannot be exported yet; it is refused, not silently dropped.
+    # A video lane (an AI edit layer) is picture: it exports, composited over the shot (see test_film_layers).
     assert post(client, 1, [add_lane('overlay', 'video'), add_lane_clip('overlay', 'v1', picture_id, 0, 24)]).status_code == 200
-    refused = client.post('/api/projects/film-a/exports')
-    assert refused.status_code == 400 and 'Video lanes (picture overlays) cannot be exported yet' in refused.json()['detail']
+    assert client.post('/api/projects/film-a/exports').status_code == 200
 
 
 # ---- the mix -------------------------------------------------------------------

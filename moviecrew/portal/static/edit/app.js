@@ -23,6 +23,7 @@ import { installKeys, renderHelp } from './keys.js';
 import { createClipMenu } from './menu.js';
 import { createAiTools } from './ai.js';
 import { createSound } from './sound.js';
+import { createLayers } from './layers.js';
 
 const $ = (id) => document.getElementById(id);
 const EXPORT_POLL_MS = 2000;
@@ -159,7 +160,10 @@ async function startEditor(project) {
   function select(id) {
     if (selectedClip === id) return;
     selectedClip = id;
-    if (id) sound.clearSelection();
+    if (id) {
+      sound.clearSelection();
+      layers.clearSelection();
+    }
     timeline.updateSelection();
     inspector.render();
     updateToolbar();
@@ -190,7 +194,10 @@ async function startEditor(project) {
     getSelected: () => selectedClip,
     select,
     edit,
-    onRender: () => sound.render(),
+    onRender: () => {
+      sound.render();
+      layers.render();
+    },
   });
 
   // Sound rows under the picture, the Sounds tab in Media and their inspector.
@@ -211,7 +218,60 @@ async function startEditor(project) {
     edit,
     setStatus: (text, tone) => setStatus(text, tone),
     newId,
-    onSelect: () => select(null),
+    onSelect: () => {
+      select(null);
+      layers.clearSelection();
+    },
+    onChange: () => updateToolbar(),
+  });
+
+  // AI edit layers: video lanes over the storyline, their dialog and inspector.
+  const layers = createLayers({
+    project,
+    elements: {
+      rows: $('tl-layers'),
+      content: $('tl-content'),
+      band: $('tl-range'),
+      bandLabel: $('tl-range-label'),
+      player: $('player-layer'),
+      badge: $('layer-badge'),
+      inspector: $('layer-inspector'),
+      dialog: {
+        dialog: $('layer-dialog'),
+        form: $('layer-form'),
+        title: $('layer-title'),
+        icon: $('layer-icon'),
+        intro: $('layer-intro'),
+        from: $('layer-from'),
+        to: $('layer-to'),
+        length: $('layer-length'),
+        relight: $('layer-relight'),
+        presets: $('layer-presets'),
+        lights: $('layer-lights'),
+        addLight: $('layer-add-light'),
+        promptLabel: $('layer-prompt-label'),
+        prompt: $('layer-prompt'),
+        model: $('layer-model'),
+        dissolve: $('layer-dissolve'),
+        note: $('layer-note'),
+        cancel: $('layer-cancel'),
+        submit: $('layer-submit'),
+      },
+    },
+    transport,
+    media,
+    getScale: () => timeline.scale,
+    getSequence,
+    getItem: (id) => items.find((item) => item.id === id) ?? null,
+    labelFor: (clip) => labels.get(clip.takes[clip.active].media_id)?.code ?? null,
+    edit,
+    setStatus: (text, tone) => setStatus(text, tone),
+    newId,
+    loadVideos: () => loadVideos(),
+    onSelect: () => {
+      select(null);
+      sound.clearSelection();
+    },
     onChange: () => updateToolbar(),
   });
   for (const [tab, pane] of [['tab-videos', 'videos-pane'], ['tab-sounds', 'sounds-pane']]) {
@@ -282,9 +342,10 @@ async function startEditor(project) {
     const sequence = store.sequence;
     $('undo').disabled = !store.canUndo;
     $('redo').disabled = !store.canRedo;
-    $('delete').disabled = !selectedClip && !sound.selected;
-    $('inspector-body').hidden = Boolean(sound.selected);
+    $('delete').disabled = !selectedClip && !sound.selected && !layers.selected;
+    $('inspector-body').hidden = Boolean(sound.selected || layers.selected);
     $('ai-tools').disabled = !selectedClip;
+    $('layer-tool').disabled = !sequence || !sequence.primary.length;
     $('blade').disabled = !sequence || !bladeTarget(sequence, transport.playhead);
     $('export').disabled = !sequence || !sequence.primary.length || exportState.busy;
     if (sequence) {
@@ -327,10 +388,15 @@ async function startEditor(project) {
       await sound.deleteSelected();
       return;
     }
+    if (layers.selected) {
+      await layers.deleteSelected();
+      return;
+    }
     const sequence = store.sequence;
     if (!selectedClip || clipIndex(sequence, selectedClip) < 0) return;
     const index = clipIndex(sequence, selectedClip);
-    const outcome = await edit([{ op: 'remove_clip', clip_id: selectedClip }], 'Delete clip');
+    // A shot's AI layers were made from it, so they go with it (one undoable step).
+    const outcome = await edit([...layers.layersOfShot(selectedClip), { op: 'remove_clip', clip_id: selectedClip }], 'Delete clip');
     if (outcome.ok) {
       const primary = store.sequence.primary;
       select(primary[Math.min(index, primary.length - 1)]?.id ?? null);
@@ -525,12 +591,14 @@ async function startEditor(project) {
       deleteClip,
       setMute: (id, mute) => edit([{ op: 'set_clip_mute', clip_id: id, mute }], mute ? 'Mute clip' : 'Unmute clip'),
       ai: (tool, id) => ai.open(tool, id),
+      layer: (kind, id) => layers.open(kind, id),
       hasNext: (id) => clipIndex(store.sequence, id) < store.sequence.primary.length - 1,
     },
   });
   $('ai-tools').addEventListener('click', () => {
     if (selectedClip) clipMenu.openFor(selectedClip, $('ai-tools'));
   });
+  $('layer-tool').addEventListener('click', () => layers.open('relight', selectedClip));
 
   // ---- keys ---------------------------------------------------------------------------------
   installKeys(document, {
@@ -556,9 +624,12 @@ async function startEditor(project) {
     zoomOut: () => timeline.zoomOut(),
     zoomFit: () => timeline.zoomFit(),
     help: () => toggleHelp(),
+    markIn: () => layers.setMark('in'),
+    markOut: () => layers.setMark('out'),
     escape: () => {
       toggleHelp(false);
       timeline.cancelGesture();
+      layers.clearMark();
     },
   });
 
@@ -571,9 +642,11 @@ async function startEditor(project) {
     }
     const all = body.items || [];
     items = all.filter((i) => i.kind === 'video' && i.status === 'complete');
-    labels = buildLabels(projectInfo.body.project, items);
+    // AI edit layers live on the timeline over their shot, not in Media, and don't count as versions of it.
+    const pictures = items.filter((i) => !i.layer);
+    labels = buildLabels(projectInfo.body.project, pictures);
     media.setItems(items);
-    browser.setItems(items, 'This film has no finished videos yet. Generate or upload clips in the studio, then come back.');
+    browser.setItems(pictures, 'This film has no finished videos yet. Generate or upload clips in the studio, then come back.');
     const lastExport = all.filter((i) => i.kind === 'export').sort((a, b) => (b.created || 0) - (a.created || 0))[0];
     if (lastExport) {
       showExport(lastExport);
@@ -591,6 +664,7 @@ async function startEditor(project) {
   const first = clipAt(store.sequence, 0);
   if (first) select(first.clip.id);
   ai.restore();
+  layers.restore();
   scheduleRender();
 }
 

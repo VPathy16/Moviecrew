@@ -171,7 +171,7 @@ def test_the_timeline_has_a_right_click_menu(setup):
     # Every row carries an icon that exists in the page's sprite.
     menu = page[page.index('id="clip-menu"'):page.index('<dialog')]
     icons = set(re.findall(r'<use href="#(i-[a-z-]+)"', menu))
-    assert len(icons) == 10 and all(f'<symbol id="{name}"' in page for name in icons)
+    assert len(icons) == 12 and all(f'<symbol id="{name}"' in page for name in icons)
     assert client.get('/edit/static/menu.js').status_code == 200
 
 

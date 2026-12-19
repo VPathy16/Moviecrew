@@ -573,6 +573,10 @@ def work(project, item_id):
             from .film_enhance import process
             if not process(item, output):
                 return
+        elif item.get('backend') in ('openrouter-layer', 'offline-layer'):
+            from .film_layers import process as make_layer
+            if not make_layer(item, output):
+                return
         elif item['kind'] == 'export':
             export_movie(item, output)
         elif item.get('backend') == 'upload':
@@ -932,9 +936,6 @@ def create_export(project: str):
     from .sequences import current, media_problems
     stored = current(project)
     sequence = stored.sequence
-    if any(lane.kind not in MIXED_LANE_KINDS and lane.clips for lane in sequence.lanes):
-        raise HTTPException(400, 'Video lanes (picture overlays) cannot be exported yet. '
-                                 'Remove the clips in video lanes to export the film.')
     if not sequence.primary:
         raise HTTPException(400, 'Add at least one clip to the final edit')
     problems = media_problems(project, sequence)
@@ -968,7 +969,7 @@ def sample_at(frame, rate):
     return math.floor(Fraction(frame * AUDIO_RATE * rate.den, rate.num) + Fraction(1, 2))
 
 
-def clip_render_args(source_path, has_audio, clip, rate, size, fit, source_sample, samples, part, part_audio):
+def clip_render_args(source_path, has_audio, clip, rate, size, fit, source_sample, samples, part, part_audio, overlays=()):
     """ffmpeg arguments rendering one primary clip: exactly `clip.length` frames
     of H.264 at `part`, and exactly `samples` frames of raw 48 kHz stereo
     float audio at `part_audio`.
@@ -980,6 +981,10 @@ def clip_render_args(source_path, has_audio, clip, rate, size, fit, source_sampl
     before source_in; acceptable while sources are short generated clips.
     tpad clones the last frame so a range that runs past the end of the
     source holds that frame instead of coming out short.
+
+    `overlays` are the video-lane layers over this clip, bottom first (see
+    `clip_overlays`); each covers the picture for its frames, dissolving in
+    and out over its fades.
     """
     take = clip.take
     w, h = size
@@ -998,14 +1003,78 @@ def clip_render_args(source_path, has_audio, clip, rate, size, fit, source_sampl
     else:
         inputs = ['-i', str(source_path), '-f', 'lavfi', '-i', f'anullsrc=r={AUDIO_RATE}:cl=stereo']
         audio = f'[1:a]{audio_format},atrim=end_sample={samples}[a]'
+    if overlays:
+        video = video.replace(',format=yuv420p[v]', ',format=yuv420p[b0]')
+        first_input = sum(1 for arg in inputs if arg == '-i')
+        for number, layer in enumerate(overlays):
+            inputs += ['-i', str(layer.path)]
+            video += f';{overlay_filter(first_input + number, layer, rate, w, h, fit)}[o{number}]'
+            video += f';[b{number}][o{number}]overlay=eof_action=pass:format=auto[b{number + 1}]'
+        video += f';[b{len(overlays)}]format=yuv420p[v]'
     return [*inputs, '-filter_complex', f'{video};{audio}',
             '-map', '[v]', '-frames:v', str(take.length), '-c:v', 'libx264', '-preset', 'fast', '-pix_fmt', 'yuv420p',
             '-f', 'mp4', str(part),
             '-map', '[a]', '-c:a', 'pcm_f32le', '-f', 'f32le', str(part_audio)]
 
 
-# Lane kinds mixed into the soundtrack. `video` lanes (picture overlays) are not rendered.
+# Lane kinds mixed into the soundtrack. `video` lanes are picture: AI edit
+# layers composited over the clips under them (see `clip_overlays`), silent.
 MIXED_LANE_KINDS = ('music', 'dialogue', 'effects')
+
+
+class Overlay:
+    """The part of one video-lane clip that lies over one primary clip.
+
+    `cut_from`/`cut_to` are frames into the lane clip (0 = its first frame)
+    and `offset` the frame into the primary clip where that part begins.
+    Fades are the lane clip's own, so a layer cut by a clip boundary keeps
+    the opacity it has at that point.
+    """
+    __slots__ = ('path', 'clip', 'cut_from', 'cut_to', 'offset')
+
+    def __init__(self, path, clip, cut_from, cut_to, offset):
+        self.path, self.clip, self.cut_from, self.cut_to, self.offset = path, clip, cut_from, cut_to, offset
+
+    def __repr__(self):
+        return f'Overlay({self.clip.id!r}, {self.cut_from}-{self.cut_to} at {self.offset})'
+
+
+def video_layers(sequence):
+    """Visible video-lane clips as (lane clip, timeline start), bottom lane first."""
+    return [(clip, lane_clip_start(sequence, clip.id))
+            for lane in sequence.lanes if lane.kind == 'video'
+            for clip in lane.clips if not clip.mute]
+
+
+def clip_overlays(layers, position, length, path_of):
+    """The parts of `layers` over the primary clip at frames [position, position + length)."""
+    result = []
+    for clip, start in layers:
+        a, b = max(start, position), min(start + clip.length, position + length)
+        if a < b:
+            result.append(Overlay(path_of(clip.media_id), clip, a - start, b - start, a - position))
+    return result
+
+
+def overlay_filter(index, layer, rate, w, h, fit):
+    """Filter chain turning input `index` into one overlay, timed to its place in the clip.
+
+    Frames are picked the way a primary clip's are (resampled to the
+    sequence rate from t=0, then [source_in, source_out)), fitted to the same
+    canvas, given alpha fades over the lane clip's whole length, cut to the
+    part over this clip, and delayed to `offset` frames into it.
+    """
+    clip = layer.clip
+    chain = (f'[{index}:v:0]fps=fps={rate.num}/{rate.den}:start_time=0,tpad=stop_mode=clone:stop={clip.source_out},'
+             f'trim=start_frame={clip.source_in}:end_frame={clip.source_out},setpts=PTS-STARTPTS,'
+             f'{canvas_filter(w, h, fit)},format=yuva420p')
+    if clip.fade_in:
+        chain += f',fade=t=in:s=0:n={clip.fade_in}:alpha=1'
+    if clip.fade_out:
+        chain += f',fade=t=out:s={clip.length - clip.fade_out}:n={clip.fade_out}:alpha=1'
+    chain += f',trim=start_frame={layer.cut_from}:end_frame={layer.cut_to}'
+    chain += f',setpts=PTS-STARTPTS+{layer.offset * rate.den}/{rate.num}/TB'
+    return chain
 # Raw audio between ffmpeg runs: 48 kHz, stereo, 32-bit float, interleaved.
 SAMPLE_BYTES = 2 * 4
 _COPY_CHUNK = 1024 * 1024
@@ -1169,6 +1238,9 @@ def export_sequence(item, output):
     starts, both counted from the start of the film, so rounding never
     accumulates and audio cannot drift from the picture however long the film.
 
+    Visible clips in video lanes (AI edit layers) are composited over the
+    primary clips under them as each clip is rendered (`clip_overlays`).
+
     Each music, dialogue or effects lane with something audible is rendered
     the same way to its own bus of exactly the film's sample count (see
     `render_lane`), so lane audio past the end of the film is cut there. The
@@ -1184,6 +1256,11 @@ def export_sequence(item, output):
     temp.mkdir(exist_ok=True)
     try:
         audio, parts, sources, position = temp / 'audio.f32', [], {}, 0
+        layers = video_layers(sequence)
+
+        def layer_path(media_id):
+            return get(item['project'], media_id)['path']
+
         with audio.open('wb') as pcm:
             for index, clip in enumerate(sequence.primary):
                 media_id = clip.take.media_id
@@ -1192,10 +1269,12 @@ def export_sequence(item, output):
                     sources[media_id] = (path, probe(path)[1])
                 path, has_audio = sources[media_id]
                 first, last = sample_at(position, rate), sample_at(position + clip.length, rate)
+                overlays = clip_overlays(layers, position, clip.length, layer_path)
                 position += clip.length
                 part, part_audio = temp / f'{index}.mp4', temp / f'{index}.f32'
                 run_ffmpeg(clip_render_args(path, has_audio, clip, rate, size, canvas.fit,
-                                            sample_at(clip.take.source_in, rate), last - first, part, part_audio))
+                                            sample_at(clip.take.source_in, rate), last - first, part, part_audio,
+                                            overlays))
                 append_raw(pcm, part_audio, last - first)
                 parts.append(part)
         source_of = lane_sources(item['project'])
