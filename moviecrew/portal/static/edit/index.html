@@ -45,6 +45,10 @@
     <symbol id="i-zoom-in" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M10.5 4.5a6 6 0 1 1 0 12 6 6 0 0 1 0-12zM15 15l5 5M10.5 8v5M8 10.5h5"/></symbol>
     <symbol id="i-zoom-out" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M10.5 4.5a6 6 0 1 1 0 12 6 6 0 0 1 0-12zM15 15l5 5M8 10.5h5"/></symbol>
     <symbol id="i-fit" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M4 9V5h4M20 9V5h-4M4 15v4h4M20 15v4h-4"/></symbol>
+    <symbol id="i-relight" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.500 10.900c.600.500 1 1.200 1 2.100h5c0-.900.400-1.600 1-2.100A6 6 0 0 0 12 3z"/></g></symbol>
+    <symbol id="i-wand" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20 15 9M13 7l4 4"/><path d="M17 3v3M15.500 4.500h3M20 8v2M19 9h2M8 3v2M7 4h2"/></g></symbol>
+    <symbol id="i-layers" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M12 4 3 9l9 5 9-5zM3 14l9 5 9-5"/></symbol>
+    <symbol id="i-range" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M5 5v14M19 5v14M8 12h8M10 9.500 7.500 12l2.500 2.500M14 9.500l2.500 2.500-2.500 2.500"/></symbol>
     <symbol id="i-skim" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M12 3v18M7 12h-3M20 12h-3"/></symbol>
   </defs>
 </svg>
@@ -82,6 +86,7 @@
     </div>
     <div class="tool-group" aria-label="AI tools">
       <button type="button" class="ai-button" id="ai-tools" aria-haspopup="menu" title="Extend, connect, regenerate, expand or upscale the selected clip"><svg aria-hidden="true"><use href="#i-sparkles"/></svg><span>Make more</span></button>
+      <button type="button" class="ai-button" id="layer-tool" title="Relight or change part of a shot with AI; the result sits as a layer over that range (I and O mark the range)"><svg aria-hidden="true"><use href="#i-layers"/></svg><span>Edit a range</span></button>
     </div>
     <div class="tool-group" aria-label="Timeline zoom">
       <button type="button" class="icon" id="zoom-out" aria-label="Zoom out" title="Zoom out (⌘−)"><svg aria-hidden="true"><use href="#i-zoom-out"/></svg></button>
@@ -171,6 +176,8 @@
         <div id="viewer-canvas" class="viewer-canvas">
           <video id="player-a" muted playsinline preload="auto" aria-hidden="true"></video>
           <video id="player-b" muted playsinline preload="auto" aria-hidden="true"></video>
+          <video id="player-layer" class="layer-player" muted playsinline preload="auto" aria-hidden="true"></video>
+          <span id="layer-badge" class="layer-badge" hidden></span>
           <div id="viewer-overlay" class="viewer-overlay" hidden>
             <p id="viewer-message" role="status"></p>
             <button type="button" id="viewer-retry" hidden>Retry</button>
@@ -193,12 +200,15 @@
       <h2 id="inspector-title" class="panel-title">Inspector</h2>
       <div id="inspector-body"></div>
       <div id="sound-inspector" class="sound-inspector" hidden></div>
+      <div id="layer-inspector" class="sound-inspector layer-inspector" hidden></div>
     </section>
 
     <section id="timeline" class="timeline" aria-label="Timeline">
       <div id="tl-scroll" class="tl-scroll">
         <div id="tl-content" class="tl-content">
           <canvas id="tl-ruler" class="tl-ruler" aria-label="Time ruler: drag to move the playhead"></canvas>
+          <div id="tl-layers" class="tl-layers" role="group" aria-label="AI edit layers"></div>
+          <div id="tl-range" class="tl-range" hidden><span id="tl-range-label"></span></div>
           <div id="tl-track" class="tl-track" role="listbox" aria-label="Primary storyline" aria-orientation="horizontal"></div>
           <div id="tl-lanes" class="tl-lanes" role="group" aria-label="Sound">
             <div class="tl-lane" data-kind="music" role="listbox" aria-label="Music"><span class="tl-lane-name" title="Music"><svg aria-hidden="true"><use href="#i-music"/></svg></span></div>
@@ -227,6 +237,10 @@
     <button type="button" role="menuitem" id="menu-regenerate" data-tone="ai"><span class="menu-icon" aria-hidden="true"><svg><use href="#i-sparkles"/></svg></span><span class="menu-text"><strong>Regenerate</strong><small>Make this shot again as a new take</small></span></button>
     <button type="button" role="menuitem" id="menu-expand" data-tone="ai"><span class="menu-icon" aria-hidden="true"><svg><use href="#i-expand"/></svg></span><span class="menu-text"><strong>Expand the canvas</strong><small>Paint new picture around it</small></span></button>
     <button type="button" role="menuitem" id="menu-upscale" data-tone="ai"><span class="menu-icon" aria-hidden="true"><svg><use href="#i-upscale"/></svg></span><span class="menu-text"><strong>Upscale</strong><small>Sharper and larger</small></span></button>
+    <hr role="separator">
+    <p class="menu-group">Edit a range with AI</p>
+    <button type="button" role="menuitem" id="menu-layer-relight" data-tone="ai"><span class="menu-icon" aria-hidden="true"><svg><use href="#i-relight"/></svg></span><span class="menu-text"><strong>Relight</strong><small>Change the light over part of the shot</small></span></button>
+    <button type="button" role="menuitem" id="menu-layer-prompt_edit" data-tone="ai"><span class="menu-icon" aria-hidden="true"><svg><use href="#i-wand"/></svg></span><span class="menu-text"><strong>Edit with a prompt</strong><small>Describe a change to part of the shot</small></span></button>
     <hr role="separator">
     <button type="button" role="menuitem" id="menu-delete" data-tone="danger"><span class="menu-icon" aria-hidden="true"><svg><use href="#i-delete"/></svg></span><span class="menu-text"><strong>Delete clip</strong><small>The film closes the gap</small></span><kbd hidden></kbd></button>
   </div>
@@ -261,6 +275,54 @@
       <footer class="ai-foot">
         <button type="button" id="ai-cancel">Cancel</button>
         <button type="submit" class="primary" id="ai-submit" disabled>Generate</button>
+      </footer>
+    </form>
+  </dialog>
+  <dialog id="layer-dialog" class="ai-dialog layer-dialog" aria-labelledby="layer-title">
+    <form id="layer-form" method="dialog" novalidate>
+      <header class="ai-head">
+        <span class="ai-badge" aria-hidden="true"><svg><use id="layer-icon" href="#i-relight"/></svg></span>
+        <div><h2 id="layer-title">Relight</h2><p id="layer-intro"></p></div>
+      </header>
+      <div class="layer-kinds" role="radiogroup" aria-label="Kind of edit">
+        <label><input type="radio" name="layer-kind" value="relight" checked><svg aria-hidden="true"><use href="#i-relight"/></svg>Relight</label>
+        <label><input type="radio" name="layer-kind" value="prompt_edit"><svg aria-hidden="true"><use href="#i-wand"/></svg>Edit with a prompt</label>
+      </div>
+      <fieldset class="layer-range">
+        <legend>Range in the shot</legend>
+        <label class="ai-field"><span>From (s)</span><input type="number" id="layer-from" step="any" min="0"></label>
+        <label class="ai-field"><span>To (s)</span><input type="number" id="layer-to" step="any" min="0"></label>
+        <output id="layer-length" class="layer-length"></output>
+        <p class="muted small layer-range-hint">Seconds into this shot. Tip: mark a range on the timeline with I and O first.</p>
+      </fieldset>
+      <fieldset id="layer-area" class="layer-area">
+        <legend>Where in the frame</legend>
+        <div class="layer-area-choice" role="radiogroup" aria-label="Where in the frame">
+          <label><input type="radio" name="layer-area" value="all" checked>Whole frame</label>
+          <label><input type="radio" name="layer-area" value="part">Only an area</label>
+        </div>
+        <div id="layer-area-box" class="layer-area-box" hidden>
+          <canvas id="layer-area-canvas" class="layer-area-canvas" width="480" height="270" aria-label="The range's first frame: drag to draw the area to change"></canvas>
+          <div class="layer-area-row">
+            <p id="layer-area-text" class="muted small"></p>
+            <label class="layer-feather">Soft edge <input type="range" id="layer-feather" min="0" max="20" value="4"></label>
+          </div>
+        </div>
+      </fieldset>
+      <div id="layer-relight" class="layer-relight">
+        <div id="layer-presets" class="layer-presets" role="radiogroup" aria-label="Lighting looks"></div>
+        <div id="layer-lights" class="layer-lights"></div>
+        <button type="button" id="layer-add-light" class="layer-add-light">Add a light</button>
+      </div>
+      <label id="layer-prompt-box" class="ai-field"><span id="layer-prompt-label">Anything else about the look (optional)</span><textarea id="layer-prompt" rows="3"></textarea></label>
+      <div class="ai-row layer-model-row">
+        <label class="ai-field ai-wide"><span>Model</span><select id="layer-model"></select></label>
+        <label class="ai-field"><span>Dissolve</span><select id="layer-dissolve"><option value="0">None</option><option value="3">⅛ s</option><option value="6" selected>¼ s</option><option value="12">½ s</option></select></label>
+      </div>
+      <p id="layer-note" class="ai-note" role="status"></p>
+      <footer class="ai-foot">
+        <button type="button" id="layer-cancel">Cancel</button>
+        <button type="submit" class="primary" id="layer-submit" disabled>Make the layer</button>
       </footer>
     </form>
   </dialog>

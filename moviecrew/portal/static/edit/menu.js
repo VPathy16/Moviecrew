@@ -21,6 +21,7 @@ export function createClipMenu({ track, getClip, describe, select, actions }) {
     kbd.hidden = !key;
   }
   const aiRows = Object.fromEntries(AI_TOOLS.map((tool) => [tool, document.getElementById(`menu-${tool}`)]));
+  const layerRows = Object.fromEntries(['relight', 'prompt_edit'].map((kind) => [kind, document.getElementById(`menu-layer-${kind}`)]));
   let opener = null;
 
   function close(restoreFocus = false) {
@@ -48,6 +49,7 @@ export function createClipMenu({ track, getClip, describe, select, actions }) {
     rows.mute.onclick = () => { close(true); actions.setMute(id, !clip.mute); };
     rows.delete.onclick = () => { close(true); actions.deleteClip(); };
     for (const [tool, row] of Object.entries(aiRows)) row.onclick = () => { close(); actions.ai(tool, id); };
+    for (const [kind, row] of Object.entries(layerRows)) row.onclick = () => { close(); actions.layer(kind, id); };
     const last = !actions.hasNext(id);
     aiRows.connect.disabled = last;
     aiRows.connect.querySelector('small').textContent = last ? 'This is the last clip' : 'Generate a bridge between the two';
