@@ -142,8 +142,9 @@ def test_requests_are_checked_before_anything_runs(setup, monkeypatch, tmp_path)
 
 
 @needs_ffmpeg
-def test_offline_layer_is_a_silent_tinted_copy_of_the_range(setup, tmp_path):
+def test_offline_layer_is_a_silent_tinted_copy_of_the_range(setup, monkeypatch, tmp_path):
     client, _ = setup
+    monkeypatch.setattr(flow, 'launch', lambda *args: None)  # run the job here, not also in a thread
     video = add_video(tmp_path, colour='gray')
     body = relight(video['id'])
     client.post('/api/projects/film-a/layers', json=body)
