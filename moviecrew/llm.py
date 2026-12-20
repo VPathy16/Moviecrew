@@ -10,23 +10,23 @@ installed.
 from __future__ import annotations
 
 import json
+import os
 import re
 from abc import ABC, abstractmethod
 from typing import Any
 
-# Per-task model routing. Heavier reasoning tasks (director, continuity)
-# get the strongest model; mechanical tasks (editor) get the cheapest.
-TASK_MODEL_ROUTING: dict[str, str] = {
-    "director": "claude-opus-4-8",
-    "continuity": "claude-opus-4-8",
-    "writer": "claude-sonnet-4-6",
-    "designer": "claude-sonnet-4-6",
-    "cinematographer": "claude-sonnet-4-6",
-    "prompter": "claude-sonnet-4-6",
-    "editor": "claude-haiku-4-5-20251001",
-}
+# The direct-to-Anthropic path runs every task on one model by default:
+# Claude Opus 5.5. $MOVIECREW_ANTHROPIC_MODEL swaps it for the whole crew,
+# and TASK_MODEL_ROUTING can still send one task elsewhere.
+DEFAULT_MODEL = "claude-opus-5-5"
+ANTHROPIC_MODEL_ENV = "MOVIECREW_ANTHROPIC_MODEL"
+ANTHROPIC_KEY_ENV = "ANTHROPIC_API_KEY"
 
-DEFAULT_MODEL = "claude-sonnet-4-6"
+# Per-task overrides. Empty by default: every agent shares DEFAULT_MODEL.
+TASK_MODEL_ROUTING: dict[str, str] = {}
+
+# Streaming keeps a request this large clear of HTTP timeouts.
+ANTHROPIC_DEFAULT_MAX_TOKENS = 32000
 
 _JSON_FENCE_RE = re.compile(r"^```(?:json)?\s*|\s*```$", re.MULTILINE)
 
@@ -37,7 +37,11 @@ _EXCERPT_RADIUS = 120
 
 
 def model_for_task(task: str) -> str:
-    return TASK_MODEL_ROUTING.get(task, DEFAULT_MODEL)
+    return TASK_MODEL_ROUTING.get(task) or os.environ.get(ANTHROPIC_MODEL_ENV) or DEFAULT_MODEL
+
+
+class LLMError(RuntimeError):
+    """A completion that could not be produced."""
 
 
 class JSONParseError(ValueError):
@@ -215,28 +219,115 @@ class LLMClient(ABC):
         raise NotImplementedError
 
 
+# Sent as the user turn's trailer on the one retry a malformed answer gets.
+_CORRECTION_INSTRUCTION = (
+    "Your previous response could not be parsed. Return ONLY one valid JSON "
+    "object matching the requested schema. No markdown fence, commentary, "
+    "or trailing text."
+)
+
+
 class AnthropicLLMClient(LLMClient):
     """LLMClient backed by the Anthropic Claude API.
 
-    The `anthropic` package is imported lazily inside `__init__` so that
-    importing this module never requires the SDK to be installed.
+    The story side of the studio: every agent's text (brief, bible, script,
+    shots, prompts) goes here, while stills and video stay on OpenRouter.
+
+    Requests stream (so a 32k-token answer never trips an HTTP timeout) and
+    ask for server-side refusal fallbacks, so a safety decline on a film
+    scene is retried on a fallback Claude model inside the same call rather
+    than stopping the crew. A malformed answer gets one corrective retry,
+    the same rule the OpenRouter client follows; a truncated or refused one
+    is reported, not retried.
+
+    The `anthropic` package is imported lazily so that importing this module
+    never requires the SDK. `client=` is the test seam.
     """
 
-    def __init__(self, api_key: str | None = None, *, max_tokens: int = 4096) -> None:
-        import anthropic  # lazy import: optional dependency
+    name = "anthropic"
 
-        self._client = anthropic.Anthropic(api_key=api_key)
+    def __init__(
+        self,
+        api_key: str | None = None,
+        *,
+        max_tokens: int = ANTHROPIC_DEFAULT_MAX_TOKENS,
+        effort: str = "medium",
+        client: Any = None,
+    ) -> None:
+        if client is None:
+            key = api_key or os.environ.get(ANTHROPIC_KEY_ENV, "")
+            if not key:
+                raise LLMError(
+                    f"The Anthropic story provider needs an API key: set "
+                    f"{ANTHROPIC_KEY_ENV} in Settings or the environment."
+                )
+            try:
+                import anthropic  # lazy import: optional dependency
+            except ImportError as exc:
+                raise LLMError(
+                    "The Anthropic story provider needs the anthropic package: "
+                    'pip install -e ".[anthropic]"'
+                ) from exc
+            client = anthropic.Anthropic(api_key=key)
+        self._client = client
         self._max_tokens = max_tokens
+        self._effort = effort
+
+    def model_for_task(self, task: str) -> str:
+        return model_for_task(task)
+
+    def _call(self, *, task: str, system: str, user: str) -> tuple[str, str | None]:
+        model = self.model_for_task(task)
+        try:
+            with self._client.beta.messages.stream(
+                model=model,
+                max_tokens=self._max_tokens,
+                system=system,
+                messages=[{"role": "user", "content": user}],
+                output_config={"effort": self._effort},
+                betas=["server-side-fallback-2026-07-01"],
+                fallbacks="default",
+            ) as stream:
+                message = stream.get_final_message()
+        except LLMError:
+            raise
+        except Exception as exc:  # SDK errors carry status and message
+            raise LLMError(f"{model} failed for task {task!r}: {exc}") from exc
+        if message.stop_reason == "refusal":
+            details = getattr(message, "stop_details", None)
+            why = getattr(details, "explanation", None) or "no explanation given"
+            raise LLMError(f"{model} declined task {task!r}: {why}")
+        text = "".join(
+            block.text for block in message.content if getattr(block, "type", None) == "text"
+        )
+        return text, message.stop_reason
+
+    def _truncation_error(self, *, task: str, text: str, attempt: int) -> LLMError:
+        return LLMError(
+            f"{self.model_for_task(task)} output for task {task!r} hit max_tokens "
+            f"({self._max_tokens}) before valid JSON completed, on attempt "
+            f"{attempt}/2. Response was {len(text)} chars; tail: {text[-200:]!r}"
+        )
 
     def complete_json(self, *, task: str, system: str, user: str) -> dict[str, Any]:
-        model = model_for_task(task)
-        response = self._client.messages.create(
-            model=model,
-            max_tokens=self._max_tokens,
-            system=system,
-            messages=[{"role": "user", "content": user}],
-        )
-        text = "".join(
-            block.text for block in response.content if getattr(block, "type", None) == "text"
-        )
-        return parse_json_response(text)
+        text, stop = self._call(task=task, system=system, user=user)
+        try:
+            return parse_json_response(text)
+        except JSONParseError as first_error:
+            if stop == "max_tokens":
+                raise self._truncation_error(task=task, text=text, attempt=1) from first_error
+            retry_text, retry_stop = self._call(
+                task=task, system=system, user=f"{user}\n\n{_CORRECTION_INSTRUCTION}"
+            )
+            try:
+                return parse_json_response(retry_text)
+            except JSONParseError as retry_error:
+                if retry_stop == "max_tokens":
+                    raise self._truncation_error(
+                        task=task, text=retry_text, attempt=2
+                    ) from retry_error
+                raise LLMError(
+                    f"{self.model_for_task(task)} did not return parseable JSON "
+                    f"for task {task!r} after 1 correction retry.\n"
+                    f"First attempt: {first_error}\nRetry attempt: {retry_error}"
+                ) from retry_error

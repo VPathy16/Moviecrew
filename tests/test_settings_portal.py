@@ -37,7 +37,8 @@ def isolated_environment(tmp_path):
     test."""
     snapshot = dict(os.environ)
     os.environ[settings.SETTINGS_PATH_ENV] = str(tmp_path / "settings.json")
-    os.environ.pop(_OPENROUTER_KEY_ENV, None)
+    for key in (_OPENROUTER_KEY_ENV, "ANTHROPIC_API_KEY", "MOVIECREW_TEXT_PROVIDER"):
+        os.environ.pop(key, None)
     settings._applied_from_file.clear()
     _render_clients.clear()
     _asset_stores.clear()
@@ -121,6 +122,12 @@ def test_saving_the_key_flips_the_default_backend_reported_by_health():
     assert client.get("/api/health").json()["default_backend"] == ""
     client.post("/api/settings", json={"values": {"OPENROUTER_API_KEY": "sk-abc123"}})
     assert client.get("/api/health").json()["default_backend"] == "openrouter"
+
+
+def test_saving_an_anthropic_key_moves_text_off_openrouter():
+    client.post("/api/settings", json={"values": {"OPENROUTER_API_KEY": "sk-abc123"}})
+    client.post("/api/settings", json={"values": {"ANTHROPIC_API_KEY": "sk-ant-123"}})
+    assert client.get("/api/health").json()["default_backend"] == "anthropic"
 
 
 def test_clearing_the_key_requires_provider_selection():
