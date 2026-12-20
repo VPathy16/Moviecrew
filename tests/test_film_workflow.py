@@ -652,18 +652,35 @@ def test_lead_in_start_draws_a_starting_picture_from_the_boundary(setup, monkeyp
 
 def test_models_without_a_starting_frame_are_offered_for_text_and_characters(setup, monkeypatch):
     """Muse Video 2 has no frame support but makes video from text and references; avatar and edit models need other inputs."""
+    from moviecrew.render import ShotSpec
     from moviecrew.render_openrouter import OpenRouterRenderClient
     client, _, s, _ = setup
     shared = {'supported_durations': [5], 'supported_resolutions': ['720p'], 'supported_aspect_ratios': ['16:9']}
 
     def transport(method, url, headers, body):
-        return {'data': [{'id': 'meta/muse-video-2', **shared, 'supported_frame_images': [], 'required_input_modalities': ['text']},
+        return {'data': [{'id': 'meta/muse-video-2', **shared, 'supported_frame_images': [], 'required_input_modalities': ['text'],
+                          'input_modalities': [{'type': 'text'}, {'type': 'image'}], 'generate_audio': True},
+                         {'id': 'words/only', **shared, 'supported_frame_images': [], 'required_input_modalities': ['text'],
+                          'input_modalities': [{'type': 'text'}]},
                          {'id': 'heygen/avatar', **shared, 'supported_frame_images': [], 'required_input_modalities': ['audio']},
                          {'id': 'edit/only', **shared, 'supported_frame_images': [], 'required_input_modalities': ['text', 'video']},
                          {'id': 'frames/model', **shared, 'supported_frame_images': ['first_frame']}]}
-    monkeypatch.setattr(portal, '_render_client', lambda: (OpenRouterRenderClient(transport=transport), None))
+    provider = OpenRouterRenderClient(transport=transport)
+    monkeypatch.setattr(portal, '_render_client', lambda: (provider, None))
     models = {m['id']: m for m in client.get('/api/projects/film-a/video-models').json()['models']}
-    assert set(models) == {'meta/muse-video-2', 'frames/model'}
-    assert models['meta/muse-video-2']['frame_positions'] == [] and models['meta/muse-video-2']['character_references'] is True
-    refused = client.post('/api/projects/film-a/video-estimate', json={**request_for(s), 'model': 'meta/muse-video-2', 'resolution': '720p', 'duration_s': 5})
-    assert refused.status_code == 400 and 'first frame' in refused.json()['detail']
+    assert set(models) == {'meta/muse-video-2', 'words/only', 'frames/model'}
+    muse = models['meta/muse-video-2']
+    assert muse['frame_positions'] == [] and muse['character_references'] and muse['picture_as_reference'] and muse['audio_always']
+    assert not models['words/only']['picture_as_reference'] and not models['frames/model']['picture_as_reference']
+
+    # An image version is accepted on Muse Video 2: it travels as a reference, not a pinned frame.
+    frame = next(v for v in s.versions if v.version_id == s.board[0].version_id)
+    frame.model = 'a/real-image-model'
+    req = {**request_for(s), 'resolution': '720p', 'duration_s': 5}
+    assert client.post('/api/projects/film-a/video-estimate', json={**req, 'model': 'meta/muse-video-2'}).status_code == 200
+    assert client.post('/api/projects/film-a/video-estimate', json={**req, 'model': 'words/only'}).status_code == 400
+
+    body = provider.build_request(ShotSpec(shot_id='s', prompt='p', duration_s=5, reference_images=['https://x/frame.png']),
+                                  model='meta/muse-video-2')
+    assert 'frame_images' not in body and body['input_references'][0]['image_url']['url'] == 'https://x/frame.png'
+    assert body['generate_audio'] is True  # Muse refuses generate_audio=false

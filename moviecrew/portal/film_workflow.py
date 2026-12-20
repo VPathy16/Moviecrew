@@ -28,6 +28,7 @@ from pydantic import BaseModel, Field
 
 from .. import projects
 from ..render import ShotSpec, JobStatus
+from ..render_openrouter import ALWAYS_AUDIO_MODELS
 from ..sequence import Sequence, duration, lane_clip_start, to_legacy_cut
 
 router = APIRouter()
@@ -372,6 +373,20 @@ def camera_reference(project, req, caps):
     return item
 
 
+def picture_as_reference(client, model):
+    """True when a model cannot pin a starting frame but does take reference images.
+
+    Muse Video 2 lists no frame positions, yet accepts images in
+    input_references. A shot's image version then goes there: it guides the
+    look and subject but is not the exact first frame.
+    """
+    if 'first_frame' in frame_positions(client, model):
+        return False
+    entry = next((m for m in client.models() if m['id'] == model), {})
+    kinds = [m.get('type') if isinstance(m, dict) else m for m in entry.get('input_modalities') or []]
+    return model in CHARACTER_VIDEO_MODELS or 'image' in kinds
+
+
 def frame_positions(client, model):
     entry = next((m for m in client.models() if m['id'] == model), {})
     positions = entry.get('supported_frame_images')
@@ -425,7 +440,8 @@ def prepare(project, req):
             # "last_frame requires a first_frame". Ask for a start instead
             # of sending a request that is certain to be rejected.
             raise HTTPException(400, 'Ending on a picture needs a starting picture too. Choose one under “Starts on”.')
-        if req.anchor_position not in frame_positions(client, req.model):
+        if req.anchor_position not in frame_positions(client, req.model) and not (
+                req.anchor_position == 'first_frame' and picture_as_reference(client, req.model)):
             raise HTTPException(400, 'This model does not support the required '+req.anchor_position.replace('_', ' '))
         if frame and frame.settings.get('extension'):
             expected = 'last_frame' if frame.settings['extension']['direction'] == 'before' else 'first_frame'
@@ -450,7 +466,8 @@ def prepare(project, req):
             raise HTTPException(400, 'Text-only video cannot include images')
         if client.name == 'fake':
             raise HTTPException(400, 'Choose a connected video model for text-only generation')
-    elif caps.max_image_references == 0 or not caps.supports_first_last_frame:
+    elif (caps.max_image_references == 0 or not caps.supports_first_last_frame) and not (
+            not end_frame and picture_as_reference(client, req.model)):
         raise HTTPException(400, 'Choose a model that supports a storyboard image as its first frame')
     if req.duration_s > caps.max_duration_s:
         raise HTTPException(400, f'This model supports up to {caps.max_duration_s} seconds')
@@ -501,6 +518,8 @@ def models(project: str):
                        'resolutions': c.supported_resolutions or ['720p'], 'audio': c.supports_audio,
                        'frame_positions': frame_positions(client, model['id']),
                        'camera_reference': bool(c.supports_video_reference),
+                       'picture_as_reference': picture_as_reference(client, model['id']),
+                       'audio_always': model['id'] in ALWAYS_AUDIO_MODELS,
                        'character_references': model['id'] in CHARACTER_VIDEO_MODELS})
     return {'models': result, 'offline': client.name == 'fake'}
 
@@ -642,6 +661,9 @@ def work(project, item_id):
                     spec.first_frame = asset.url if item.get('anchor_position', 'first_frame') == 'first_frame' else None
                     spec.last_frame = asset.url if item.get('anchor_position') == 'last_frame' else None
                     spec.reference_video = None
+                    if picture_as_reference(client, item['model']):
+                        # No frame to pin on this model: the picture travels as a reference.
+                        spec.first_frame = spec.last_frame = None
                     if item.get('camera_reference_path'):
                         # Following a previz: the storyboard image and the previz both go
                         # as references, with no pinned frame for the provider to prefer.
@@ -657,8 +679,8 @@ def work(project, item_id):
                         spec.last_frame = end_asset.url
                 # Persist non-secret input evidence, without expiring signed URLs.
                 item['input_evidence'] = {'mode': item.get('reference_mode', 'shot'),
-                                          'frame_images': 1 if item.get('reference_mode', 'shot') == 'shot' and not spec.reference_video else 0,
-                                          'input_references': len(spec.reference_images) if item.get('reference_mode') == 'character' or spec.reference_video else 0,
+                                          'frame_images': len([f for f in (spec.first_frame, spec.last_frame) if f]),
+                                          'input_references': 0 if (spec.first_frame or spec.last_frame) else len(spec.reference_images),
                                           'reference_videos': 1 if spec.reference_video else 0}
                 item['status'] = 'submitting'
                 put(item)
