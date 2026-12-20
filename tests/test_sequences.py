@@ -463,15 +463,15 @@ def test_export_snapshots_the_latest_sequence_and_migrates_a_legacy_cut(setup, m
     assert item['cut'] == to_legacy_cut(sequence)
 
 
-def test_export_refuses_video_lanes_an_empty_film_and_missing_media(setup, monkeypatch):
+def test_export_refuses_an_empty_film_and_missing_media_but_takes_video_lanes(setup, monkeypatch):
     client, *_ = setup
     monkeypatch.setattr(flow, 'launch', lambda *args: None)
     a = video()
     empty = client.post('/api/projects/film-a/exports')
     assert empty.status_code == 400 and 'at least one clip' in empty.json()['detail']
     post(client, 0, [insert(0, 'c1', a, 0, 24), *lane_with_clip(a, kind='video')])
-    lanes = client.post('/api/projects/film-a/exports')
-    assert lanes.status_code == 400 and 'Video lanes (picture overlays) cannot be exported yet' in lanes.json()['detail']
+    # A video lane is an AI edit layer: composited over the shot, not refused.
+    assert client.post('/api/projects/film-a/exports').status_code == 200
     post(client, 1, [{'op': 'remove_lane_clip', 'lane_clip_id': 'm1'}])
     assert client.post('/api/projects/film-a/exports').status_code == 200  # an empty lane renders nothing
     gone = video(status='failed')

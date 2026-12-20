@@ -38,13 +38,16 @@ export const SHORTCUTS = [
   { keys: [`${CMD}Z`], label: 'Undo', run: 'undo', match: (e) => mod(e) && !e.shiftKey && e.key.toLowerCase() === 'z' },
   { keys: [`⇧${CMD}Z`], label: 'Redo', run: 'redo', match: (e) => mod(e) && e.shiftKey && e.key.toLowerCase() === 'z' },
   { keys: ['Y'], label: 'Next take of the selected clip', run: 'cycleTake', match: (e) => plain(e, 'y') },
+  { keys: ['I', 'O'], label: 'Mark the start / end of a range to edit with AI (Esc clears it)', run: null },
+  { keys: ['I'], hidden: true, run: 'markIn', match: (e) => plain(e, 'i') },
+  { keys: ['O'], hidden: true, run: 'markOut', match: (e) => plain(e, 'o') },
   { keys: ['S'], label: 'Skimming on / off', run: 'toggleSkim', match: (e) => plain(e, 's') },
   { keys: [`${CMD}=`, `${CMD}−`], label: 'Zoom in / out', run: null },
   { keys: [`${CMD}=`], hidden: true, run: 'zoomIn', match: (e) => mod(e) && (e.key === '=' || e.key === '+') },
   { keys: [`${CMD}−`], hidden: true, run: 'zoomOut', match: (e) => mod(e) && (e.key === '-' || e.key === '_') },
   { keys: ['⇧Z'], label: 'Zoom to fit', run: 'zoomFit', match: (e) => e.shiftKey && !mod(e) && e.key.toLowerCase() === 'z' },
   { keys: ['?'], label: 'Show this list', run: 'help', match: (e) => e.key === '?' && !mod(e) },
-  { keys: ['Esc'], label: 'Close this list; cancel a drag in progress', run: 'escape', match: (e) => e.key === 'Escape' },
+  { keys: ['Esc'], label: 'Close this list; cancel a drag in progress; clear a marked range', run: 'escape', match: (e) => e.key === 'Escape' },
 ];
 
 /** Shortcuts that apply while a timeline clip has focus (handled by the timeline). */
