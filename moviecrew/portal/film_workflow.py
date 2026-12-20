@@ -124,10 +124,12 @@ def folder(project):
 
 
 def public(item):
-    data = {k: v for k, v in item.items() if k not in {'path', 'source_path', 'end_source_path', 'camera_reference_path', 'provider_url', 'spec', 'reference_paths', 'fal_status_url', 'fal_response_url'}}
+    data = {k: v for k, v in item.items() if k not in {'path', 'captions_path', 'source_path', 'end_source_path', 'camera_reference_path', 'provider_url', 'spec', 'reference_paths', 'fal_status_url', 'fal_response_url'}}
     url = f"/api/projects/{item['project']}/film-media/{item['id']}" if item.get('path') and item['status'] == 'complete' else None
     # A sound item says so in its key, so code that plays every `video_url` never gets one.
     data['audio_url' if item['kind'] == 'audio' else 'video_url'] = url
+    if url and item.get('captions_path'):
+        data['captions_url'] = url + '/captions.srt'
     return data
 
 
@@ -727,6 +729,16 @@ def resume(project: str, item_id: str):
     return public(item)
 
 
+@router.get('/api/projects/{project}/film-media/{item_id}/captions.srt')
+def media_captions(project: str, item_id: str):
+    session(project)
+    item = get(project, item_id)
+    path = item.get('captions_path')
+    if item['status'] != 'complete' or not path or not Path(path).is_file():
+        raise HTTPException(404, 'This export has no captions')
+    return FileResponse(path, media_type='application/x-subrip', filename=f"{item_id}.srt")
+
+
 @router.get('/api/projects/{project}/film-media/{item_id}')
 def media(project: str, item_id: str, download: bool = False):
     session(project)
@@ -908,7 +920,12 @@ def read_cut(project: str):
     # interleave with a migration that reads the same row.
     with write_transaction() as conn:
         payload = legacy_cut_payload(conn, project)
-    return payload if payload is not None else {'clips': [], 'aspect_ratio': '16:9'}
+    if payload is not None:
+        return payload
+    # A film nobody has edited starts in its pipeline's shape (9:16 for a
+    # marketing video or micro drama, 16:9 for a film).
+    from .. import formats
+    return {'clips': [], 'aspect_ratio': formats.of_brief(session(project).creative_brief).aspect_ratio}
 
 
 @router.put('/api/projects/{project}/cut')
@@ -926,8 +943,22 @@ def save_cut(project: str, req: CutRequest):
     return payload
 
 
+def overlay_for(project, sequence):
+    """Captions and CTA card for this export (overlays.plan); None for a film."""
+    from . import overlays
+    s = session(project)
+    shots = {shot.id: shot for scene in s.project.scenes for shot in scene.shots}
+
+    def shot_of_media(media_id):
+        try:
+            return shots.get(get(project, media_id).get('shot_id'))
+        except HTTPException:
+            return None
+    return overlays.plan(s.creative_brief, sequence, shot_of_media)
+
+
 @router.post('/api/projects/{project}/exports')
-def create_export(project: str):
+def create_export(project: str, captions: bool = True):
     session(project)
     from .sequences import current, media_problems
     stored = current(project)
@@ -945,6 +976,9 @@ def create_export(project: str):
     item = {'id': str(uuid.uuid4()), 'project': project, 'kind': 'export', 'status': 'queued',
             'cut': to_legacy_cut(sequence), 'sequence': sequence.to_dict(), 'sequence_revision': stored.revision,
             'created': time.time()}
+    overlay = overlay_for(project, sequence) if captions else None
+    if overlay:
+        item['overlay'] = overlay
     put(item)
     launch(project, item['id'])
     return public(item)
@@ -1204,6 +1238,14 @@ def export_sequence(item, output):
         manifest = temp / 'clips.txt'
         manifest.write_text(''.join(f"file '{p.name}'\n" for p in parts))
         run_ffmpeg(final_mix_args(manifest, audio, [bus for bus in lanes if bus is not None], output))
+        if item.get('overlay'):
+            from . import overlays
+            captions = output.with_suffix('.srt')
+            captions.write_text(overlays.srt(item['overlay']), encoding='utf-8')
+            item['captions_path'] = str(captions)
+            note = overlays.burn(item['overlay'], output, size, temp / 'text')
+            if note:
+                item['overlay_note'] = note
     finally:
         shutil.rmtree(temp, ignore_errors=True)
 

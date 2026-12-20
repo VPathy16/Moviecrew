@@ -63,6 +63,7 @@ from pydantic import BaseModel, Field
 
 from .. import projects as project_store
 from .. import image_studio
+from .. import formats
 from ..brief import BriefedLLM
 from ..agents import DETAIL_LEVELS, ContinuityAgent
 from ..assets import (
@@ -287,7 +288,8 @@ def _run_plan_job(session: StudioSession, req: PlanRequest, checkpoint_path: str
         reference_provider: Optional[ReferenceImageProvider] = (
             FileReferenceImageProvider(req.reference_dir) if req.reference_dir else None
         )
-        crew = MovieCrew(llm, reference_provider=reference_provider, prompt_detail=req.detail)
+        crew = MovieCrew(llm, reference_provider=reference_provider, prompt_detail=req.detail,
+                         **formats.crew_options(session.creative_brief))
         if req.review_director and not session.director_review.get('approved'):
             from .director_review import generate_direction
             generate_direction(session, llm)
@@ -300,6 +302,11 @@ def _run_plan_job(session: StudioSession, req: PlanRequest, checkpoint_path: str
                 Character(id=c['id'], name=c['name'], description='; '.join(
                     f"{key}: {c[key]}" for key in ('role', 'motivation', 'description') if c.get(key)))
                 for c in approved.get('characters', [])])
+            # A marketing brief's product is a world asset from the start, so
+            # its sheet can hold the product photos every product shot uses.
+            product = formats.product_prop(session.creative_brief)
+            if product is not None:
+                cast_bible.props.append(product)
         result = crew.make(
             req.concept,
             approved_direction=approved,
@@ -705,6 +712,11 @@ def _find_take(scene_id: str, shot_id: str, take_number: int):
 
 class PlanRequest(BaseModel):
     concept: str
+    # The pipeline (formats.FLOWS): film, short_film, micro_drama, ugc,
+    # creator or ad. Absent means film, exactly as before pipelines existed.
+    flow: str = Field(default="film", max_length=40)
+    # That pipeline's extra brief fields (product, offer, cta, ...).
+    flow_details: dict[str, str] = Field(default_factory=dict, max_length=20)
     review_director: bool = False  # unified workspace opts into review
     review_world: bool = False  # legacy clients retain the one-pass API
     film_type: str = Field(default="Short film", max_length=100)
@@ -812,6 +824,12 @@ def health() -> dict:
         "asset_store": _asset_store().name,
         "asset_store_public": _asset_store().serves_public_urls,
     }
+
+
+@app.get("/api/flows")
+def flows() -> dict:
+    """The pipelines the new-project picker offers."""
+    return formats.catalogue()
 
 
 @app.get("/api/settings")
@@ -1042,6 +1060,12 @@ def plan(req: PlanRequest):
             400, f"unknown detail level: {req.detail!r} (must be one of {sorted(DETAIL_LEVELS)})"
         )
 
+    if req.flow not in formats.FLOWS:
+        return _error(400, f"unknown pipeline: {req.flow!r} (must be one of {sorted(formats.FLOWS)})")
+    flow = formats.get(req.flow)
+    if req.target_duration_s is None and flow.default_duration_s:
+        req.target_duration_s = flow.default_duration_s
+
     session_id = str(uuid.uuid4())
     session_dir = str(project_store.root() / session_id)
     checkpoint_path = str(Path(session_dir) / "project_checkpoint.json")
@@ -1062,10 +1086,13 @@ def plan(req: PlanRequest):
         session_dir=session_dir,
         image_provider=_build_image_provider(),
         backend=backend,
-        creative_brief={'concept': req.concept, 'film_type': req.film_type.strip(),
+        creative_brief={'concept': req.concept,
+                        'film_type': req.film_type.strip() if flow.id == formats.FILM else flow.film_type,
                         'genre': req.genre.strip(), 'language': req.language.strip(),
                         'movie_references': [r.strip()[:300] for r in req.movie_references if r.strip()],
-                        'reference_notes': req.reference_notes.strip()},
+                        'reference_notes': req.reference_notes.strip(),
+                        **({'flow': flow.id, 'flow_details': formats.clean_details(flow, req.flow_details)}
+                           if flow.id != formats.FILM else {})},
         plan_progress=PlanProgress(),
     )
     if req.review_director:

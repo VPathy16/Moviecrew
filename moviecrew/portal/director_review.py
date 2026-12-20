@@ -136,7 +136,13 @@ def restore(session_id: str, req: RestoreRequest):
 def regenerate_job(session):
     from .app import _build_llm
     try:
-        generate_direction(session, _build_llm(session.backend))
+        from ..brief import BriefedLLM
+        llm = _build_llm(session.backend)
+        if session.creative_brief:
+            # The same brief, and so the same pipeline instructions, the
+            # first draft was written with.
+            llm = BriefedLLM(llm, session.creative_brief)
+        generate_direction(session, llm)
     except Exception as exc:
         with session.plan_lock:
             session.plan_progress.status = 'failed'
