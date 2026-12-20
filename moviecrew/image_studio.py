@@ -1,5 +1,6 @@
 """Capability-validated Image API adapter; legacy chat image provider stays intact."""
 import base64
+import json
 import time
 import urllib.parse
 from pathlib import Path
@@ -36,6 +37,18 @@ def choose_endpoint(records, settings, has_references):
         if endpoint.get('provider_tag'):
             return endpoint
     raise ValueError('No provider supports this combination of settings and reference images. Choose another model or reset the options.')
+
+
+def provider_message(error):
+    """Plain words for a provider refusal, taken from OpenRouter's own JSON error."""
+    text = str(error)
+    try:
+        message = json.loads(text[text.index('{'):]).get('error', {}).get('message', '')
+    except (ValueError, AttributeError):
+        message = ''
+    if 'not available in your region' in (message or text).lower():
+        return 'OpenRouter does not offer this model in your region, so it cannot generate from here. Choose another image model.'
+    return ('The image provider refused the request: ' + message) if message else 'Image generation failed. Try again or choose another model.'
 
 
 def media_type(data):

@@ -50,6 +50,9 @@ API_KEY_ENV = "OPENROUTER_API_KEY"
 # CHARACTER_VIDEO_MODELS in film_workflow.py: documented fact, not an
 # inference from a catalogue field that has already been wrong once.
 KNOWN_AUDIO_CAPABLE_MODELS = {"bytedance/seedance-2.5"}
+# Models that always make sound and refuse generate_audio=false. OpenRouter's
+# guide for meta/muse-video-2: "passing generate_audio: false is rejected."
+ALWAYS_AUDIO_MODELS = {"meta/muse-video-2"}
 
 # Keys inside a catalogue entry's `pricing_skus`. The second one is how a
 # model declares it accepts a driving video: there is no separate flag, but a
@@ -343,7 +346,7 @@ class OpenRouterRenderClient(RenderClient):
             body["resolution"] = spec.resolution
         if spec.seed is not None:
             body["seed"] = spec.seed
-        body["generate_audio"] = bool(spec.generate_audio)
+        body["generate_audio"] = bool(spec.generate_audio) or model in ALWAYS_AUDIO_MODELS
 
         options: dict[str, Any] = {}
         frames = []

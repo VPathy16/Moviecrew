@@ -445,9 +445,9 @@
   try{
    const available=await api('/api/projects/'+owner+'/video-models');
    if(project.id!==owner||!d.open||ticket!==dialogVersion)return;
-   const choices=available.models.filter(mod=>m.reference_mode!=='character'||mod.character_references);
+   const mode=m.reference_mode||'shot',choices=available.models.filter(mod=>mode==='character'?mod.character_references:mode==='text'||(mod.frame_positions||[]).includes('first_frame')||mod.picture_as_reference);
    for(const mod of choices){const o=crewEl('option',mod.name||mod.id);o.value=mod.id;model.append(o)}
-   function sync(){const mod=choices.find(x=>x.id===model.value);if(!mod)return;fill(duration,mod.durations?.length?mod.durations:Array.from({length:mod.duration_max},(_,i)=>i+1));fill(quality,mod.resolutions);fill(ratio,mod.ratios);if(mod.ratios.includes(cut.aspect_ratio))ratio.value=cut.aspect_ratio;audio.disabled=!mod.audio;audio.checked=false;estimate()}
+   function sync(){const mod=choices.find(x=>x.id===model.value);if(!mod)return;fill(duration,mod.durations?.length?mod.durations:Array.from({length:mod.duration_max},(_,i)=>i+1));fill(quality,mod.resolutions);fill(ratio,mod.ratios);if(mod.ratios.includes(cut.aspect_ratio))ratio.value=cut.aspect_ratio;audio.disabled=!mod.audio||!!mod.audio_always;audio.checked=!!mod.audio_always;estimate()}
    model.onchange=sync;for(const el of [duration,quality,ratio,audio])el.onchange=estimate;let timer;prompt.oninput=()=>{++version;submit.disabled=true;clearTimeout(timer);timer=setTimeout(estimate,350)};
    status.textContent=choices.length?'':'No connected model supports this clip\'s generation mode. Choose another provider in Settings.';
    if(choices.length)sync();

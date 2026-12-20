@@ -296,7 +296,11 @@ export function createAiTools({ project, getSequence, getItem, describe, loadVid
     const positions = (model) => model.frame_positions || [];
     const choices = (available.models || []).filter((model) => {
       if (tool === 'connect' || tool === 'extend-before') return positions(model).includes('first_frame') && positions(model).includes('last_frame');
-      if (tool === 'regenerate') return item.reference_mode !== 'character' || model.character_references;
+      if (tool === 'regenerate') {
+        const mode = item.reference_mode || 'shot';
+        if (mode === 'character') return model.character_references;
+        return mode === 'text' || positions(model).includes('first_frame') || model.picture_as_reference;
+      }
       return positions(model).includes(boundary.anchor_position);
     });
     if (!choices.length) {
@@ -382,8 +386,8 @@ export function createAiTools({ project, getSequence, getItem, describe, loadVid
       fill(el.ratio, model.ratios || []);
       const canvasRatio = getSequence().canvas.aspect_ratio;
       if ((model.ratios || []).includes(canvasRatio)) el.ratio.value = canvasRatio;
-      el.audio.disabled = !model.audio;
-      el.audio.checked = false;
+      el.audio.disabled = !model.audio || !!model.audio_always;
+      el.audio.checked = !!model.audio_always;
       el.audioBox.title = model.audio ? '' : 'This model makes silent video';
       changed();
     }
