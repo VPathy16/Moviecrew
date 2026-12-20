@@ -66,15 +66,30 @@ SETTINGS_FIELDS: tuple[SettingsField, ...] = (
                   help="Optional. Connects Topaz upscaling and Luma canvas expansion. Billed through fal."),
     SettingsField(
         "OPENROUTER_API_KEY",
-        "OpenRouter API key",
+        "OpenRouter API key · images & video",
         secret=True,
-        help="Powers the crew's agents, storyboard stills, and generative renders.",
+        help=(
+            "Powers storyboard stills, image edits and video renders. Also runs "
+            "the crew's writing when no Anthropic key is set."
+        ),
     ),
     SettingsField(
         "ANTHROPIC_API_KEY",
-        "Anthropic API key",
+        "Anthropic API key · story & script",
         secret=True,
-        help="Only needed for the direct-to-Anthropic backend.",
+        help="Runs the crew's writing (brief, bible, script, shots, prompts) on Claude.",
+    ),
+    SettingsField(
+        "MOVIECREW_ANTHROPIC_MODEL",
+        "Anthropic text model",
+        secret=False,
+        help="Optional. Default: claude-opus-5-5. e.g. claude-sonnet-5-5 to spend less.",
+    ),
+    SettingsField(
+        "MOVIECREW_TEXT_PROVIDER",
+        "Story provider",
+        secret=False,
+        help="Optional: anthropic or openrouter. Blank uses Anthropic when its key is set.",
     ),
     SettingsField(
         "MOVIECREW_PUBLIC_BASE_URL",

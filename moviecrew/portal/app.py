@@ -19,11 +19,12 @@ RENDERS path (GET /api/renders, GET /api/renders/.../video): the other half
 of the gallery — what came back from the model, grouped by shot beside the
 takes that drove it, served locally and downloadable.
 
-One key runs all three stages: $OPENROUTER_API_KEY covers the agents, the
-storyboard stills, and the generative renders. Setting it switches the
-selects live planning; without a story-provider key, planning requires explicit demo selection.
-$ANTHROPIC_API_KEY still drives the direct-to-Anthropic backend for anyone
-who prefers it.
+Text and media use separate providers. $ANTHROPIC_API_KEY drives the crew's
+writing (brief, bible, script, shots, prompts) on Claude; $OPENROUTER_API_KEY
+drives the storyboard stills and the generative renders. With only the
+OpenRouter key set, the writing goes through OpenRouter too, and
+$MOVIECREW_TEXT_PROVIDER pins either one. Without a story-provider key,
+planning requires explicit demo selection.
 
 SETTINGS path (GET /api/settings, POST /api/settings): a local settings
 screen for the same environment variables every section above reads via
@@ -164,12 +165,25 @@ def _build_llm(backend: str) -> LLMClient:
     raise ValueError(f"unknown backend: {backend!r} (must be one of {_BACKENDS})")
 
 
+_TEXT_PROVIDER_ENV = 'MOVIECREW_TEXT_PROVIDER'
+_TEXT_PROVIDER_KEYS = {'anthropic': 'ANTHROPIC_API_KEY', 'openrouter': _OPENROUTER_KEY_ENV}
+
+
 def _default_backend() -> str:
-    """Select a configured live backend; demo generation requires explicit opt-in."""
-    if os.environ.get(_OPENROUTER_KEY_ENV):
-        return 'openrouter'
+    """The story provider for text work; demo generation requires explicit opt-in.
+
+    Text and media are split: stills and video always go through OpenRouter,
+    while the crew's writing goes to Anthropic whenever its key is set.
+    $MOVIECREW_TEXT_PROVIDER pins one provider; an unknown or unkeyed
+    choice falls back to the automatic order (Anthropic, then OpenRouter).
+    """
+    pinned = os.environ.get(_TEXT_PROVIDER_ENV, '').strip().lower()
+    if pinned in _TEXT_PROVIDER_KEYS and os.environ.get(_TEXT_PROVIDER_KEYS[pinned]):
+        return pinned
     if os.environ.get('ANTHROPIC_API_KEY'):
         return 'anthropic'
+    if os.environ.get(_OPENROUTER_KEY_ENV):
+        return 'openrouter'
     return ''
 
 

@@ -234,7 +234,7 @@ def test_an_unset_field_reports_unset():
     field = next(f for f in settings.describe_settings() if f["key"] == "OPENROUTER_API_KEY")
     assert field == {
         "key": "OPENROUTER_API_KEY",
-        "label": "OpenRouter API key",
+        "label": "OpenRouter API key · images & video",
         "secret": True,
         "help": field["help"],
         "configured": False,
