@@ -29,6 +29,7 @@
     <symbol id="i-extend-after" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M19 5v14M5 12h10M11 8l4 4-4 4"/></symbol>
     <symbol id="i-link" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M10 14a4 4 0 0 0 5.700 0l3-3a4 4 0 0 0-5.700-5.700l-1 1M14 10a4 4 0 0 0-5.700 0l-3 3a4 4 0 0 0 5.700 5.700l1-1"/></symbol>
     <symbol id="i-expand" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5"/></symbol>
+    <symbol id="i-person" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.500"/><path d="M3 20c.6-3.600 3-5.500 6-5.500s5.400 1.900 6 5.500M18 7v6M15 10h6"/></g></symbol>
     <symbol id="i-upscale" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M4 20h7v-7H4zM14 4h6v6M20 4l-7 7"/></symbol>
     <symbol id="i-music" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V6l10-2v12"/><circle cx="6.500" cy="18" r="2.500"/><circle cx="16.500" cy="16" r="2.500"/></g></symbol>
     <symbol id="i-voice" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.500 11a6.500 6.500 0 0 0 13 0M12 17.500V21"/></g></symbol>
@@ -86,6 +87,7 @@
     </div>
     <div class="tool-group" aria-label="AI tools">
       <button type="button" class="ai-button" id="ai-tools" aria-haspopup="menu" title="Extend, connect, regenerate, expand or upscale the selected clip"><svg aria-hidden="true"><use href="#i-sparkles"/></svg><span>Make more</span></button>
+      <button type="button" class="ai-button" id="new-clip" title="Generate a new clip from your character references, with no start or end frame. It goes after the selected clip, or at the end"><svg aria-hidden="true"><use href="#i-person"/></svg><span>New clip</span></button>
       <button type="button" class="ai-button" id="layer-tool" title="Relight or change part of a shot with AI; the result sits as a layer over that range (I and O mark the range)"><svg aria-hidden="true"><use href="#i-layers"/></svg><span>Edit a range</span></button>
     </div>
     <div class="tool-group" aria-label="Timeline zoom">
@@ -234,6 +236,7 @@
     <button type="button" role="menuitem" id="menu-extend-before" data-tone="ai"><span class="menu-icon" aria-hidden="true"><svg><use href="#i-extend-before"/></svg></span><span class="menu-text"><strong>Extend before</strong><small>Generate what happens just before</small></span></button>
     <button type="button" role="menuitem" id="menu-extend-after" data-tone="ai"><span class="menu-icon" aria-hidden="true"><svg><use href="#i-extend-after"/></svg></span><span class="menu-text"><strong>Extend after</strong><small>Generate what happens next</small></span></button>
     <button type="button" role="menuitem" id="menu-connect" data-tone="ai"><span class="menu-icon" aria-hidden="true"><svg><use href="#i-link"/></svg></span><span class="menu-text"><strong>Connect to the next clip</strong><small>Generate a bridge between the two</small></span></button>
+    <button type="button" role="menuitem" id="menu-new-clip" data-tone="ai"><span class="menu-icon" aria-hidden="true"><svg><use href="#i-person"/></svg></span><span class="menu-text"><strong>New clip after this</strong><small>From character references, no frames</small></span></button>
     <button type="button" role="menuitem" id="menu-regenerate" data-tone="ai"><span class="menu-icon" aria-hidden="true"><svg><use href="#i-sparkles"/></svg></span><span class="menu-text"><strong>Regenerate</strong><small>Make this shot again as a new take</small></span></button>
     <button type="button" role="menuitem" id="menu-expand" data-tone="ai"><span class="menu-icon" aria-hidden="true"><svg><use href="#i-expand"/></svg></span><span class="menu-text"><strong>Expand the canvas</strong><small>Paint new picture around it</small></span></button>
     <button type="button" role="menuitem" id="menu-upscale" data-tone="ai"><span class="menu-icon" aria-hidden="true"><svg><use href="#i-upscale"/></svg></span><span class="menu-text"><strong>Upscale</strong><small>Sharper and larger</small></span></button>
@@ -254,6 +257,10 @@
         <figure><img id="ai-frame-a" alt=""><figcaption id="ai-frame-a-label"></figcaption></figure>
         <figure id="ai-frame-b-box" hidden><img id="ai-frame-b" alt=""><figcaption id="ai-frame-b-label"></figcaption></figure>
       </div>
+      <fieldset id="ai-refs-box" class="ai-refs-box" hidden>
+        <legend>Characters in the shot</legend>
+        <div id="ai-refs" class="ai-refs"></div>
+      </fieldset>
       <div id="ai-start-box" class="ai-start" hidden>
         <label class="ai-field"><span>Starts on</span><select id="ai-start"></select></label>
         <button type="button" id="ai-draw" class="ai-button" title="Draws the moment before, from this clip’s first frame and your description">Draw one with AI</button>

@@ -606,6 +606,7 @@ async function startEditor(project) {
   $('ai-tools').addEventListener('click', () => {
     if (selectedClip) clipMenu.openFor(selectedClip, $('ai-tools'));
   });
+  $('new-clip').addEventListener('click', () => ai.open('new-clip', selectedClip));
   $('layer-tool').addEventListener('click', () => layers.open('relight', selectedClip));
 
   // ---- keys ---------------------------------------------------------------------------------

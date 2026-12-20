@@ -171,7 +171,7 @@ def test_the_timeline_has_a_right_click_menu(setup):
     # Every row carries an icon that exists in the page's sprite.
     menu = page[page.index('id="clip-menu"'):page.index('<dialog')]
     icons = set(re.findall(r'<use href="#(i-[a-z-]+)"', menu))
-    assert len(icons) == 12 and all(f'<symbol id="{name}"' in page for name in icons)
+    assert len(icons) == 13 and all(f'<symbol id="{name}"' in page for name in icons)
     assert client.get('/edit/static/menu.js').status_code == 200
 
 
@@ -205,6 +205,20 @@ def test_the_timeline_editor_has_the_ai_tools():
         assert endpoint in script
     # A result is only ever put in the film by a command the person asks for.
     assert "op: 'add_take'" in script and "op: 'insert_clip'" in script
+
+
+def test_a_new_clip_can_be_made_from_character_references_alone():
+    """New clip: character references, no start or end frame, inserted after the selected clip."""
+    page = (EDIT_DIR / 'index.html').read_text()
+    script = (EDIT_DIR / 'ai.js').read_text()
+    app = (EDIT_DIR / 'app.js').read_text()
+    for needed in ('id="new-clip"', 'id="menu-new-clip"', 'id="ai-refs-box"', 'id="ai-refs"', 'id="i-person"'):
+        assert needed in page
+    assert "ai.open('new-clip', selectedClip)" in app
+    # Providers ignore references once a frame is pinned, so none is sent.
+    assert "reference_mode: 'character', reference_ids: pickedRefs()" in script
+    assert "frame_id: ''" in script
+    assert "if (tool === 'new-clip') return model.character_references;" in script
 
 
 def test_the_studio_final_edit_step_opens_the_timeline_editor():
