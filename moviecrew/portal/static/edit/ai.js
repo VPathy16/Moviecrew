@@ -2,12 +2,16 @@
 // connect it to the next clip, regenerate it as a new take, expand its canvas
 // or upscale it. "New clip" makes a fresh shot from the film's character
 // references alone, with no start or end frame, and puts it after the
-// selected clip (or at the end of the film). Each tool asks the server for a new video; nothing in the
+// selected clip (or at the end of the film). It can also copy the motion of a
+// clip already on the timeline: the movement, timing and camera of that clip,
+// performed by your characters. Each tool asks the server for a new video; nothing in the
 // film changes until the result is ready and you choose to use it.
 //
 // The dialog and the tray markup live in index.html.
 
 const POLL_MS = 3000;
+// Matches MOTION_MAX_SECONDS on the server: longer clips are copied from their start.
+const MOTION_MAX_SECONDS = 15;
 const STOPPED = ['failed', 'uncertain', 'waiting'];
 const $ = (id) => document.getElementById(id);
 
@@ -60,7 +64,7 @@ const TOOLS = {
   'new-clip': {
     icon: 'i-person',
     title: 'New clip from characters',
-    intro: 'Makes a new shot from your character references and a description. No start or end frame: the model draws the whole shot.',
+    intro: 'Makes a new shot from your character references and a description. No start or end frame: the model draws the whole shot. To copy a stunt or any movement, pick the clip to copy the motion from.',
     placeholder: 'Who is in the shot, what they do, where, and how the camera sees it',
     submit: 'Generate the clip',
     working: 'Making a new clip',
@@ -85,7 +89,7 @@ export function createAiTools({ project, getSequence, getItem, describe, loadVid
     icon: $('ai-icon'), title: $('ai-title'), intro: $('ai-intro'),
     frames: $('ai-frames'), frameA: $('ai-frame-a'), frameALabel: $('ai-frame-a-label'),
     frameBBox: $('ai-frame-b-box'), frameB: $('ai-frame-b'), frameBLabel: $('ai-frame-b-label'),
-    refsBox: $('ai-refs-box'), refs: $('ai-refs'),
+    refsBox: $('ai-refs-box'), refs: $('ai-refs'), motionBox: $('ai-motion-box'), motion: $('ai-motion'),
     startBox: $('ai-start-box'), start: $('ai-start'), draw: $('ai-draw'),
     promptBox: $('ai-prompt-box'), promptLabel: $('ai-prompt-label'), prompt: $('ai-prompt'),
     generate: $('ai-generate'), model: $('ai-model'), seconds: $('ai-seconds'), resolution: $('ai-resolution'), ratio: $('ai-ratio'),
@@ -158,6 +162,9 @@ export function createAiTools({ project, getSequence, getItem, describe, loadVid
     el.start.replaceChildren();
     el.refsBox.hidden = true;
     el.refs.replaceChildren();
+    el.motionBox.hidden = true;
+    el.motion.replaceChildren();
+    el.motion.onchange = null;
     el.start.onchange = null;
     el.draw.onclick = null;
     el.draw.disabled = false;
@@ -385,6 +392,15 @@ export function createAiTools({ project, getSequence, getItem, describe, loadVid
       return;
     }
     fill(el.model, choices.map((model) => model.id), (id) => choices.find((model) => model.id === id).name || id);
+    // Copy motion: any clip on the timeline can lend its movement to a new character clip.
+    const motionClips = tool === 'new-clip' ? getSequence().primary.filter((entry) => entry.takes?.[entry.active]?.media_id) : [];
+    const motionClip = () => motionClips.find((entry) => entry.id === el.motion.value) ?? null;
+    const motionSpan = () => {
+      const picked = motionClip();
+      if (!picked) return null;
+      const range = span(picked);
+      return { ...range, end: Math.min(range.end, range.start + MOTION_MAX_SECONDS) };
+    };
     if (tool === 'regenerate') {
       el.prompt.value = item.prompt || '';
       if (choices.some((model) => model.id === item.model)) el.model.value = item.model;
@@ -407,7 +423,8 @@ export function createAiTools({ project, getSequence, getItem, describe, loadVid
         };
       }
       if (tool === 'new-clip') {
-        return { ...common, shot_id: cast.shotId, frame_id: '', reference_mode: 'character', reference_ids: pickedRefs() };
+        const motion = motionSpan();
+        return { ...common, shot_id: cast.shotId, frame_id: '', reference_mode: 'character', reference_ids: pickedRefs(), ...(motion ? { motion_of: motion } : {}) };
       }
       if (tool === 'extend-before') {
         const from = start();
@@ -459,8 +476,10 @@ export function createAiTools({ project, getSequence, getItem, describe, loadVid
       if (!model) return;
       const durations = model.durations?.length ? model.durations : Array.from({ length: model.duration_max || 5 }, (_, i) => i + 1);
       fill(el.seconds, durations, (n) => `${n}s`);
-      const wanted = tool === 'regenerate' ? Math.round(item.duration_s || 5) : 5;
+      const motion = motionSpan();
+      const wanted = tool === 'regenerate' ? Math.round(item.duration_s || 5) : motion ? Math.round(motion.end - motion.start) : 5;
       if (durations.includes(wanted)) el.seconds.value = String(wanted);
+      else if (motion) el.seconds.value = String(durations.find((n) => n >= wanted) ?? durations[durations.length - 1]);
       fill(el.resolution, model.resolutions || []);
       fill(el.ratio, model.ratios || []);
       const canvasRatio = getSequence().canvas.aspect_ratio;
@@ -514,7 +533,28 @@ export function createAiTools({ project, getSequence, getItem, describe, loadVid
         }
       };
     }
-    if (tool === 'new-clip') showRefs(cast, changed);
+    if (tool === 'new-clip') {
+      showRefs(cast, changed);
+      if (motionClips.length) {
+        el.motionBox.hidden = false;
+        fill(el.motion, ['', ...motionClips.map((entry) => entry.id)], (id) => (id ? describe(motionClips.find((entry) => entry.id === id)).name : 'Nothing: the description sets the motion'));
+        el.motion.onchange = () => {
+          // Only models that take a reference video can copy motion.
+          const usable = choices.filter((model) => !motionClip() || model.camera_reference);
+          if (!usable.length) {
+            el.motion.value = '';
+            note('None of the connected character models can take a reference video. Choose another provider in the studio’s Settings.', 'warning');
+            return;
+          }
+          const was = el.model.value;
+          fill(el.model, usable.map((model) => model.id), (id) => usable.find((model) => model.id === id).name || id);
+          if (usable.some((model) => model.id === was)) el.model.value = was;
+          el.promptLabel.textContent = motionClip() ? 'Where it happens and who does it' : 'The shot';
+          el.prompt.placeholder = motionClip() ? 'The setting and your characters. The movement and camera come from the clip.' : TOOLS['new-clip'].placeholder;
+          sync();
+        };
+      }
+    }
     let timer = null;
     el.model.onchange = sync;
     for (const control of [el.seconds, el.resolution, el.ratio, el.audio]) control.onchange = changed;

@@ -255,3 +255,12 @@ def test_the_video_form_can_follow_the_animatic_camera():
     studio = (EDIT_DIR.parent / 'studio.html').read_text()
     for needed in ('id="video-camera"', 'camera_reference_id:', 'function shotAnimatic()', 'm?.camera_reference', 'id="video-camera-warning"', "$('video-camera-warning').hidden=!$('video-camera').checked"):
         assert needed in studio
+
+
+def test_a_new_clip_can_copy_the_motion_of_a_timeline_clip():
+    page = (EDIT_DIR / 'index.html').read_text()
+    script = (EDIT_DIR / 'ai.js').read_text()
+    assert 'id="ai-motion-box"' in page and 'id="ai-motion"' in page
+    assert 'motion_of: motion' in script
+    # Only models that take a reference video can copy motion.
+    assert 'model.camera_reference' in script
