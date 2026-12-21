@@ -684,3 +684,71 @@ def test_models_without_a_starting_frame_are_offered_for_text_and_characters(set
                                   model='meta/muse-video-2')
     assert 'frame_images' not in body and body['input_references'][0]['image_url']['url'] == 'https://x/frame.png'
     assert body['generate_audio'] is True  # Muse refuses generate_audio=false
+
+
+def test_copy_motion_sends_the_trimmed_clip_next_to_the_characters(setup, monkeypatch):
+    """Copy motion: a character clip that follows a film video's movement and camera."""
+    from types import SimpleNamespace
+    from moviecrew.render_openrouter import OpenRouterRenderClient
+    if not shutil.which('ffmpeg'):
+        pytest.skip('ffmpeg is needed to trim the motion range')
+    client, _, s, tmp = setup
+    calls = []
+    catalogue = [{'id': 'alibaba/wan-3.0', 'supported_durations': [5], 'supported_resolutions': ['480p'],
+                  'supported_aspect_ratios': ['16:9'], 'supported_frame_images': ['first_frame', 'last_frame'],
+                  'input_modalities': [{'type': 'text'}, {'type': 'image'}, {'type': 'video'}]},
+                 {'id': 'minimax/hailuo-3', 'supported_durations': [5], 'supported_resolutions': ['480p'],
+                  'supported_aspect_ratios': ['16:9'], 'supported_frame_images': ['first_frame', 'last_frame'],
+                  'input_modalities': [{'type': 'text'}, {'type': 'image'}]}]
+
+    def transport(method, url, headers, body):
+        if url.endswith('/videos/models'):
+            return {'data': catalogue}
+        calls.append(body)
+        return {'error': 'deliberate test rejection', 'status': 'failed'}
+    monkeypatch.setattr(portal, '_render_client', lambda: (OpenRouterRenderClient(transport=transport), None))
+    monkeypatch.setattr(flow, 'launch', lambda *args: None)
+    face = tmp / 'character.png'
+    face.write_bytes(MockImageProvider._BYTES)
+    s.image_references = [{'id': 'face', 'path': str(face), 'name': 'Face'}]
+    stunt = tmp / 'stunt.mp4'
+    subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=size=320x180:rate=24', '-t', '6',
+                    '-pix_fmt', 'yuv420p', str(stunt)], check=True)
+    source_id = str(uuid.uuid4())
+    flow.put(dict(id=source_id, project='film-a', kind='video', status='complete', path=str(stunt), duration_s=6.0))
+    req = {**request_for(s), 'model': 'alibaba/wan-3.0', 'duration_s': 5, 'frame_id': '', 'reference_mode': 'character',
+           'reference_ids': ['face'], 'prompt': 'On a rooftop at dusk',
+           'motion_of': {'video_id': source_id, 'start': 0.5, 'end': 5.5}}
+    assert client.post('/api/projects/film-a/video-estimate', json=req).status_code == 200
+    for update in ({'model': 'minimax/hailuo-3'},                                    # no video input
+                   {'reference_mode': 'text', 'reference_ids': []},                   # motion needs characters
+                   {'motion_of': {'video_id': 'missing', 'start': 0, 'end': 2}},
+                   {'motion_of': {'video_id': source_id, 'start': 2, 'end': 9}},      # past the end
+                   {'motion_of': {'video_id': source_id, 'start': 1, 'end': 1.5}}):   # too short
+        assert client.post('/api/projects/film-a/videos', json={**req, **update}).status_code == 400, update
+    result = client.post('/api/projects/film-a/videos', json=req)
+    assert result.status_code == 200
+    assert 'motion_source_path' not in result.json()
+    uploaded = []
+
+    class Store:
+        serves_public_urls = True
+        name = 'test'
+
+        def put_reference(self, path, key):
+            uploaded.append((path, key))
+            return SimpleNamespace(url='https://example.test/' + key.rsplit('/', 1)[-1])
+    monkeypatch.setattr(portal, '_asset_store', lambda: Store())
+    flow.work('film-a', req['request_id'])
+    assert uploaded[0][0] == str(face)
+    trimmed = Path(uploaded[1][0])
+    assert uploaded[1][1].startswith('films/film-a/motion/') and trimmed != stunt
+    length = float(subprocess.run(['ffprobe', '-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', str(trimmed)],
+                                  capture_output=True, text=True, check=True).stdout)
+    assert abs(length - 5.0) < 0.2
+    body = calls[0]
+    assert 'frame_images' not in body
+    assert body['input_references'] == [
+        {'type': 'image_url', 'image_url': {'url': 'https://example.test/face.png'}},
+        {'type': 'video_url', 'video_url': {'url': f"https://example.test/{req['request_id']}.mp4"}}]
+    assert body['prompt'].startswith('On a rooftop at dusk Copy the reference video exactly')

@@ -1,11 +1,17 @@
 // "Make more with AI" for a clip on the timeline: extend it before or after,
 // connect it to the next clip, regenerate it as a new take, expand its canvas
-// or upscale it. Each tool asks the server for a new video; nothing in the
+// or upscale it. "New clip" makes a fresh shot from the film's character
+// references alone, with no start or end frame, and puts it after the
+// selected clip (or at the end of the film). It can also copy the motion of a
+// clip already on the timeline: the movement, timing and camera of that clip,
+// performed by your characters. Each tool asks the server for a new video; nothing in the
 // film changes until the result is ready and you choose to use it.
 //
 // The dialog and the tray markup live in index.html.
 
 const POLL_MS = 3000;
+// Matches MOTION_MAX_SECONDS on the server: longer clips are copied from their start.
+const MOTION_MAX_SECONDS = 15;
 const STOPPED = ['failed', 'uncertain', 'waiting'];
 const $ = (id) => document.getElementById(id);
 
@@ -55,6 +61,15 @@ const TOOLS = {
     working: 'Expanding the canvas',
     use: 'Use as the clip’s take',
   },
+  'new-clip': {
+    icon: 'i-person',
+    title: 'New clip from characters',
+    intro: 'Makes a new shot from your character references and a description. No start or end frame: the model draws the whole shot. To copy a stunt or any movement, pick the clip to copy the motion from.',
+    placeholder: 'Who is in the shot, what they do, where, and how the camera sees it',
+    submit: 'Generate the clip',
+    working: 'Making a new clip',
+    use: 'Insert in the film',
+  },
   upscale: {
     icon: 'i-upscale',
     title: 'Upscale',
@@ -74,6 +89,7 @@ export function createAiTools({ project, getSequence, getItem, describe, loadVid
     icon: $('ai-icon'), title: $('ai-title'), intro: $('ai-intro'),
     frames: $('ai-frames'), frameA: $('ai-frame-a'), frameALabel: $('ai-frame-a-label'),
     frameBBox: $('ai-frame-b-box'), frameB: $('ai-frame-b'), frameBLabel: $('ai-frame-b-label'),
+    refsBox: $('ai-refs-box'), refs: $('ai-refs'), motionBox: $('ai-motion-box'), motion: $('ai-motion'),
     startBox: $('ai-start-box'), start: $('ai-start'), draw: $('ai-draw'),
     promptBox: $('ai-prompt-box'), promptLabel: $('ai-prompt-label'), prompt: $('ai-prompt'),
     generate: $('ai-generate'), model: $('ai-model'), seconds: $('ai-seconds'), resolution: $('ai-resolution'), ratio: $('ai-ratio'),
@@ -144,11 +160,16 @@ export function createAiTools({ project, getSequence, getItem, describe, loadVid
     el.frameB.removeAttribute('src');
     el.startBox.hidden = true;
     el.start.replaceChildren();
+    el.refsBox.hidden = true;
+    el.refs.replaceChildren();
+    el.motionBox.hidden = true;
+    el.motion.replaceChildren();
+    el.motion.onchange = null;
     el.start.onchange = null;
     el.draw.onclick = null;
     el.draw.disabled = false;
     el.promptBox.hidden = tool === 'upscale';
-    el.promptLabel.textContent = tool === 'expand' ? 'What the new edges show' : tool === 'regenerate' ? 'The shot' : 'What happens';
+    el.promptLabel.textContent = tool === 'expand' ? 'What the new edges show' : tool === 'regenerate' || tool === 'new-clip' ? 'The shot' : 'What happens';
     el.prompt.value = '';
     el.prompt.placeholder = spec.placeholder || '';
     el.generate.hidden = tool === 'expand' || tool === 'upscale';
@@ -168,7 +189,7 @@ export function createAiTools({ project, getSequence, getItem, describe, loadVid
   async function open(tool, clipId) {
     const spec = TOOLS[tool];
     const { clip, next } = clipAndNext(clipId);
-    if (!spec || !clip) return;
+    if (!spec || (!clip && tool !== 'new-clip')) return;
     if (tool === 'connect' && !next) {
       setStatus('This is the last clip, so there is nothing to connect it to.', 'warning');
       return;
@@ -250,14 +271,69 @@ export function createAiTools({ project, getSequence, getItem, describe, loadVid
     return previous ? [{ ...previous, label: 'End of the clip before' }, ...pictures] : pictures;
   }
 
+  // A new clip made from character references alone. Providers ignore
+  // references once a frame is pinned, so this never sends one. The server
+  // still files the video under a storyboard shot: the selected clip's, or
+  // the film's first. Returns null when the film has nothing to make it from.
+  async function characterSetup(item) {
+    const info = await call('');
+    const refs = info.image_references || [];
+    const firstShot = (info.project?.scenes || []).flatMap((scene) => scene.shots || [])[0];
+    const shotId = item?.shot_id || firstShot?.id || '';
+    if (!refs.length) {
+      note('This film has no character references yet. Add some in the studio (a character sheet or an uploaded reference image), then come back.', 'warning');
+      return null;
+    }
+    if (!shotId) {
+      note('This film has no storyboard shots yet, so there is nowhere to file a new clip.', 'warning');
+      return null;
+    }
+    // Start with the characters the selected clip already uses.
+    const known = new Set(refs.map((ref) => ref.id));
+    const picked = (item?.reference_mode === 'character' ? item.reference_ids : info.shot_reference_ids?.[item?.shot_id]) || [];
+    return { refs, shotId, picked: picked.filter((id) => known.has(id)) };
+  }
+
+  function showRefs(setup, onChange) {
+    el.refsBox.hidden = false;
+    for (const ref of setup.refs) {
+      const label = document.createElement('label');
+      label.className = 'ai-ref';
+      const box = document.createElement('input');
+      box.type = 'checkbox';
+      box.value = ref.id;
+      box.checked = setup.picked.includes(ref.id);
+      box.addEventListener('change', onChange);
+      const img = document.createElement('img');
+      img.alt = '';
+      img.loading = 'lazy';
+      img.src = `${base}/references/${encodeURIComponent(ref.id)}`;
+      const name = document.createElement('span');
+      name.textContent = ref.name || 'Reference';
+      label.append(box, img, name);
+      el.refs.append(label);
+    }
+  }
+
+  const pickedRefs = () => [...el.refs.querySelectorAll('input:checked')].map((box) => box.value);
+
   async function prepareGenerate(tool, clip, next, alive) {
-    const source = span(clip);
-    const item = getItem(source.video_id);
+    const source = clip ? span(clip) : null;
+    const item = source ? getItem(source.video_id) : null;
     let boundary = null;
     let far = null;
     let nextSource = null;
     let starts = [];
-    if (tool === 'regenerate') {
+    let cast = null;
+    if (tool === 'new-clip') {
+      cast = await characterSetup(item);
+      if (!cast || !alive()) {
+        el.promptBox.hidden = true;
+        el.generate.hidden = true;
+        el.audioBox.hidden = true;
+        return;
+      }
+    } else if (tool === 'regenerate') {
       if (!item || !item.shot_id) {
         note('This video was not made from a storyboard shot, so there is nothing to regenerate it from.', 'warning');
         return;
@@ -295,6 +371,7 @@ export function createAiTools({ project, getSequence, getItem, describe, loadVid
     }
     const positions = (model) => model.frame_positions || [];
     const choices = (available.models || []).filter((model) => {
+      if (tool === 'new-clip') return model.character_references;
       if (tool === 'connect' || tool === 'extend-before') return positions(model).includes('first_frame') && positions(model).includes('last_frame');
       if (tool === 'regenerate') {
         const mode = item.reference_mode || 'shot';
@@ -307,12 +384,23 @@ export function createAiTools({ project, getSequence, getItem, describe, loadVid
       el.promptBox.hidden = true;
       el.generate.hidden = true;
       el.audioBox.hidden = true;
-      note(tool === 'regenerate'
+      note(tool === 'new-clip'
+        ? (available.offline ? 'Character clips need a real video model. Connect OpenRouter in the studio’s Settings.' : 'No connected video model takes character references. Choose another provider in the studio’s Settings.')
+        : tool === 'regenerate'
         ? 'No connected video model can make this shot. Choose another provider in the studio’s Settings.'
         : `No connected video model can ${tool === 'extend-after' ? 'start from a picture' : 'go from one picture to another'}. Choose another provider in the studio’s Settings.`, 'warning');
       return;
     }
     fill(el.model, choices.map((model) => model.id), (id) => choices.find((model) => model.id === id).name || id);
+    // Copy motion: any clip on the timeline can lend its movement to a new character clip.
+    const motionClips = tool === 'new-clip' ? getSequence().primary.filter((entry) => entry.takes?.[entry.active]?.media_id) : [];
+    const motionClip = () => motionClips.find((entry) => entry.id === el.motion.value) ?? null;
+    const motionSpan = () => {
+      const picked = motionClip();
+      if (!picked) return null;
+      const range = span(picked);
+      return { ...range, end: Math.min(range.end, range.start + MOTION_MAX_SECONDS) };
+    };
     if (tool === 'regenerate') {
       el.prompt.value = item.prompt || '';
       if (choices.some((model) => model.id === item.model)) el.model.value = item.model;
@@ -333,6 +421,10 @@ export function createAiTools({ project, getSequence, getItem, describe, loadVid
           reference_mode: item.reference_mode || 'shot', reference_ids: item.reference_ids || [],
           regenerate_of: { ...source, clip_id: clip.id },
         };
+      }
+      if (tool === 'new-clip') {
+        const motion = motionSpan();
+        return { ...common, shot_id: cast.shotId, frame_id: '', reference_mode: 'character', reference_ids: pickedRefs(), ...(motion ? { motion_of: motion } : {}) };
       }
       if (tool === 'extend-before') {
         const from = start();
@@ -355,6 +447,10 @@ export function createAiTools({ project, getSequence, getItem, describe, loadVid
       el.submit.disabled = true;
       if (tool === 'extend-before' && !start()) {
         note(starts.length ? 'Choose the picture the lead-in starts on, or draw one with AI.' : 'Describe what happens, then draw a starting picture with AI.');
+        return;
+      }
+      if (tool === 'new-clip' && !pickedRefs().length) {
+        note('Tick one or more characters to put in the shot.');
         return;
       }
       if (!el.prompt.value.trim()) {
@@ -380,8 +476,10 @@ export function createAiTools({ project, getSequence, getItem, describe, loadVid
       if (!model) return;
       const durations = model.durations?.length ? model.durations : Array.from({ length: model.duration_max || 5 }, (_, i) => i + 1);
       fill(el.seconds, durations, (n) => `${n}s`);
-      const wanted = tool === 'regenerate' ? Math.round(item.duration_s || 5) : 5;
+      const motion = motionSpan();
+      const wanted = tool === 'regenerate' ? Math.round(item.duration_s || 5) : motion ? Math.round(motion.end - motion.start) : 5;
       if (durations.includes(wanted)) el.seconds.value = String(wanted);
+      else if (motion) el.seconds.value = String(durations.find((n) => n >= wanted) ?? durations[durations.length - 1]);
       fill(el.resolution, model.resolutions || []);
       fill(el.ratio, model.ratios || []);
       const canvasRatio = getSequence().canvas.aspect_ratio;
@@ -435,6 +533,28 @@ export function createAiTools({ project, getSequence, getItem, describe, loadVid
         }
       };
     }
+    if (tool === 'new-clip') {
+      showRefs(cast, changed);
+      if (motionClips.length) {
+        el.motionBox.hidden = false;
+        fill(el.motion, ['', ...motionClips.map((entry) => entry.id)], (id) => (id ? describe(motionClips.find((entry) => entry.id === id)).name : 'Nothing: the description sets the motion'));
+        el.motion.onchange = () => {
+          // Only models that take a reference video can copy motion.
+          const usable = choices.filter((model) => !motionClip() || model.camera_reference);
+          if (!usable.length) {
+            el.motion.value = '';
+            note('None of the connected character models can take a reference video. Choose another provider in the studio’s Settings.', 'warning');
+            return;
+          }
+          const was = el.model.value;
+          fill(el.model, usable.map((model) => model.id), (id) => usable.find((model) => model.id === id).name || id);
+          if (usable.some((model) => model.id === was)) el.model.value = was;
+          el.promptLabel.textContent = motionClip() ? 'Where it happens and who does it' : 'The shot';
+          el.prompt.placeholder = motionClip() ? 'The setting and your characters. The movement and camera come from the clip.' : TOOLS['new-clip'].placeholder;
+          sync();
+        };
+      }
+    }
     let timer = null;
     el.model.onchange = sync;
     for (const control of [el.seconds, el.resolution, el.ratio, el.audio]) control.onchange = changed;
@@ -444,7 +564,7 @@ export function createAiTools({ project, getSequence, getItem, describe, loadVid
       clearTimeout(timer);
       timer = setTimeout(changed, 350);
     };
-    current = { tool, clipId: clip.id, otherClipId: next && tool === 'connect' ? next.id : null, send: () => call('/videos', body()) };
+    current = { tool, clipId: clip?.id ?? null, otherClipId: next && tool === 'connect' ? next.id : null, send: () => call('/videos', body()) };
     sync();
     el.prompt.focus();
   }
@@ -459,7 +579,8 @@ export function createAiTools({ project, getSequence, getItem, describe, loadVid
       const item = await job.send();
       const sequence = getSequence();
       const clip = sequence.primary.find((entry) => entry.id === job.clipId);
-      addJob({ id: item.id, tool: job.tool, clipId: job.clipId, otherClipId: job.otherClipId || null, name: clip ? describe(clip).name : 'Clip', status: 'working', error: '' });
+      const name = job.tool === 'new-clip' ? (clip ? `after ${describe(clip).name}` : 'at the end') : clip ? describe(clip).name : 'Clip';
+      addJob({ id: item.id, tool: job.tool, clipId: job.clipId, otherClipId: job.otherClipId || null, name, status: 'working', error: '' });
       dialog.close();
       setStatus(`${TOOLS[job.tool].working}… Your film stays as it is until you use the result.`);
     } catch (error) {
@@ -584,6 +705,16 @@ export function createAiTools({ project, getSequence, getItem, describe, loadVid
     if (!frames) return;
     const sequence = getSequence();
     const index = sequence.primary.findIndex((clip) => clip.id === job.clipId);
+    if (job.tool === 'new-clip') {
+      // After the clip it was made from; at the end when that clip is gone.
+      const fresh = { id: newId(), takes: [{ media_id: job.id, source_in: 0, source_out: frames }], active: 0, mute: false, gain_db: 0 };
+      const outcome = await edit([{ op: 'insert_clip', index: index < 0 ? sequence.primary.length : index + 1, clip: fresh }], 'Insert new clip');
+      if (outcome.ok) {
+        select(fresh.id);
+        dropJob(job.id);
+      }
+      return;
+    }
     if (index < 0) {
       setStatus('That clip is no longer in the film. The new video is in Media: use Append or Insert.', 'warning');
       dropJob(job.id);

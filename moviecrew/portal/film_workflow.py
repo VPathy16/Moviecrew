@@ -126,7 +126,7 @@ def folder(project):
 
 
 def public(item):
-    data = {k: v for k, v in item.items() if k not in {'path', 'captions_path', 'source_path', 'end_source_path', 'camera_reference_path', 'provider_url', 'spec', 'reference_paths', 'fal_status_url', 'fal_response_url', 'raw_path'}}
+    data = {k: v for k, v in item.items() if k not in {'path', 'captions_path', 'source_path', 'end_source_path', 'camera_reference_path', 'motion_source_path', 'provider_url', 'spec', 'reference_paths', 'fal_status_url', 'fal_response_url', 'raw_path'}}
     url = f"/api/projects/{item['project']}/film-media/{item['id']}" if item.get('path') and item['status'] == 'complete' else None
     # A sound item says so in its key, so code that plays every `video_url` never gets one.
     data['audio_url' if item['kind'] == 'audio' else 'video_url'] = url
@@ -322,6 +322,27 @@ class ConnectTarget(BaseModel):
     after_end: float = Field(gt=0, allow_inf_nan=False)
 
 
+class MotionSource(BaseModel):
+    """A stretch of a finished film video whose motion a new character clip copies."""
+    video_id: str = Field(min_length=1, max_length=200)
+    start: float = Field(ge=0, allow_inf_nan=False)
+    end: float = Field(gt=0, allow_inf_nan=False)
+
+
+# A motion reference longer than this is cut down: providers bill input video by the
+# second and the tested models (HappyWan, Wan 3.0) take short references.
+MOTION_MAX_SECONDS = 15
+
+# Appended to the prompt of a character clip that copies a video's motion. Worded
+# after the 2026-12-21 stunt test, where both HappyWan and Wan 3.0 followed it
+# frame for frame; a looser "move like the man in the video" let HappyWan turn
+# the subject around.
+MOTION_PROMPT = (' Copy the reference video exactly: the same actions with the same timing, '
+                 'the same direction of movement and the same positions in the frame, and the same '
+                 'camera angle, framing and camera movement. Replace the person in the reference video '
+                 'with the character from the reference image, keeping their face, hair, build and clothes.')
+
+
 class VideoRequest(BaseModel):
     request_id: uuid.UUID
     shot_id: str
@@ -347,6 +368,9 @@ class VideoRequest(BaseModel):
     # than as a pinned first frame, because a provider that is handed a
     # frame ignores reference inputs.
     camera_reference_id: str = Field(default='', max_length=64)
+    # Copy motion: a stretch of a film video whose movement and camera a
+    # character clip follows. Only with reference_mode 'character'.
+    motion_of: MotionSource | None = None
 
 
 # Appended to the prompt of a video that follows a previz, so the model takes
@@ -396,6 +420,33 @@ def frame_positions(client, model):
         return [p for p in positions if p in ('first_frame', 'last_frame')]
     # Legacy providers advertise only a combined flag. Never infer ending-frame support.
     return ['first_frame'] if client.capabilities(model).supports_first_last_frame else []
+
+
+def motion_source(project, req, caps):
+    """The finished video a Copy motion request follows, or None; 400 when it cannot be used."""
+    if not req.motion_of:
+        return None
+    if req.reference_mode != 'character':
+        raise HTTPException(400, 'Copy motion needs character references')
+    if req.camera_reference_id:
+        raise HTTPException(400, 'Follow either a previz camera or a video’s motion, not both')
+    if not caps.supports_video_reference:
+        raise HTTPException(400, 'This model cannot take a reference video. Choose HappyWan or Wan 3.0')
+    try:
+        source = get(project, req.motion_of.video_id)
+    except HTTPException:
+        raise HTTPException(400, 'Choose a finished video in this film to copy the motion from') from None
+    if source.get('kind') != 'video' or source.get('status') != 'complete' or not source.get('path') \
+            or not Path(source['path']).is_file():
+        raise HTTPException(400, 'Choose a finished video in this film to copy the motion from')
+    start, end = req.motion_of.start, req.motion_of.end
+    if end <= start or end > (source.get('duration_s') or 0) + .05:
+        raise HTTPException(400, 'The motion range must be inside the video')
+    if end - start < 1 - 1e-6:
+        raise HTTPException(400, 'Copy at least 1 second of motion')
+    if end - start > MOTION_MAX_SECONDS + 1e-6:
+        raise HTTPException(400, f'Copy at most {MOTION_MAX_SECONDS} seconds of motion at a time')
+    return source
 
 
 def prepare(project, req):
@@ -488,6 +539,11 @@ def prepare(project, req):
         raise HTTPException(400, 'Create a real storyboard image before using paid video generation')
     spec = ShotSpec(shot_id=req.shot_id, prompt=req.prompt, duration_s=req.duration_s,
                     aspect_ratio=req.aspect_ratio, resolution=req.resolution, generate_audio=req.audio)
+    motion = motion_source(project, req, caps)
+    if motion:
+        # Only a marker here, so estimates price the video input; the trimmed range is uploaded at submission.
+        spec.reference_video = motion['path']
+        spec.prompt = req.prompt + MOTION_PROMPT
     previz = camera_reference(project, req, caps)
     if previz:
         # Only a marker here, so estimates price the video input; the real URL is made at submission.
@@ -567,8 +623,10 @@ def create_video(project: str, req: VideoRequest):
                 'connect_of': req.connect_of.model_dump() if req.connect_of else None,
                 'model': req.model, 'backend': client.name, 'source_path': frame.image_path if req.reference_mode == 'shot' else '',
                 'end_source_path': end_frame.image_path if end_frame else '',
-                'camera_reference_id': req.camera_reference_id if spec.reference_video else '',
-                'camera_reference_path': spec.reference_video or '',
+                'camera_reference_id': req.camera_reference_id if spec.reference_video and not req.motion_of else '',
+                'camera_reference_path': spec.reference_video if req.camera_reference_id else '',
+                'motion_of': req.motion_of.model_dump() if req.motion_of else None,
+                'motion_source_path': spec.reference_video if req.motion_of else '',
                 'reference_mode': req.reference_mode, 'reference_ids': req.reference_ids if req.reference_mode == 'character' else [],
                 'reference_paths': [next(r['path'] for r in session(project).image_references if r['id'] == rid) for rid in req.reference_ids] if req.reference_mode == 'character' else [],
                 'spec': asdict(spec), 'duration_s': req.duration_s, 'created': time.time(), 'offline': client.name == 'fake'}
@@ -659,6 +717,15 @@ def work(project, item_id):
                         suffix = {'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp'}[mime]
                         asset = store.put_reference(path, f"films/{project}/characters/{rid}.{suffix}")
                         spec.reference_images.append(asset.url)
+                    spec.reference_video = None
+                    if item.get('motion_of'):
+                        # Copy motion: the chosen range, picture only, goes next to the characters.
+                        motion = item['motion_of']
+                        trimmed = dest / f"{item_id}-motion.mp4"
+                        run_ffmpeg(['-ss', f"{motion['start']:.6f}", '-i', item['motion_source_path'],
+                                    '-t', f"{motion['end'] - motion['start']:.6f}", '-map', '0:v:0', '-an',
+                                    '-c:v', 'libx264', '-crf', '18', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', str(trimmed)])
+                        spec.reference_video = store.put_reference(str(trimmed), f"films/{project}/motion/{item_id}.mp4").url
                 else:
                     mime = media_type(Path(item['source_path']).read_bytes())
                     suffix = {'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp'}[mime]
