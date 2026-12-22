@@ -319,6 +319,11 @@
         <button type="button" id="ai-draw" class="ai-button" title="Draws the moment before, from this clip’s first frame and your description">Draw one with AI</button>
       </div>
       <label id="ai-prompt-box" class="ai-field"><span id="ai-prompt-label">What happens</span><textarea id="ai-prompt" rows="3"></textarea></label>
+      <div id="ai-polish" class="ai-polish" hidden>
+        <button type="button" id="ai-polish-go" class="ai-button" title="Rewrites your description as a cinematic shot (camera, lens, light, mood) in your film’s style, with your story model. No video is made until you press Generate."><svg aria-hidden="true"><use href="#i-sparkles"/></svg>Make it cinematic</button>
+        <button type="button" id="ai-polish-undo" class="ai-link" hidden>Undo</button>
+        <small id="ai-polish-state" class="ai-polish-state"></small>
+      </div>
       <div id="ai-generate" class="ai-row">
         <label class="ai-field ai-wide"><span>Model</span><select id="ai-model"></select></label>
         <label class="ai-field"><span>Length</span><select id="ai-seconds"></select></label>
