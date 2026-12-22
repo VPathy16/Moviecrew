@@ -52,9 +52,19 @@ class WriterAgent(Agent):
         "scenes. Give each scene an event, goal, obstacle, turning_point, and acting_tasks "
         "(a dictionary from character ID to observable tactic, including what the eyes attend to). "
         "Every scene must change the situation; do not repeat the same action in successive scenes.\n"
+        "Write what a camera can see and hear, not only what the scene means. The summary "
+        "names concrete physical events in order (who does what to whom or with what), never "
+        "only an emotion or theme. setting gives time of day, weather and light. blocking says "
+        "where each character is and what they are holding or doing when the scene opens; it "
+        "must follow from how the previous scene ended unless time or place jumps. dialogue "
+        "lists the scene's spoken lines in order as {character_id, line}: the exact words, "
+        "short enough to say in a few seconds each, in the film's language. Give a scene "
+        "where people talk real lines, not a description of what they discuss; use an empty "
+        "list for a wordless scene or when the film has no dialogue.\n"
         'Respond with JSON only: {"scenes": [{"id": str, "slug": str, "title": str, '
         '"summary": str, "location_id": str, "character_ids": [str, ...], '
-        '"event": str, "goal": str, "obstacle": str, "turning_point": str, "acting_tasks": {str: str}}]}.'
+        '"event": str, "goal": str, "obstacle": str, "turning_point": str, "acting_tasks": {str: str}, '
+        '"setting": str, "blocking": str, "dialogue": [{"character_id": str, "line": str}]}]}.'
     )
 
     _ASSETS_FIRST_ADDENDUM = (
@@ -198,6 +208,17 @@ class CinematographerAgent(Agent):
         "the scene carries over_budget_notice, a prior attempt at this same scene blew well "
         "past budget; read it and correct by merging shots, not by trimming actions out of the "
         "story. "
+        "The scene carries setting, blocking and dialogue: plan from them. Every dialogue line "
+        "is said in exactly one shot, in order: put its exact words in that shot's spoken_line "
+        "and the speaker's character id in speaker_id; a shot with no line has spoken_line \"\" "
+        "and speaker_id \"\". Never paraphrase or summarise a line. A shot's description and "
+        "action name the concrete physical event (hands, objects, where bodies move), never "
+        "only a mood. "
+        "If the user message carries previous_scene_ending, it is how the previous scene's "
+        "last shot left the characters and props: this scene's first shot picks up from it, "
+        "so its entry_state agrees with that exit_state for every shared key, unless its "
+        "transition is ellipsis (a time or place jump, which the shot's action must make "
+        "visible). If it carries next_scene, end this scene so that scene can follow. "
         "Use identical labels when a state is unchanged. Adjacent shots in a scene must agree on shared "
         "exit/entry keys unless an explicit ellipsis advances time. A cut changes framing, not physical "
         "facts. Vary shot size with a story reason; carry prop ownership and physical condition. "
@@ -219,6 +240,7 @@ class CinematographerAgent(Agent):
         '"entry_state": {str: str}, "exit_state": {str: str}, "screen_direction": str, '
         '"audio_intent": str, "transition": "cut"|"continuous"|"ellipsis", '
         '"beats": [{"start_s": number, "end_s": number, "action": str}], "cut_reason": str, '
+        '"spoken_line": str, "speaker_id": str, '
         '"cinematic_spec": {"camera": {"shot_scale_start": str, "shot_scale_end": str, "angle": str, '
         '"movement_type": str, "movement_speed": str, "movement_motivation": str, "lens_mm": number}, '
         '"focus": {"mode": str, "rack_from": str, "rack_to": str}, '
@@ -249,8 +271,23 @@ class CinematographerAgent(Agent):
                 "If a beat feels shorter than 5s", f"If a beat feels shorter than {min_shot_s:g}s"
             )
 
-    def build_user(self, *, scene: dict[str, Any]) -> str:
-        return json.dumps({"scene": scene, "technique_catalogue": self._CATALOGUE}, indent=2)
+    def build_user(
+        self,
+        *,
+        scene: dict[str, Any],
+        previous_scene_ending: dict[str, Any] | None = None,
+        next_scene: dict[str, Any] | None = None,
+    ) -> str:
+        data: dict[str, Any] = {"scene": scene}
+        # Each scene is planned on its own call, so without these the first
+        # shot of every scene starts from nothing: no idea where the last
+        # scene left the characters, or what this scene must lead into.
+        if previous_scene_ending is not None:
+            data["previous_scene_ending"] = previous_scene_ending
+        if next_scene is not None:
+            data["next_scene"] = next_scene
+        data["technique_catalogue"] = self._CATALOGUE
+        return json.dumps(data, indent=2)
 
 
 DETAIL_LEVELS: dict[str, dict[str, Any]] = {
@@ -302,6 +339,11 @@ def _build_prompter_system_prompt(detail: str) -> str:
         "When context includes cinematic_direction, it is the already-compiled camera, lens, focus and "
         "lighting direction for this shot — reflect it in substance rather than inventing your own; only "
         "the physical movement itself and its wording are yours to write.",
+        "If the shot has a spoken_line, the character named by speaker_id says exactly those "
+        "words on camera, with lips moving in sync: quote the words in the prompt and name the "
+        "speech as native audio. Never paraphrase, translate or add lines. A shot with no "
+        "spoken_line has no dialogue. When previous_shot is in the same scene or the transition "
+        "is continuous, open from where its exit_state left the characters and props.",
         "",
     ]
     if level["layered"]:

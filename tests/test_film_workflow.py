@@ -371,6 +371,11 @@ def test_extensions_use_trimmed_boundaries_and_correct_anchor_positions(setup, m
         assert result.status_code==200,result.text
         boundary=result.json()
         assert boundary['anchor_position']==position
+        from moviecrew.portal.film_enhance import neighbour_suggestion
+        suggestion=neighbour_suggestion(s.project,source.get('shot_id'),direction)
+        assert {k:boundary.get(k) for k in suggestion}==suggestion
+        # The first planned shot: Extend after suggests the second, before has nothing.
+        assert bool(boundary.get('suggested_prompt'))==(direction=='after')
         assert not calls  # Boundary preparation must never start paid work.
         frame=next(v for v in s.versions if v.version_id==boundary['frame_id'])
         if direction=='after':

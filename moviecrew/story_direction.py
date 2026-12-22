@@ -23,6 +23,12 @@ def check_sequence(shots, order, *, strict=True):
                 flags.append(ContinuityFlag(sid, 'warning', message))
             if previous.action.strip().casefold()==shot.action.strip().casefold():
                 flags.append(ContinuityFlag(sid,'warning','Adjacent shots repeat the same action. Check that this is intentional coverage, not a repeated event.'))
+        elif previous and previous.story_contract_version and shot.story_contract_version and shot.transition!='ellipsis':
+            # Across a scene boundary a change can be a deliberate jump the
+            # plan forgot to mark, so this only ever warns.
+            contradictions = [key for key in shot.entry_state if key in previous.exit_state and previous.exit_state[key]!=shot.entry_state[key]]
+            if contradictions:
+                flags.append(ContinuityFlag(sid, 'warning', f'{previous.id} → {sid}: this scene opens with {", ".join(contradictions)} different from how the previous scene ended. Mark it as a time jump or make the first shot pick up from there.'))
         previous = shot
     return flags
 
