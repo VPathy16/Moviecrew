@@ -1737,6 +1737,8 @@ from .film_enhance import router as enhance_router
 app.include_router(enhance_router)
 from .film_layers import router as layers_router
 app.include_router(layers_router)
+from .cinematic import router as cinematic_router
+app.include_router(cinematic_router)
 
 from .director_review import router as director_router
 app.include_router(director_router)

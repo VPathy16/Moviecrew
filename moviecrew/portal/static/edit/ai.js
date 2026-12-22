@@ -92,6 +92,7 @@ export function createAiTools({ project, getSequence, getItem, describe, loadVid
     refsBox: $('ai-refs-box'), refs: $('ai-refs'), motionBox: $('ai-motion-box'), motion: $('ai-motion'),
     startBox: $('ai-start-box'), start: $('ai-start'), draw: $('ai-draw'),
     promptBox: $('ai-prompt-box'), promptLabel: $('ai-prompt-label'), prompt: $('ai-prompt'),
+    polish: $('ai-polish'), polishGo: $('ai-polish-go'), polishUndo: $('ai-polish-undo'), polishState: $('ai-polish-state'),
     generate: $('ai-generate'), model: $('ai-model'), seconds: $('ai-seconds'), resolution: $('ai-resolution'), ratio: $('ai-ratio'),
     audioBox: $('ai-audio-box'), audio: $('ai-audio'), countBox: $('ai-count-box'), count: $('ai-count'),
     upscale: $('ai-upscale'), factor: $('ai-factor'), mode: $('ai-mode'),
@@ -180,7 +181,15 @@ export function createAiTools({ project, getSequence, getItem, describe, loadVid
     el.promptBox.hidden = tool === 'upscale';
     el.promptLabel.textContent = tool === 'expand' ? 'What the new edges show' : tool === 'regenerate' || tool === 'new-clip' ? 'The shot' : 'What happens';
     el.prompt.value = '';
+    el.prompt.readOnly = false;
+    el.prompt.rows = 3;
     el.prompt.placeholder = spec.placeholder || '';
+    el.polish.hidden = true;
+    el.polishGo.onclick = null;
+    el.polishGo.disabled = false;
+    el.polishUndo.onclick = null;
+    el.polishUndo.hidden = true;
+    el.polishState.textContent = '';
     el.generate.hidden = tool === 'expand' || tool === 'upscale';
     el.audioBox.hidden = el.generate.hidden;
     el.countBox.hidden = el.generate.hidden;
@@ -623,6 +632,48 @@ export function createAiTools({ project, getSequence, getItem, describe, loadVid
       }
     }
     if (tool === 'extend-after' || tool === 'extend-before') await keepFaces();
+    // Make it cinematic: the story model rewrites the rough description as a
+    // proper shot (camera, lens, light, mood) in the film's style. Text only:
+    // the person reads it, edits it or undoes it before anything is paid for.
+    let typed = null;
+    el.polish.hidden = false;
+    el.polishGo.onclick = async () => {
+      const text = el.prompt.value.trim();
+      if (!text) {
+        note('Write a rough idea first, then make it cinematic.', 'warning');
+        el.prompt.focus();
+        return;
+      }
+      el.polishGo.disabled = true;
+      el.prompt.readOnly = true;
+      el.polishState.textContent = 'Rewriting as a cinematic shot…';
+      try {
+        const made = await call('/cinematic-prompt', {
+          prompt: text, tool, reference_ids: tool === 'new-clip' ? pickedRefs() : [], motion_copied: !!motionClip(),
+          duration_s: Number(el.seconds.value) || undefined, aspect_ratio: el.ratio.value || undefined,
+        });
+        if (!alive()) return;
+        if (typed === null) typed = el.prompt.value;
+        el.prompt.value = made.prompt;
+        el.prompt.rows = 6;
+        el.polishUndo.hidden = false;
+        el.polishState.textContent = 'Rewritten. Edit it, press again for another take, or undo.';
+        el.prompt.oninput?.();
+      } catch (error) {
+        if (alive()) el.polishState.textContent = error.message;
+      } finally {
+        el.polishGo.disabled = false;
+        el.prompt.readOnly = false;
+      }
+    };
+    el.polishUndo.onclick = () => {
+      if (typed === null) return;
+      el.prompt.value = typed;
+      typed = null;
+      el.polishUndo.hidden = true;
+      el.polishState.textContent = '';
+      el.prompt.oninput?.();
+    };
     let timer = null;
     el.model.onchange = sync;
     for (const control of [el.seconds, el.resolution, el.ratio, el.audio]) control.onchange = changed;
