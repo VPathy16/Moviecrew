@@ -273,3 +273,11 @@ def test_extensions_can_keep_faces_on_model():
     for needed in ('id="ai-faces"', 'id="ai-face-refs"', 'id="ai-faces-match"', 'id="ai-faces-undo"'):
         assert needed in page
     assert "'/match-faces'" in script
+
+
+def test_several_versions_can_be_made_at_once():
+    """One AI request can make up to three versions; once one is used, the others join that clip as takes."""
+    page = (EDIT_DIR / 'index.html').read_text()
+    script = (EDIT_DIR / 'ai.js').read_text()
+    assert 'id="ai-count"' in page and 'id="ai-count-box"' in page
+    assert 'placeSiblings' in script and 'Add as another take' in script

@@ -93,7 +93,7 @@ export function createAiTools({ project, getSequence, getItem, describe, loadVid
     startBox: $('ai-start-box'), start: $('ai-start'), draw: $('ai-draw'),
     promptBox: $('ai-prompt-box'), promptLabel: $('ai-prompt-label'), prompt: $('ai-prompt'),
     generate: $('ai-generate'), model: $('ai-model'), seconds: $('ai-seconds'), resolution: $('ai-resolution'), ratio: $('ai-ratio'),
-    audioBox: $('ai-audio-box'), audio: $('ai-audio'),
+    audioBox: $('ai-audio-box'), audio: $('ai-audio'), countBox: $('ai-count-box'), count: $('ai-count'),
     upscale: $('ai-upscale'), factor: $('ai-factor'), mode: $('ai-mode'),
     keepBox: $('ai-keep-box'), keep: $('ai-keep'),
     faces: $('ai-faces'), faceRefs: $('ai-face-refs'), facesState: $('ai-faces-state'), facesMatch: $('ai-faces-match'), facesUndo: $('ai-faces-undo'),
@@ -183,6 +183,8 @@ export function createAiTools({ project, getSequence, getItem, describe, loadVid
     el.prompt.placeholder = spec.placeholder || '';
     el.generate.hidden = tool === 'expand' || tool === 'upscale';
     el.audioBox.hidden = el.generate.hidden;
+    el.countBox.hidden = el.generate.hidden;
+    el.count.value = '1';
     el.upscale.hidden = tool !== 'upscale';
     el.keepBox.hidden = tool !== 'expand';
     el.keep.checked = true;
@@ -190,7 +192,7 @@ export function createAiTools({ project, getSequence, getItem, describe, loadVid
     el.factor.value = '2';
     el.mode.value = '0';
     for (const select of [el.model, el.seconds, el.resolution, el.ratio]) select.replaceChildren();
-    for (const control of [el.model, el.seconds, el.resolution, el.ratio, el.audio]) control.onchange = null;
+    for (const control of [el.model, el.seconds, el.resolution, el.ratio, el.audio, el.count]) control.onchange = null;
     el.prompt.oninput = null;
     note('Getting things ready…');
   }
@@ -470,7 +472,9 @@ export function createAiTools({ project, getSequence, getItem, describe, loadVid
       try {
         const result = await call('/video-estimate', body());
         if (token !== version || !alive()) return;
-        note(result.offline ? 'Offline preview · no charge' : result.cost == null ? 'Paid generation · no estimate available' : `About $${Number(result.cost).toFixed(2)} to make`);
+        const count = Number(el.count.value) || 1;
+        const each = count > 1 ? ` each · ${count} versions, about $${(Number(result.cost) * count).toFixed(2)} in all` : ' to make';
+        note(result.offline ? 'Offline preview · no charge' : result.cost == null ? 'Paid generation · no estimate available' : `About $${Number(result.cost).toFixed(2)}${each}`);
         el.submit.disabled = false;
       } catch (error) {
         if (token === version && alive()) note(error.message, 'error');
@@ -609,13 +613,19 @@ export function createAiTools({ project, getSequence, getItem, describe, loadVid
     let timer = null;
     el.model.onchange = sync;
     for (const control of [el.seconds, el.resolution, el.ratio, el.audio]) control.onchange = changed;
+    el.count.onchange = () => estimate(); // the same request ids: only the price shown changes
     el.prompt.oninput = () => {
       version += 1;
       el.submit.disabled = true;
       clearTimeout(timer);
       timer = setTimeout(changed, 350);
     };
-    current = { tool, clipId: clip?.id ?? null, otherClipId: next && tool === 'connect' ? next.id : null, send: () => call('/videos', body()) };
+    // Version 1 keeps the dialog's request id (a retry finds it); each extra version is a request of its own.
+    current = {
+      tool, clipId: clip?.id ?? null, otherClipId: next && tool === 'connect' ? next.id : null,
+      count: () => Number(el.count.value) || 1,
+      send: (n = 0) => call('/videos', n ? { ...body(), request_id: crypto.randomUUID() } : body()),
+    };
     sync();
     el.prompt.focus();
   }
@@ -627,11 +637,27 @@ export function createAiTools({ project, getSequence, getItem, describe, loadVid
     el.submit.disabled = true;
     note('Starting…');
     try {
-      const item = await job.send();
+      const count = job.count ? job.count() : 1;
       const sequence = getSequence();
       const clip = sequence.primary.find((entry) => entry.id === job.clipId);
       const name = job.tool === 'new-clip' ? (clip ? `after ${describe(clip).name}` : 'at the end') : clip ? describe(clip).name : 'Clip';
-      addJob({ id: item.id, tool: job.tool, clipId: job.clipId, otherClipId: job.otherClipId || null, name, status: 'working', error: '' });
+      let group = null;
+      for (let n = 0; n < count; n += 1) {
+        if (n) note(`Starting version ${n + 1} of ${count}…`);
+        let item = null;
+        try {
+          item = await job.send(n);
+        } catch (error) {
+          if (!n) throw error;
+          setStatus(`Started ${n} of ${count} versions. The next one was refused: ${error.message}`, 'warning');
+          break;
+        }
+        group ??= item.id;
+        addJob({
+          id: item.id, tool: job.tool, clipId: job.clipId, otherClipId: job.otherClipId || null, status: 'working', error: '',
+          name: count > 1 ? `version ${n + 1} of ${count} · ${name}` : name, ...(count > 1 ? { group } : {}),
+        });
+      }
       dialog.close();
       setStatus(`${TOOLS[job.tool].working}… Your film stays as it is until you use the result.`);
     } catch (error) {
@@ -696,9 +722,35 @@ export function createAiTools({ project, getSequence, getItem, describe, loadVid
         const use = document.createElement('button');
         use.type = 'button';
         use.className = 'ai-job-use';
-        use.textContent = spec.use;
+        use.textContent = job.placedClipId ? 'Add as another take' : spec.use;
+        use.title = job.placedClipId ? 'Keeps the version you used; switch takes with Y' : '';
         use.addEventListener('click', () => useResult(job));
         actions.append(use);
+        const url = getItem(job.id)?.video_url;
+        if (url) {
+          const preview = document.createElement('button');
+          preview.type = 'button';
+          preview.className = 'ai-job-dismiss';
+          preview.textContent = 'Preview';
+          preview.setAttribute('aria-expanded', 'false');
+          preview.addEventListener('click', () => {
+            const open = li.querySelector('video');
+            if (open) {
+              open.remove();
+              preview.setAttribute('aria-expanded', 'false');
+              return;
+            }
+            const video = document.createElement('video');
+            video.className = 'ai-job-preview';
+            video.src = url;
+            video.controls = true;
+            video.autoplay = true;
+            video.playsInline = true;
+            li.insertBefore(video, actions);
+            preview.setAttribute('aria-expanded', 'true');
+          });
+          actions.append(preview);
+        }
       }
       if (job.status !== 'working') {
         const dismiss = document.createElement('button');
@@ -751,6 +803,13 @@ export function createAiTools({ project, getSequence, getItem, describe, loadVid
     }, POLL_MS);
   }
 
+  // Once one version is in the film, the others become takes of that clip.
+  function placeSiblings(job, clipId) {
+    if (!job.group) return;
+    for (const other of jobs) if (other.group === job.group && other.id !== job.id) other.placedClipId = clipId;
+    remember();
+  }
+
   async function useResult(job) {
     const frames = framesFor(job.id);
     if (!frames) return;
@@ -762,6 +821,18 @@ export function createAiTools({ project, getSequence, getItem, describe, loadVid
       const outcome = await edit([{ op: 'insert_clip', index: index < 0 ? sequence.primary.length : index + 1, clip: fresh }], 'Insert new clip');
       if (outcome.ok) {
         select(fresh.id);
+        placeSiblings(job, fresh.id);
+        dropJob(job.id);
+      }
+      return;
+    }
+    // Another version of one already in the film: it joins that clip as a take.
+    const placed = job.placedClipId ? sequence.primary.find((clip) => clip.id === job.placedClipId) : null;
+    if (placed) {
+      const outcome = await edit([{ op: 'add_take', clip_id: placed.id, take: { media_id: job.id, source_in: 0, source_out: frames } }], 'Add another version');
+      if (outcome.ok) {
+        select(placed.id);
+        setStatus(`Added as take ${placed.takes.length + 1}. Press Y to switch between versions.`);
         dropJob(job.id);
       }
       return;
@@ -783,7 +854,10 @@ export function createAiTools({ project, getSequence, getItem, describe, loadVid
       const fresh = { id: newId(), takes: [{ media_id: job.id, source_in: 0, source_out: frames }], active: 0, mute: false, gain_db: 0 };
       const at = job.tool === 'extend-before' ? index : index + 1;
       outcome = await edit([{ op: 'insert_clip', index: at, clip: fresh }], job.tool === 'connect' ? 'Insert bridge' : 'Insert extension');
-      if (outcome.ok) select(fresh.id);
+      if (outcome.ok) {
+        select(fresh.id);
+        placeSiblings(job, fresh.id);
+      }
     }
     if (outcome.ok) dropJob(job.id);
   }
