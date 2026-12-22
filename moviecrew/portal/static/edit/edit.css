@@ -287,6 +287,11 @@ button.play.is-playing .when-paused{display:none}
 .ai-ref:has(input:checked) img{border-color:var(--ink);box-shadow:0 0 0 3px var(--grape-soft)}
 .ai-ref:has(input:checked){color:var(--text)}
 .ai-ref:has(input:focus-visible) img{outline:2px solid var(--ink);outline-offset:2px}
+.ai-faces{border:1px solid var(--line-strong);border-radius:12px;padding:8px 12px;display:grid;gap:8px}
+.ai-faces summary{cursor:pointer;font-size:12.5px;font-weight:700;color:var(--muted)}
+.ai-faces summary small{font-weight:650;color:var(--text);margin-left:6px}
+.ai-faces p{margin:0;font-size:12.5px;color:var(--muted)}
+.ai-faces-actions{display:flex;gap:8px;flex-wrap:wrap}
 .ai-start{display:grid;grid-template-columns:1fr auto;gap:10px;align-items:end}
 .ai-row{display:grid;grid-template-columns:2fr 1fr 1fr 1fr;gap:10px}
 #ai-upscale{grid-template-columns:1fr 2fr}

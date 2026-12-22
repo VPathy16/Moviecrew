@@ -262,6 +262,15 @@
         <div id="ai-refs" class="ai-refs"></div>
       </fieldset>
       <label id="ai-motion-box" class="ai-field" hidden title="The new clip copies this clip’s movement, timing and camera, with your characters in it"><span>Copy motion from</span><select id="ai-motion"></select></label>
+      <details id="ai-faces" class="ai-faces" hidden>
+        <summary>Keep faces on model <small id="ai-faces-state"></small></summary>
+        <p>After many extends, faces and clothes drift. This redraws the frame above with the shot’s image model so the people match the characters you tick (one paid picture). The new clip then starts from the redrawn frame.</p>
+        <div id="ai-face-refs" class="ai-refs"></div>
+        <div class="ai-faces-actions">
+          <button type="button" id="ai-faces-match" class="ai-button">Match faces</button>
+          <button type="button" id="ai-faces-undo" class="ai-button" hidden>Use the original frame</button>
+        </div>
+      </details>
       <div id="ai-start-box" class="ai-start" hidden>
         <label class="ai-field"><span>Starts on</span><select id="ai-start"></select></label>
         <button type="button" id="ai-draw" class="ai-button" title="Draws the moment before, from this clip’s first frame and your description">Draw one with AI</button>

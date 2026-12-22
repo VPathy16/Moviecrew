@@ -383,39 +383,86 @@ def lead_in_start(project: str, req: LeadInStart):
     a start. This makes one with the shot's own image model (paid unless that
     is the offline preview), using the boundary as the reference image.
     """
-    from ..studio import StoryboardFrame
-    from .. import projects, image_studio
-    from .app import _OPENROUTER_KEY_ENV
     s = f.session(project)
     boundary = next((v for v in s.versions if v.version_id == req.boundary_id and v.status == 'ok' and v.image_path), None)
     if boundary is None or (boundary.settings.get('extension') or {}).get('direction') != 'before' or not Path(boundary.image_path).is_file():
         raise HTTPException(400, 'Open Extend before on a clip again, then draw its starting picture')
-    settings = s.image_settings.get(boundary.shot_id) or {}
-    model = settings.get('model') or getattr(s.image_provider, 'model', '') or 'offline'
-    options = settings.get('options') or {}
-    refs = [{'id': 'boundary', 'path': boundary.image_path}]
+    return _draw_frame(project, s, boundary, [{'id': 'boundary', 'path': boundary.image_path}],
+                       LEAD_IN_PROMPT.format(prompt=req.prompt.strip()), req.prompt.strip(),
+                       {'lead_in_for': boundary.version_id},
+                       'The image service could not draw this picture. Try again or pick one instead.')
+
+
+class MatchFaces(BaseModel):
+    boundary_id: str
+    reference_ids: list[str] = Field(min_length=1, max_length=8)
+
+
+MATCH_FACES_PROMPT = ('Redraw the first reference image exactly: the same framing, camera angle, setting, lighting, '
+                      'colour, poses, positions and expressions. Change only the people so their faces, hair, build '
+                      'and clothes match the character reference images that follow. Keep it a single film still with '
+                      'no text, borders or extra people.')
+
+
+@router.post('/api/projects/{project}/match-faces')
+def match_faces(project: str, req: MatchFaces):
+    """Redraw an extension's boundary frame so its people match the character references.
+
+    A film built from many extensions drifts: each clip only sees the last
+    frame of the one before, so faces and clothes wander. Video providers
+    ignore character references once a frame is pinned, so the fix happens on
+    the frame itself, with the shot's image model (one paid picture). The new
+    frame keeps the boundary's extension settings, so it is used in its place
+    as the clip's first (or, for Extend before, last) frame.
+    """
+    s = f.session(project)
+    boundary = next((v for v in s.versions if v.version_id == req.boundary_id and v.status == 'ok' and v.image_path), None)
+    if boundary is None or not boundary.settings.get('extension') or not Path(boundary.image_path).is_file():
+        raise HTTPException(400, 'Open Extend on a clip again, then match the faces')
+    by_id = {r['id']: r for r in s.image_references}
+    if len(set(req.reference_ids)) != len(req.reference_ids) or any(
+            r not in by_id or not Path(by_id[r]['path']).is_file() for r in req.reference_ids):
+        raise HTTPException(400, 'Choose character references belonging to this film')
+    refs = [{'id': 'boundary', 'path': boundary.image_path}, *({'id': r, 'path': by_id[r]['path']} for r in req.reference_ids)]
+    settings = {key: value for key, value in boundary.settings.items() if key in ('extension', 'boundary_time_s')}
+    settings['faces_matched_from'] = boundary.version_id
+    settings['faces_reference_ids'] = list(req.reference_ids)
+    return _draw_frame(project, s, boundary, refs, MATCH_FACES_PROMPT, 'Match faces to the character references',
+                       settings, 'The image service could not redraw this frame. Try again, or extend without it.')
+
+
+def _draw_frame(project, s, boundary, refs, prompt, label, settings, failure):
+    """One picture from the shot's image model (offline stand-in without a key), saved as a new version."""
+    from ..studio import StoryboardFrame
+    from .. import projects, image_studio
+    from .app import _OPENROUTER_KEY_ENV, image_reference_limit
+    image = s.image_settings.get(boundary.shot_id) or {}
+    model = image.get('model') or getattr(s.image_provider, 'model', '') or 'offline'
+    options = image.get('options') or {}
     if model in ('offline', 'MockImageProvider') or not os.environ.get(_OPENROUTER_KEY_ENV):
         provider = image_studio.OfflineStudioProvider({}, refs)
         model = 'offline'
     else:
         try:
             endpoint = image_studio.choose_endpoint(image_studio.endpoints(model), options, True)
+            limit = image_reference_limit(model, options)
         except ValueError:
             raise HTTPException(400, 'This shot’s image model cannot work from a picture. Choose another image model for the shot in the studio.')
         except Exception:
             raise HTTPException(502, 'Could not reach the image service. Try again.')
+        if len(refs) > limit:
+            raise HTTPException(400, f'This shot’s image model takes {limit} pictures at most, the frame included. Tick fewer characters.')
         provider = image_studio.StudioImageProvider(model=model, options=options, references=refs, endpoint=endpoint)
     if not s.image_lock.acquire(blocking=False):
         raise HTTPException(409, 'An image is already being made for this film. Try again in a moment.')
     try:
-        raw = provider.generate(LEAD_IN_PROMPT.format(prompt=req.prompt.strip()), boundary.shot_id)
+        raw = provider.generate(prompt, boundary.shot_id)
     except Exception:
-        raise HTTPException(502, 'The image service could not draw this picture. Try again or pick one instead.')
+        raise HTTPException(502, failure)
     finally:
         s.image_lock.release()
-    frame = StoryboardFrame(shot_id=boundary.shot_id, prompt_used=req.prompt.strip(), status='ok', model=model,
-                            settings={'lead_in_for': boundary.version_id},
-                            cost_usd=getattr(provider, 'last_cost', None))
+    frame = StoryboardFrame(shot_id=boundary.shot_id, prompt_used=label, status='ok', model=model,
+                            settings=settings, cost_usd=getattr(provider, 'last_cost', None))
     dest = f.folder(project)
     dest.mkdir(parents=True, exist_ok=True)
     path = dest / (frame.version_id + '.png')
@@ -438,4 +485,6 @@ def lead_in_start(project: str, req: LeadInStart):
         s.versions.append(frame)
         projects.save(s)
     return {'frame_id': frame.version_id, 'shot_id': frame.shot_id, 'offline': model == 'offline',
-            'cost': frame.cost_usd, 'image_url': f"/api/projects/{project}/versions/{frame.version_id}/image"}
+            'cost': frame.cost_usd, 'image_url': f"/api/projects/{project}/versions/{frame.version_id}/image",
+            **({'anchor_position': 'last_frame' if settings['extension']['direction'] == 'before' else 'first_frame'}
+               if settings.get('extension') else {})}

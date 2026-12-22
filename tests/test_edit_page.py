@@ -264,3 +264,12 @@ def test_a_new_clip_can_copy_the_motion_of_a_timeline_clip():
     assert 'motion_of: motion' in script
     # Only models that take a reference video can copy motion.
     assert 'model.camera_reference' in script
+
+
+def test_extensions_can_keep_faces_on_model():
+    """Extend before/after can redraw the boundary frame so its people match the character references."""
+    page = (EDIT_DIR / 'index.html').read_text()
+    script = (EDIT_DIR / 'ai.js').read_text()
+    for needed in ('id="ai-faces"', 'id="ai-face-refs"', 'id="ai-faces-match"', 'id="ai-faces-undo"'):
+        assert needed in page
+    assert "'/match-faces'" in script

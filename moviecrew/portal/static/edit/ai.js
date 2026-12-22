@@ -96,6 +96,7 @@ export function createAiTools({ project, getSequence, getItem, describe, loadVid
     audioBox: $('ai-audio-box'), audio: $('ai-audio'),
     upscale: $('ai-upscale'), factor: $('ai-factor'), mode: $('ai-mode'),
     keepBox: $('ai-keep-box'), keep: $('ai-keep'),
+    faces: $('ai-faces'), faceRefs: $('ai-face-refs'), facesState: $('ai-faces-state'), facesMatch: $('ai-faces-match'), facesUndo: $('ai-faces-undo'),
     note: $('ai-note'), submit: $('ai-submit'), cancel: $('ai-cancel'), form: $('ai-form'),
     tray: $('ai-jobs'), list: $('ai-job-list'),
   };
@@ -162,6 +163,14 @@ export function createAiTools({ project, getSequence, getItem, describe, loadVid
     el.start.replaceChildren();
     el.refsBox.hidden = true;
     el.refs.replaceChildren();
+    el.faces.hidden = true;
+    el.faces.open = false;
+    el.faceRefs.replaceChildren();
+    el.facesState.textContent = '';
+    el.facesMatch.onclick = null;
+    el.facesMatch.disabled = false;
+    el.facesUndo.onclick = null;
+    el.facesUndo.hidden = true;
     el.motionBox.hidden = true;
     el.motion.replaceChildren();
     el.motion.onchange = null;
@@ -294,8 +303,8 @@ export function createAiTools({ project, getSequence, getItem, describe, loadVid
     return { refs, shotId, picked: picked.filter((id) => known.has(id)) };
   }
 
-  function showRefs(setup, onChange) {
-    el.refsBox.hidden = false;
+  function showRefs(setup, onChange, into = el.refs) {
+    if (into === el.refs) el.refsBox.hidden = false;
     for (const ref of setup.refs) {
       const label = document.createElement('label');
       label.className = 'ai-ref';
@@ -311,11 +320,11 @@ export function createAiTools({ project, getSequence, getItem, describe, loadVid
       const name = document.createElement('span');
       name.textContent = ref.name || 'Reference';
       label.append(box, img, name);
-      el.refs.append(label);
+      into.append(label);
     }
   }
 
-  const pickedRefs = () => [...el.refs.querySelectorAll('input:checked')].map((box) => box.value);
+  const pickedRefs = (from = el.refs) => [...from.querySelectorAll('input:checked')].map((box) => box.value);
 
   async function prepareGenerate(tool, clip, next, alive) {
     const source = clip ? span(clip) : null;
@@ -533,6 +542,47 @@ export function createAiTools({ project, getSequence, getItem, describe, loadVid
         }
       };
     }
+    // Keep faces on model: redraw the boundary frame so its people match the
+    // character references, then extend from the redrawn frame instead.
+    // Providers ignore references once a frame is pinned, so this is the only
+    // way the characters reach an extension.
+    async function keepFaces() {
+      const setup = await characterSetup(item).catch(() => null);
+      if (!setup || !alive()) return;
+      const original = boundary;
+      const frame = tool === 'extend-before' ? { img: el.frameB, label: el.frameBLabel, text: 'Ends on this frame' } : { img: el.frameA, label: el.frameALabel, text: 'Starts on this frame' };
+      const use = (picked, matched) => {
+        boundary = picked;
+        frame.img.src = picked.image_url;
+        frame.label.textContent = matched ? `${frame.text} · faces matched` : frame.text;
+        el.facesState.textContent = matched ? '· faces matched' : '';
+        el.facesUndo.hidden = !matched;
+        changed();
+      };
+      el.faces.hidden = false;
+      showRefs(setup, () => {}, el.faceRefs);
+      el.facesUndo.onclick = () => use(original, false);
+      el.facesMatch.onclick = async () => {
+        const ids = pickedRefs(el.faceRefs);
+        if (!ids.length) {
+          note('Tick the characters whose faces should match.', 'warning');
+          return;
+        }
+        el.facesMatch.disabled = true;
+        el.submit.disabled = true;
+        version += 1; // an estimate still in flight is for the old frame
+        note(available.offline ? 'Redrawing an offline placeholder…' : 'Redrawing the frame with this shot’s image model. This is a paid picture.');
+        try {
+          const made = await call('/match-faces', { boundary_id: original.frame_id, reference_ids: ids });
+          if (!alive()) return;
+          use({ ...original, ...made }, true);
+        } catch (error) {
+          if (alive()) note(error.message, 'error');
+        } finally {
+          el.facesMatch.disabled = false;
+        }
+      };
+    }
     if (tool === 'new-clip') {
       showRefs(cast, changed);
       if (motionClips.length) {
@@ -555,6 +605,7 @@ export function createAiTools({ project, getSequence, getItem, describe, loadVid
         };
       }
     }
+    if (tool === 'extend-after' || tool === 'extend-before') await keepFaces();
     let timer = null;
     el.model.onchange = sync;
     for (const control of [el.seconds, el.resolution, el.ratio, el.audio]) control.onchange = changed;
