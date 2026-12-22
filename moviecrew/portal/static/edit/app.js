@@ -9,6 +9,8 @@ import {
   lastFrame,
   newClip,
   nextCut,
+  fadeLevel,
+  scenes,
   previousCut,
   primaryMediaIds,
 } from './model.js';
@@ -544,6 +546,31 @@ async function startEditor(project) {
   transport.on('waiting', () => setStatus('Playback paused: the next clip is still being prepared.', 'warning'));
   transport.on('playhead', () => {
     $('blade').disabled = !store.sequence || !bladeTarget(store.sequence, transport.playhead);
+    // Fades through black are previewed with a veil over the picture.
+    $('viewer-veil').style.opacity = store.sequence ? String(fadeLevel(store.sequence, transport.playhead)) : '0';
+  });
+
+  // ---- scene markers: a list to jump between them ----------------------------------------
+  const sceneJump = $('scene-jump');
+  function renderSceneJump() {
+    const list = store.sequence ? scenes(store.sequence) : [];
+    sceneJump.hidden = !list.length;
+    sceneJump.replaceChildren();
+    const title = document.createElement('option');
+    title.value = '';
+    title.textContent = `Scenes (${list.length})`;
+    sceneJump.append(title);
+    list.forEach((scene, index) => {
+      const option = document.createElement('option');
+      option.value = String(scene.frame);
+      option.textContent = `${index + 1}. ${scene.name}`;
+      sceneJump.append(option);
+    });
+    sceneJump.value = '';
+  }
+  sceneJump.addEventListener('change', () => {
+    if (sceneJump.value !== '') transport.seek(Number(sceneJump.value));
+    sceneJump.value = '';
   });
 
   // ---- render -------------------------------------------------------------------------------
@@ -554,6 +581,7 @@ async function startEditor(project) {
     requestAnimationFrame(() => {
       renderQueued = false;
       timeline.render();
+      renderSceneJump();
       inspector.render();
       browser.render();
       viewer.refresh();
@@ -620,6 +648,14 @@ async function startEditor(project) {
     stepForward: () => transport.step(1),
     stepBack10: () => transport.step(-10),
     stepForward10: () => transport.step(10),
+    previousScene: () => {
+      const before = scenes(store.sequence).filter((scene) => scene.frame < transport.playhead).pop();
+      transport.seek(before ? before.frame : 0);
+    },
+    nextScene: () => {
+      const after = scenes(store.sequence).find((scene) => scene.frame > transport.playhead);
+      if (after) transport.seek(after.frame);
+    },
     previousCut: () => transport.seek(previousCut(store.sequence, transport.playhead)),
     nextCut: () => transport.seek(nextCut(store.sequence, transport.playhead)),
     home: () => transport.seek(0),

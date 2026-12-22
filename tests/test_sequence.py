@@ -17,6 +17,10 @@ import pytest
 
 from moviecrew.sequence import (
     COMMAND_OPS,
+    set_clip_scene,
+    set_clip_transition,
+    transition_spans,
+    TRANSITION_MAX_FRAMES,
     Canvas,
     Clip,
     FrameRate,
@@ -858,7 +862,8 @@ def test_a_sequence_serialises_to_a_versioned_json_safe_dict():
         "rate": {"num": 24, "den": 1},
         "canvas": {"aspect_ratio": "16:9", "fit": "contain", "resolution": "720p"},
         "primary": [{"id": "a", "takes": [{"media_id": "v1", "source_in": 0, "source_out": 2}],
-                     "active": 0, "mute": False, "gain_db": 0.0}],
+                     "active": 0, "mute": False, "gain_db": 0.0,
+                     "scene": "", "transition": "cut", "transition_frames": 0}],
         "lanes": [{"id": "m", "kind": "music", "name": "m", "clips": [{
             "id": "x", "media_id": "song", "source_in": 0, "source_out": 3, "anchor_id": None, "offset": 0,
             "gain_db": 0.0, "fade_in": 0, "fade_out": 0, "mute": False}]}],
@@ -990,6 +995,9 @@ def _commands():
         ({"op": "remove_take", "clip_id": "T", "index": 0}, lambda s: remove_take(s, "T", 0)),
         ({"op": "set_clip_mute", "clip_id": "A", "mute": True}, lambda s: set_clip_mute(s, "A", True)),
         ({"op": "set_clip_gain", "clip_id": "A", "gain_db": -4.5}, lambda s: set_clip_gain(s, "A", -4.5)),
+        ({"op": "set_clip_scene", "clip_id": "B", "scene": "The tea stall"}, lambda s: set_clip_scene(s, "B", "The tea stall")),
+        ({"op": "set_clip_transition", "clip_id": "B", "transition": "dissolve", "frames": 12},
+         lambda s: set_clip_transition(s, "B", "dissolve", 12)),
         ({"op": "set_canvas", "aspect_ratio": "1:1", "fit": "cover", "resolution": "480p"},
          lambda s: set_canvas(s, "1:1", "cover", "480p")),
         ({"op": "add_lane", "lane": Sequence(lanes=(new_lane,)).to_dict()["lanes"][0]},
@@ -1310,3 +1318,44 @@ def test_the_module_imports_nothing_outside_the_standard_library():
     names = {alias.name.split(".")[0] for node in ast.walk(tree) if isinstance(node, ast.Import) for alias in node.names}
     names |= {node.module.split(".")[0] for node in ast.walk(tree) if isinstance(node, ast.ImportFrom) and node.module}
     assert names <= set(sys.stdlib_module_names) | {"__future__"}
+
+
+def test_scene_markers_and_transitions_round_trip_and_old_clips_still_load():
+    s = set_clip_transition(set_clip_scene(base(), "B", "  Rain  "), "C", "fade", 6)
+    assert s.primary[1].scene == "Rain" and s.primary[2].transition == "fade"
+    assert Sequence.from_dict(s.to_dict()) == s
+    old = s.to_dict()
+    for item in old["primary"]:
+        for key in ("scene", "transition", "transition_frames"):
+            del item[key]
+    assert Sequence.from_dict(old) == base()
+
+
+@pytest.mark.parametrize("kind,frames", [("cut", 4), ("dissolve", 0), ("fade", TRANSITION_MAX_FRAMES + 1), ("wipe", 4)])
+def test_a_transition_needs_a_known_kind_and_a_sensible_length(kind, frames):
+    with pytest.raises(SequenceError):
+        set_clip_transition(base(), "B", kind, frames)
+
+
+def test_a_scene_name_has_a_limit():
+    with pytest.raises(SequenceError):
+        set_clip_scene(base(), "B", "x" * 81)
+
+
+def test_transition_spans_fit_the_clips_and_a_first_dissolve_fades_up():
+    s = set_clip_transition(base(), "A", "dissolve", 8)
+    s = set_clip_transition(s, "C", "fade", 200)
+    spans = transition_spans(s)
+    assert spans[0] == {"fade_in": 8, "fade_out": 0, "dissolve": 0}
+    assert spans[1]["fade_out"] == min(200, s.primary[1].length)
+    assert spans[2]["fade_in"] == min(200, s.primary[2].length)
+    s = set_clip_transition(s, "B", "dissolve", 5)
+    assert transition_spans(s)[1]["dissolve"] == 5
+
+
+def test_a_blade_leaves_the_scene_and_transition_on_the_first_half():
+    s = set_clip_transition(set_clip_scene(base(), "B", "Rain"), "B", "fade", 4)
+    start = clip_start(s, "B")
+    cut = split_clip(s, "B", start + 5, "B2")
+    assert cut.primary[1].scene == "Rain" and cut.primary[1].transition == "fade"
+    assert cut.primary[2].scene == "" and cut.primary[2].transition == "cut"

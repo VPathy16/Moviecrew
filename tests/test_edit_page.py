@@ -288,3 +288,14 @@ def test_a_video_can_be_imported_straight_onto_the_timeline():
     script = (EDIT_DIR / 'import.js').read_text()
     assert 'id="import-video"' in page and 'id="import-file"' in page
     assert '/upload-video' in script
+
+
+def test_clips_can_start_scenes_and_transitions():
+    page = (EDIT_DIR / 'index.html').read_text()
+    inspector = (EDIT_DIR / 'inspector.js').read_text()
+    app = (EDIT_DIR / 'app.js').read_text()
+    assert 'id="scene-jump"' in page and 'id="viewer-veil"' in page
+    assert "op: 'set_clip_scene'" in inspector and "op: 'set_clip_transition'" in inspector
+    assert 'previousScene' in app and 'nextScene' in app and 'fadeLevel' in app
+    # Extensions leave out the frame the film already shows.
+    assert 'seamTake' in (EDIT_DIR / 'ai.js').read_text()

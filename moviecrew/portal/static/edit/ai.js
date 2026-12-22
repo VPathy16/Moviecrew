@@ -803,6 +803,15 @@ export function createAiTools({ project, getSequence, getItem, describe, loadVid
     }, POLL_MS);
   }
 
+  // An extension starts (or, before a clip, ends) on the very frame it was made
+  // from, which the film already shows: leave that frame out so the join
+  // doesn't stutter. A bridge repeats both ends.
+  function seamTake(tool, mediaId, frames) {
+    const head = (tool === 'extend-after' || tool === 'connect') && frames > 2 ? 1 : 0;
+    const tail = (tool === 'extend-before' || tool === 'connect') && frames - head > 2 ? 1 : 0;
+    return { media_id: mediaId, source_in: head, source_out: frames - tail };
+  }
+
   // Once one version is in the film, the others become takes of that clip.
   function placeSiblings(job, clipId) {
     if (!job.group) return;
@@ -829,7 +838,7 @@ export function createAiTools({ project, getSequence, getItem, describe, loadVid
     // Another version of one already in the film: it joins that clip as a take.
     const placed = job.placedClipId ? sequence.primary.find((clip) => clip.id === job.placedClipId) : null;
     if (placed) {
-      const outcome = await edit([{ op: 'add_take', clip_id: placed.id, take: { media_id: job.id, source_in: 0, source_out: frames } }], 'Add another version');
+      const outcome = await edit([{ op: 'add_take', clip_id: placed.id, take: seamTake(job.tool, job.id, frames) }], 'Add another version');
       if (outcome.ok) {
         select(placed.id);
         setStatus(`Added as take ${placed.takes.length + 1}. Press Y to switch between versions.`);
@@ -851,7 +860,7 @@ export function createAiTools({ project, getSequence, getItem, describe, loadVid
       ], 'Use AI take');
       if (outcome.ok) select(clip.id);
     } else {
-      const fresh = { id: newId(), takes: [{ media_id: job.id, source_in: 0, source_out: frames }], active: 0, mute: false, gain_db: 0 };
+      const fresh = { id: newId(), takes: [seamTake(job.tool, job.id, frames)], active: 0, mute: false, gain_db: 0 };
       const at = job.tool === 'extend-before' ? index : index + 1;
       outcome = await edit([{ op: 'insert_clip', index: at, clip: fresh }], job.tool === 'connect' ? 'Insert bridge' : 'Insert extension');
       if (outcome.ok) {

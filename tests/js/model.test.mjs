@@ -238,3 +238,23 @@ function deepFreeze(value) {
   }
   return value;
 }
+
+test('transition spans fit the clips, and fades are previewed as a veil', async () => {
+  const { transitionSpans, fadeLevel, scenes } = await import('../../moviecrew/portal/static/edit/model.js');
+  const clip = (id, frames, extra = {}) => ({ id, takes: [{ media_id: 'm', source_in: 0, source_out: frames }], active: 0, mute: false, gain_db: 0, ...extra });
+  const sequence = { rate: { num: 24, den: 1 }, primary: [
+    clip('a', 24, { transition: 'dissolve', transition_frames: 6 }),
+    clip('b', 24, { scene: 'Rain' }),
+    clip('c', 24, { transition: 'fade', transition_frames: 8, scene: 'Night' }),
+  ] };
+  const spans = transitionSpans(sequence);
+  assert.deepEqual(spans[0], { fade_in: 6, fade_out: 0, dissolve: 0 });
+  assert.equal(spans[1].fade_out, 8);
+  assert.equal(spans[2].fade_in, 8);
+  assert.equal(fadeLevel(sequence, 0), 1);
+  assert.equal(fadeLevel(sequence, 30), 0);
+  assert.equal(fadeLevel(sequence, 47), 1);
+  assert.equal(fadeLevel(sequence, 48), 1);
+  assert.equal(fadeLevel(sequence, 60), 0);
+  assert.deepEqual(scenes(sequence).map((s) => [s.frame, s.name]), [[24, 'Rain'], [48, 'Night']]);
+});

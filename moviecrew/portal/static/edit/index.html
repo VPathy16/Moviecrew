@@ -182,6 +182,7 @@
           <video id="player-b" muted playsinline preload="auto" aria-hidden="true"></video>
           <video id="player-layer" class="layer-player" muted playsinline preload="auto" aria-hidden="true"></video>
           <span id="layer-badge" class="layer-badge" hidden></span>
+          <div id="viewer-veil" class="viewer-veil" aria-hidden="true"></div>
           <div id="viewer-overlay" class="viewer-overlay" hidden>
             <p id="viewer-message" role="status"></p>
             <button type="button" id="viewer-retry" hidden>Retry</button>
@@ -197,6 +198,7 @@
           <button type="button" class="icon" id="step-fwd" aria-label="Forward one frame" title="Forward one frame (→)"><svg aria-hidden="true"><use href="#i-fwd"/></svg></button>
         </div>
         <span id="film-duration" class="film-duration"></span>
+        <select id="scene-jump" class="scene-jump" aria-label="Jump to a scene" title="Jump to a scene (⇧↑ / ⇧↓)" hidden></select>
       </div>
     </section>
 

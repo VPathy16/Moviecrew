@@ -118,7 +118,8 @@ def test_a_legacy_cut_is_migrated_once_and_reads_back_the_same_every_time(setup)
     clip_id = row['clips'][0].pop('id')
     assert row == legacy  # only given the id the old editor would have given it
     assert first['sequence']['primary'] == [{'id': clip_id, 'takes': [{'media_id': media, 'source_in': 6, 'source_out': 36}],
-                                             'active': 0, 'mute': True, 'gain_db': 0.0}]
+                                             'active': 0, 'mute': True, 'gain_db': 0.0,
+                                             'scene': '', 'transition': 'cut', 'transition_frames': 0}]
     assert first['sequence']['rate'] == {'num': 24, 'den': 1} and first['sequence']['canvas']['aspect_ratio'] == '9:16'
     assert first['media'][media] == {'kind': 'video', 'duration_s': 2.0, 'frames': 48, 'width': 64, 'height': 64}
     assert stored_revisions() == [1]
@@ -650,3 +651,32 @@ def test_an_export_item_from_before_sequences_still_renders(setup, sources):
     done = flow.get('film-a', item['id'])
     assert done['status'] == 'complete', done.get('error')
     assert 0.45 < flow.probe(done['path'])[0] < 0.6
+
+
+@needs_ffmpeg
+def test_export_dissolves_and_fades_without_changing_any_clip_length(setup, sources, monkeypatch):
+    client, _, _, tmp = setup
+    monkeypatch.setattr(flow, 'launch', lambda *args: None)
+    a = add_source(tmp, sources/'a24.mp4', 48, (24, 1), True)
+    b = add_source(tmp, sources/'b24.mp4', 48, (24, 1), False)
+    built = post(client, 0, [insert(0, 'c1', a, 0, 24), insert(1, 'c2', b, 0, 24), insert(2, 'c3', a, 0, 24),
+                             {'op': 'set_clip_transition', 'clip_id': 'c2', 'transition': 'dissolve', 'frames': 8},
+                             {'op': 'set_clip_transition', 'clip_id': 'c3', 'transition': 'fade', 'frames': 6}])
+    assert built.status_code == 200, built.text
+    sequence = Sequence.from_dict(built.json()['sequence'])
+    assert duration(sequence) == 72
+    item = export(client)
+    check_timing(item['path'], sequence)
+    luma = center_luma(item['path'])
+    # c1 untouched; c2's head dissolves from a's frames after c1's cut (a[24] = 64) into b.
+    assert abs(luma[23] - (16 + 2 * 23)) <= 1
+    assert abs(luma[24] - 64) <= 6
+    assert 70 < luma[28] < 130
+    assert abs(luma[32] - (120 + 2 * 8)) <= 1
+    # The fade: c2's tail goes to black, c3 comes up from it, then plays as it is.
+    assert abs(luma[41] - (120 + 2 * 17)) <= 1
+    assert luma[47] < 20 and luma[48] < 20
+    assert abs(luma[54] - (16 + 2 * 6)) <= 1
+    # c3's sound fades up from silence.
+    samples = mono_samples(item['path'])
+    assert rms(samples, 48 * 2000, 49 * 2000) < rms(samples, 60 * 2000, 70 * 2000) / 3
