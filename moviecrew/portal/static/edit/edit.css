@@ -437,6 +437,15 @@ button.play.is-playing .when-paused{display:none}
 .layer-feather{display:flex;gap:6px;align-items:center;font-size:12px;font-weight:700;color:var(--muted);white-space:nowrap}
 .layer-area-only .layer-kinds,.layer-area-only .layer-range,.layer-area-only #layer-relight,.layer-area-only #layer-prompt-box,.layer-area-only .layer-model-row{display:none}
 
+/* ---- Character from frame ---- */
+.frame-character-fields{display:grid;gap:10px}
+.frame-character-result{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:12px;align-items:start}
+.frame-character-result[data-only]{grid-template-columns:minmax(0,1fr)}
+.frame-character-result figure{margin:0;display:grid;gap:4px;justify-items:center}
+.frame-character-result img{width:100%;max-height:48vh;object-fit:contain;border-radius:12px;border:1.5px solid var(--ink);background:#000;image-rendering:auto}
+.frame-character-result img[data-tiny]{image-rendering:pixelated;aspect-ratio:1}
+.frame-character-result figcaption{font-size:12px;font-weight:700;color:var(--muted)}
+
 /* ---- Export dialog: settings and downloads ---- */
 .export-row{grid-template-columns:1.4fr 1fr 1fr 1fr}
 .export-upscale{grid-template-columns:1fr 2fr}
