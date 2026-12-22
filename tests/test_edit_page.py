@@ -203,6 +203,8 @@ def test_the_timeline_editor_has_the_ai_tools():
         assert needed in page
     for endpoint in ('/extension-boundary', '/video-models', '/video-estimate', '/videos', '/enhancement-options', '/enhancements'):
         assert endpoint in script
+    # Extend opens with the neighbouring planned shot's prompt when there is one.
+    assert "boundary?.suggested_prompt" in script and "el.prompt.value = boundary.suggested_prompt;" in script
     # A result is only ever put in the film by a command the person asks for.
     assert "op: 'add_take'" in script and "op: 'insert_clip'" in script
 
@@ -307,4 +309,4 @@ def test_the_story_row_shows_shots_lines_and_what_is_left_to_make():
     app = (EDIT_DIR / 'app.js').read_text()
     assert 'id="tl-story"' in page and 'id="story-pop"' in page
     assert "op: 'set_clip_story_shot'" in story and 'Still to make' in story and 'Regenerate with this line spoken' in story
-    assert '?subtitles=true' in app
+    assert 'subtitles: story.subtitles' in app

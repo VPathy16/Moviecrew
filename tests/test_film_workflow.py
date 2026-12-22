@@ -782,3 +782,40 @@ def test_copy_motion_sends_the_trimmed_clip_next_to_the_characters(setup, monkey
         {'type': 'image_url', 'image_url': {'url': 'https://example.test/face.png'}},
         {'type': 'video_url', 'video_url': {'url': f"https://example.test/{req['request_id']}.mp4"}}]
     assert body['prompt'].startswith('On a rooftop at dusk Copy the reference video exactly')
+
+
+def test_export_settings_quality_and_chained_ai_upscale(setup, monkeypatch):
+    from types import SimpleNamespace
+    client, _, s, _ = setup
+    launched = []
+    monkeypatch.setattr(flow, 'launch', lambda project, item_id: launched.append(item_id))
+    req = request_for(s)
+    client.post('/api/projects/film-a/videos', json=req)
+    flow.work('film-a', req['request_id'])
+    video = flow.get('film-a', req['request_id'])
+    client.put('/api/projects/film-a/cut', json={'clips': [{'video_id': video['id'], 'start': 0, 'end': .5}], 'aspect_ratio': '16:9'})
+    # No settings: the old request still works and means standard quality, no upscale.
+    plain = client.post('/api/projects/film-a/exports').json()
+    assert plain['settings'] == {'quality': 'standard', 'upscale': None, 'subtitles': False}
+    assert client.post('/api/projects/film-a/exports', json={'quality': 'ultra'}).status_code == 422
+    # Upscale is refused up front when OpenRouter isn't connected.
+    monkeypatch.delenv('OPENROUTER_API_KEY', raising=False)
+    refused = client.post('/api/projects/film-a/exports', json={'quality': 'best', 'upscale': {'factor': 2}})
+    assert refused.status_code == 400 and 'OpenRouter' in refused.json()['detail']
+    monkeypatch.setenv('OPENROUTER_API_KEY', 'test-key-not-real')
+    monkeypatch.setattr(portal, '_asset_store', lambda: SimpleNamespace(serves_public_urls=True, name='test'))
+    export = client.post('/api/projects/film-a/exports', json={'quality': 'best', 'upscale': {'factor': 1.5, 'creativity': 1}}).json()
+    assert export['settings'] == {'quality': 'best', 'upscale': {'factor': 1.5, 'creativity': 1}, 'subtitles': False}
+    flow.work('film-a', export['id'])
+    done = flow.get('film-a', export['id'])
+    assert done['status'] == 'complete', done.get('error')
+    upscale = flow.get('film-a', done['upscaled_id'])
+    assert upscale['export_of'] == export['id'] and upscale['source_id'] == export['id']
+    assert upscale['enhancement']['factor'] == 1.5 and upscale['enhancement']['creativity'] == 1
+    assert upscale['enhancement']['end'] == pytest.approx(done['duration_s'])
+    assert done['upscaled_id'] in launched
+
+
+
+def test_export_quality_sets_encoder():
+    assert flow.EXPORT_QUALITY['best'][1] < flow.EXPORT_QUALITY['high'][1] < flow.EXPORT_QUALITY['standard'][1]

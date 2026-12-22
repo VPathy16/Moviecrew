@@ -110,18 +110,9 @@
           <option value="cover">Crop</option>
         </select>
       </label>
-      <label class="compact">Size
-        <select id="canvas-resolution">
-          <option value="480p">480p</option>
-          <option value="720p">720p</option>
-          <option value="1080p">1080p</option>
-          <option value="1440p">1440p</option>
-          <option value="4K">4K</option>
-        </select>
-      </label>
     </div>
     <div class="tool-group export-group">
-      <button type="button" class="primary" id="export">Export film</button>
+      <button type="button" class="primary" id="export" title="Choose size, quality and AI upscale, then export">Export film…</button>
       <span id="export-status" class="export-status"></span>
       <a id="export-link" class="export-link" hidden>Download</a>
     </div>
@@ -253,6 +244,52 @@
     <hr role="separator">
     <button type="button" role="menuitem" id="menu-delete" data-tone="danger"><span class="menu-icon" aria-hidden="true"><svg><use href="#i-delete"/></svg></span><span class="menu-text"><strong>Delete clip</strong><small>The film closes the gap</small></span><kbd hidden></kbd></button>
   </div>
+  <dialog id="export-dialog" class="ai-dialog export-dialog" aria-labelledby="export-title">
+    <form id="export-form" method="dialog">
+      <header class="ai-head">
+        <span class="ai-badge" aria-hidden="true"><svg><use href="#i-upscale"/></svg></span>
+        <div><h2 id="export-title">Export your film</h2><p id="export-intro">Choose how the film is made, then download it below.</p></div>
+      </header>
+      <div class="ai-row export-row">
+        <label class="ai-field"><span>Size</span><select id="canvas-resolution">
+          <option value="480p">480p</option>
+          <option value="720p">720p</option>
+          <option value="1080p">1080p</option>
+          <option value="1440p">1440p</option>
+          <option value="4K">4K</option>
+        </select></label>
+        <label class="ai-field"><span>Shape</span><select id="export-aspect">
+          <option value="16:9">16:9 wide</option>
+          <option value="9:16">9:16 tall</option>
+          <option value="1:1">1:1 square</option>
+        </select></label>
+        <label class="ai-field"><span>Fit</span><select id="export-fit">
+          <option value="contain">Letterbox</option>
+          <option value="cover">Crop to fill</option>
+        </select></label>
+        <label class="ai-field"><span>Quality</span><select id="export-quality">
+          <option value="standard">Standard · small file</option>
+          <option value="high" selected>High</option>
+          <option value="best">Best · large file</option>
+        </select></label>
+      </div>
+      <p id="export-size-note" class="export-hint"></p>
+      <label class="ai-check" id="export-upscale-box"><input type="checkbox" id="export-upscale"> Upscale with AI after export (FLUX Video Upscale)</label>
+      <div id="export-upscale-options" class="ai-row export-upscale" hidden>
+        <label class="ai-field"><span>Larger by</span><select id="export-factor"><option value="1.5">1.5×</option><option value="2" selected>2×</option><option value="2.5">2.5×</option><option value="3">3×</option></select></label>
+        <label class="ai-field ai-wide"><span>Style</span><select id="export-mode"><option value="0">Precise · keep the detail</option><option value="1">Creative · add detail</option></select></label>
+      </div>
+      <p id="export-note" class="ai-note" role="status"></p>
+      <footer class="ai-foot">
+        <button type="button" id="export-cancel">Close</button>
+        <button type="submit" class="primary" id="export-start">Export</button>
+      </footer>
+      <section class="export-list" aria-labelledby="export-list-title">
+        <h3 id="export-list-title">Your exports</h3>
+        <ol id="export-items"></ol>
+      </section>
+    </form>
+  </dialog>
   <dialog id="ai-dialog" class="ai-dialog" aria-labelledby="ai-title">
     <form id="ai-form" method="dialog">
       <header class="ai-head">
