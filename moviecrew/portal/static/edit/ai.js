@@ -405,6 +405,12 @@ export function createAiTools({ project, getSequence, getItem, describe, loadVid
       el.prompt.value = item.prompt || '';
       if (choices.some((model) => model.id === item.model)) el.model.value = item.model;
     }
+    // Extend starts from the planned shot either side of this one, when the
+    // plan has one; the person edits it, and nothing is paid until Generate.
+    if ((tool === 'extend-after' || tool === 'extend-before') && boundary?.suggested_prompt) {
+      el.prompt.value = boundary.suggested_prompt;
+      el.intro.textContent = `${TOOLS[tool].intro} The box is filled in from the ${tool === 'extend-after' ? 'next' : 'previous'} planned shot. Edit it before you generate.`;
+    }
 
     // One id for the life of the dialog's settings: a retry after a dropped
     // connection finds the job the server already started instead of paying twice.

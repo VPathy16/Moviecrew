@@ -203,6 +203,8 @@ def test_the_timeline_editor_has_the_ai_tools():
         assert needed in page
     for endpoint in ('/extension-boundary', '/video-models', '/video-estimate', '/videos', '/enhancement-options', '/enhancements'):
         assert endpoint in script
+    # Extend opens with the neighbouring planned shot's prompt when there is one.
+    assert "boundary?.suggested_prompt" in script and "el.prompt.value = boundary.suggested_prompt;" in script
     # A result is only ever put in the film by a command the person asks for.
     assert "op: 'add_take'" in script and "op: 'insert_clip'" in script
 
