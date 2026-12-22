@@ -119,7 +119,7 @@ def test_a_legacy_cut_is_migrated_once_and_reads_back_the_same_every_time(setup)
     assert row == legacy  # only given the id the old editor would have given it
     assert first['sequence']['primary'] == [{'id': clip_id, 'takes': [{'media_id': media, 'source_in': 6, 'source_out': 36}],
                                              'active': 0, 'mute': True, 'gain_db': 0.0,
-                                             'scene': '', 'transition': 'cut', 'transition_frames': 0}]
+                                             'scene': '', 'transition': 'cut', 'transition_frames': 0, 'story_shot': ''}]
     assert first['sequence']['rate'] == {'num': 24, 'den': 1} and first['sequence']['canvas']['aspect_ratio'] == '9:16'
     assert first['media'][media] == {'kind': 'video', 'duration_s': 2.0, 'frames': 48, 'width': 64, 'height': 64}
     assert stored_revisions() == [1]

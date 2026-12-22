@@ -197,7 +197,8 @@ export function createAiTools({ project, getSequence, getItem, describe, loadVid
     note('Getting things ready…');
   }
 
-  async function open(tool, clipId) {
+  // `preset` fills the dialog once it is ready: {prompt, audio, storyShot}.
+  async function open(tool, clipId, preset = null) {
     const spec = TOOLS[tool];
     const { clip, next } = clipAndNext(clipId);
     if (!spec || (!clip && tool !== 'new-clip')) return;
@@ -213,6 +214,12 @@ export function createAiTools({ project, getSequence, getItem, describe, loadVid
     try {
       if (tool === 'expand' || tool === 'upscale') await prepareEnhance(tool, clip, alive);
       else await prepareGenerate(tool, clip, next, alive);
+      if (preset && alive()) {
+        if (preset.audio && !el.audio.disabled) el.audio.checked = true;
+        if (preset.prompt) el.prompt.value = preset.prompt;
+        if (current) current.storyShot = preset.storyShot || null;
+        el.prompt.oninput?.();
+      }
     } catch (error) {
       if (alive()) note(error.message, 'error');
     }
@@ -656,6 +663,7 @@ export function createAiTools({ project, getSequence, getItem, describe, loadVid
         addJob({
           id: item.id, tool: job.tool, clipId: job.clipId, otherClipId: job.otherClipId || null, status: 'working', error: '',
           name: count > 1 ? `version ${n + 1} of ${count} · ${name}` : name, ...(count > 1 ? { group } : {}),
+          ...(job.storyShot ? { storyShot: job.storyShot } : {}),
         });
       }
       dialog.close();
@@ -860,7 +868,7 @@ export function createAiTools({ project, getSequence, getItem, describe, loadVid
       ], 'Use AI take');
       if (outcome.ok) select(clip.id);
     } else {
-      const fresh = { id: newId(), takes: [seamTake(job.tool, job.id, frames)], active: 0, mute: false, gain_db: 0 };
+      const fresh = { id: newId(), takes: [seamTake(job.tool, job.id, frames)], active: 0, mute: false, gain_db: 0, ...(job.storyShot ? { story_shot: job.storyShot } : {}) };
       const at = job.tool === 'extend-before' ? index : index + 1;
       outcome = await edit([{ op: 'insert_clip', index: at, clip: fresh }], job.tool === 'connect' ? 'Insert bridge' : 'Insert extension');
       if (outcome.ok) {

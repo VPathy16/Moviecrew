@@ -299,3 +299,12 @@ def test_clips_can_start_scenes_and_transitions():
     assert 'previousScene' in app and 'nextScene' in app and 'fadeLevel' in app
     # Extensions leave out the frame the film already shows.
     assert 'seamTake' in (EDIT_DIR / 'ai.js').read_text()
+
+
+def test_the_story_row_shows_shots_lines_and_what_is_left_to_make():
+    page = (EDIT_DIR / 'index.html').read_text()
+    story = (EDIT_DIR / 'story.js').read_text()
+    app = (EDIT_DIR / 'app.js').read_text()
+    assert 'id="tl-story"' in page and 'id="story-pop"' in page
+    assert "op: 'set_clip_story_shot'" in story and 'Still to make' in story and 'Regenerate with this line spoken' in story
+    assert '?subtitles=true' in app

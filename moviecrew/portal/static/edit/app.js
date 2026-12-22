@@ -21,6 +21,7 @@ import { createViewer } from './viewer.js';
 import { createTimeline } from './timeline.js';
 import { createBrowser } from './browser.js';
 import { createImport } from './import.js';
+import { createStory } from './story.js';
 import { createInspector } from './inspector.js';
 import { installKeys, renderHelp } from './keys.js';
 import { createClipMenu } from './menu.js';
@@ -503,7 +504,7 @@ async function startEditor(project) {
     $('export-status').textContent = 'Saving changes…';
     $('export-link').hidden = true;
     await store.idle(); // export what is on screen, not an older revision
-    const response = await fetch(`/api/projects/${encodeURIComponent(project)}/exports`, { method: 'POST' }).catch(() => null);
+    const response = await fetch(`/api/projects/${encodeURIComponent(project)}/exports${story.subtitles ? '?subtitles=true' : ''}`, { method: 'POST' }).catch(() => null);
     let body = null;
     try {
       body = response ? await response.json() : null;
@@ -550,6 +551,20 @@ async function startEditor(project) {
     $('viewer-veil').style.opacity = store.sequence ? String(fadeLevel(store.sequence, transport.playhead)) : '0';
   });
 
+  const story = createStory({
+    project,
+    row: $('tl-story'),
+    bar: $('story-bar'),
+    pop: $('story-pop'),
+    getSequence: () => store.sequence,
+    getProject: () => projectInfo.body.project,
+    getItem: (id) => items.find((item) => item.id === id),
+    getScale: () => timeline.scale,
+    edit,
+    openAi: (tool, id, preset) => ai.open(tool, id, preset),
+    select,
+  });
+
   // ---- scene markers: a list to jump between them ----------------------------------------
   const sceneJump = $('scene-jump');
   function renderSceneJump() {
@@ -581,6 +596,7 @@ async function startEditor(project) {
     requestAnimationFrame(() => {
       renderQueued = false;
       timeline.render();
+      story.render();
       renderSceneJump();
       inspector.render();
       browser.render();

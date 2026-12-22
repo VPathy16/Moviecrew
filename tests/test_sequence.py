@@ -18,6 +18,7 @@ import pytest
 from moviecrew.sequence import (
     COMMAND_OPS,
     set_clip_scene,
+    set_clip_story_shot,
     set_clip_transition,
     transition_spans,
     TRANSITION_MAX_FRAMES,
@@ -863,7 +864,7 @@ def test_a_sequence_serialises_to_a_versioned_json_safe_dict():
         "canvas": {"aspect_ratio": "16:9", "fit": "contain", "resolution": "720p"},
         "primary": [{"id": "a", "takes": [{"media_id": "v1", "source_in": 0, "source_out": 2}],
                      "active": 0, "mute": False, "gain_db": 0.0,
-                     "scene": "", "transition": "cut", "transition_frames": 0}],
+                     "scene": "", "transition": "cut", "transition_frames": 0, "story_shot": ""}],
         "lanes": [{"id": "m", "kind": "music", "name": "m", "clips": [{
             "id": "x", "media_id": "song", "source_in": 0, "source_out": 3, "anchor_id": None, "offset": 0,
             "gain_db": 0.0, "fade_in": 0, "fade_out": 0, "mute": False}]}],
@@ -996,6 +997,7 @@ def _commands():
         ({"op": "set_clip_mute", "clip_id": "A", "mute": True}, lambda s: set_clip_mute(s, "A", True)),
         ({"op": "set_clip_gain", "clip_id": "A", "gain_db": -4.5}, lambda s: set_clip_gain(s, "A", -4.5)),
         ({"op": "set_clip_scene", "clip_id": "B", "scene": "The tea stall"}, lambda s: set_clip_scene(s, "B", "The tea stall")),
+        ({"op": "set_clip_story_shot", "clip_id": "B", "shot_id": "s-2"}, lambda s: set_clip_story_shot(s, "B", "s-2")),
         ({"op": "set_clip_transition", "clip_id": "B", "transition": "dissolve", "frames": 12},
          lambda s: set_clip_transition(s, "B", "dissolve", 12)),
         ({"op": "set_canvas", "aspect_ratio": "1:1", "fit": "cover", "resolution": "480p"},
@@ -1326,7 +1328,7 @@ def test_scene_markers_and_transitions_round_trip_and_old_clips_still_load():
     assert Sequence.from_dict(s.to_dict()) == s
     old = s.to_dict()
     for item in old["primary"]:
-        for key in ("scene", "transition", "transition_frames"):
+        for key in ("scene", "transition", "transition_frames", "story_shot"):
             del item[key]
     assert Sequence.from_dict(old) == base()
 

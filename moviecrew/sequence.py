@@ -244,6 +244,9 @@ class Clip:
     scene: str = ""
     transition: str = "cut"
     transition_frames: int = 0
+    # The storyboard shot this clip plays ("" when not set): what the story
+    # row shows and where an exported subtitle's line comes from.
+    story_shot: str = ""
 
     def __post_init__(self) -> None:
         _check_id(self.id, "clip id")
@@ -260,6 +263,8 @@ class Clip:
         object.__setattr__(self, "gain_db", _check_gain(self.gain_db, f"clip {self.id!r} gain_db"))
         if not isinstance(self.scene, str) or len(self.scene) > SCENE_NAME_MAX or self.scene != self.scene.strip():
             raise SequenceError(f"clip {self.id!r} scene must be a trimmed name of at most {SCENE_NAME_MAX} characters")
+        if not isinstance(self.story_shot, str) or len(self.story_shot) > 128:
+            raise SequenceError(f"clip {self.id!r} story_shot must be a shot id")
         _check_choice(self.transition, TRANSITIONS, f"clip {self.id!r} transition")
         _check_int(self.transition_frames, f"clip {self.id!r} transition_frames", 0)
         if self.transition == "cut" and self.transition_frames:
@@ -494,6 +499,7 @@ def _clip_to_dict(clip: Clip) -> dict:
         "scene": clip.scene,
         "transition": clip.transition,
         "transition_frames": clip.transition_frames,
+        "story_shot": clip.story_shot,
     }
 
 
@@ -593,7 +599,7 @@ def _take_from_dict(value: Any, path: str) -> Take:
 
 
 def _clip_from_dict(value: Any, path: str) -> Clip:
-    data = _fields(value, path, ("id", "takes", "active", "mute", "gain_db"), ("scene", "transition", "transition_frames"))
+    data = _fields(value, path, ("id", "takes", "active", "mute", "gain_db"), ("scene", "transition", "transition_frames", "story_shot"))
     takes = tuple(_take_from_dict(item, f"{path}.takes[{i}]") for i, item in enumerate(_list(data["takes"], f"{path}.takes")))
     return _build(path, lambda: Clip(
         _p_id(data["id"], f"{path}.id"),
@@ -604,6 +610,7 @@ def _clip_from_dict(value: Any, path: str) -> Clip:
         _p_str(data.get("scene", ""), f"{path}.scene"),
         _p_str(data.get("transition", "cut"), f"{path}.transition"),
         _p_int(data.get("transition_frames", 0), f"{path}.transition_frames"),
+        _p_str(data.get("story_shot", ""), f"{path}.story_shot"),
     ))
 
 
@@ -890,6 +897,12 @@ def set_clip_scene(sequence: Sequence, clip_id: str, scene: str) -> Sequence:
     return _replace_clip(sequence, clip_id, replace(sequence.primary[index], scene=scene.strip()))
 
 
+def set_clip_story_shot(sequence: Sequence, clip_id: str, shot_id: str) -> Sequence:
+    """Say which storyboard shot this clip plays, or "" for none."""
+    index = _primary_index(sequence, clip_id)
+    return _replace_clip(sequence, clip_id, replace(sequence.primary[index], story_shot=shot_id))
+
+
 def set_clip_transition(sequence: Sequence, clip_id: str, transition: str, frames: int) -> Sequence:
     """How this clip begins: "cut" (frames 0), "dissolve" or "fade" (1+ frames)."""
     index = _primary_index(sequence, clip_id)
@@ -1060,6 +1073,7 @@ _COMMANDS: dict[str, tuple[dict[str, _Parser], Callable[..., Sequence]]] = {
     "set_clip_gain": ({"clip_id": _p_id, "gain_db": _p_gain}, set_clip_gain),
     "set_canvas": ({"aspect_ratio": _p_str, "fit": _p_str, "resolution": _p_str}, set_canvas),
     "set_clip_scene": ({"clip_id": _p_id, "scene": _p_str}, set_clip_scene),
+    "set_clip_story_shot": ({"clip_id": _p_id, "shot_id": _p_str}, set_clip_story_shot),
     "set_clip_transition": ({"clip_id": _p_id, "transition": _p_str, "frames": _p_int}, set_clip_transition),
     "add_lane": ({"lane": _lane_from_dict}, add_lane),
     "remove_lane": ({"lane_id": _p_id}, remove_lane),

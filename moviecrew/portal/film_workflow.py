@@ -1044,22 +1044,38 @@ def save_cut(project: str, req: CutRequest):
     return payload
 
 
-def overlay_for(project, sequence):
-    """Captions and CTA card for this export (overlays.plan); None for a film."""
+def story_shot_of_media(item):
+    """The storyboard shot a video plays when no one has said: the shot it was
+    made from, unless it extends or bridges another clip (those are filed under
+    the clip they started from, which is not the moment they show)."""
+    if not item or item.get('extension') or item.get('connect_of') or item.get('end_frame_id'):
+        return ''
+    return item.get('shot_id') or ''
+
+
+def overlay_for(project, sequence, subtitles=False):
+    """Captions and CTA card for this export (overlays.plan). A film has none,
+    unless `subtitles` asks for its spoken lines (overlays.film_subtitles)."""
     from . import overlays
     s = session(project)
     shots = {shot.id: shot for scene in s.project.scenes for shot in scene.shots}
 
-    def shot_of_media(media_id):
+    def item_of(media_id):
         try:
-            return shots.get(get(project, media_id).get('shot_id'))
+            return get(project, media_id)
         except HTTPException:
             return None
-    return overlays.plan(s.creative_brief, sequence, shot_of_media)
+
+    def shot_of_media(media_id):
+        return shots.get((item_of(media_id) or {}).get('shot_id'))
+    planned = overlays.plan(s.creative_brief, sequence, shot_of_media)
+    if planned or not subtitles:
+        return planned
+    return overlays.film_subtitles(sequence, lambda clip: shots.get(clip.story_shot or story_shot_of_media(item_of(clip.take.media_id))))
 
 
 @router.post('/api/projects/{project}/exports')
-def create_export(project: str, captions: bool = True):
+def create_export(project: str, captions: bool = True, subtitles: bool = False):
     session(project)
     from .sequences import current, media_problems
     stored = current(project)
@@ -1074,7 +1090,7 @@ def create_export(project: str, captions: bool = True):
     item = {'id': str(uuid.uuid4()), 'project': project, 'kind': 'export', 'status': 'queued',
             'cut': to_legacy_cut(sequence), 'sequence': sequence.to_dict(), 'sequence_revision': stored.revision,
             'created': time.time()}
-    overlay = overlay_for(project, sequence) if captions else None
+    overlay = overlay_for(project, sequence, subtitles) if captions else None
     if overlay:
         item['overlay'] = overlay
     put(item)
