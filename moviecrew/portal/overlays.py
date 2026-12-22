@@ -71,6 +71,31 @@ def plan(brief: dict | None, sequence, shot_of_media) -> dict | None:
     return {'headlines': headlines, 'captions': captions, 'cta': cta}
 
 
+def film_subtitles(sequence, shot_of_clip) -> dict | None:
+    """Subtitles for a film: each clip's spoken line under it; None if no clip has one.
+
+    `shot_of_clip(clip)` returns the Shot a clip plays (see `story_shot`), or
+    None. Neighbouring clips that play the same line show it once, across both.
+    """
+    rate = sequence.rate
+    seconds = lambda frames: float(Fraction(frames * rate.den, rate.num))
+    captions, position = [], 0
+    for clip in sequence.primary:
+        start, end = seconds(position), seconds(position + clip.length)
+        position += clip.length
+        shot = shot_of_clip(clip)
+        line = (shot.spoken_line or '').strip()[:400] if shot is not None else ''
+        if not line:
+            continue
+        if captions and captions[-1]['text'] == line and abs(captions[-1]['end'] - start) < 1e-6:
+            captions[-1]['end'] = end
+        else:
+            captions.append({'start': start, 'end': end, 'text': line})
+    if not captions:
+        return None
+    return {'headlines': [], 'captions': captions, 'cta': None}
+
+
 def _timestamp(value: float) -> str:
     millis = int(round(value * 1000))
     hours, millis = divmod(millis, 3_600_000)

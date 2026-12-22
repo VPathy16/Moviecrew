@@ -157,7 +157,11 @@ export function createTimeline({ elements, transport, media, labels, getSequence
     flags.className = 'clip-flags';
     const takes = document.createElement('span');
     takes.className = 'clip-takes';
-    label.append(takes, name, flags);
+    const scene = document.createElement('span');
+    scene.className = 'clip-scene';
+    label.append(scene, takes, name, flags);
+    const transition = document.createElement('div');
+    transition.className = 'clip-transition';
     const handleIn = document.createElement('div');
     handleIn.className = 'clip-handle in';
     handleIn.dataset.edge = 'in';
@@ -167,7 +171,7 @@ export function createTimeline({ elements, transport, media, labels, getSequence
     const readout = document.createElement('div');
     readout.className = 'clip-readout';
     readout.hidden = true;
-    node.append(strip, label, handleIn, handleOut, readout);
+    node.append(strip, transition, label, handleIn, handleOut, readout);
     node.addEventListener('keydown', onClipKey);
     node.addEventListener('focus', () => {
       if (getSelected() !== id) select(id);
@@ -188,6 +192,8 @@ export function createTimeline({ elements, transport, media, labels, getSequence
     const seconds = (item.length * sequence.rate.den) / sequence.rate.num;
     const parts = [`Clip ${item.index + 1} of ${sequence.primary.length}`, label.long, `${seconds.toFixed(2)} seconds`];
     if (item.clip.takes.length > 1) parts.push(`${item.clip.takes.length} takes`);
+    if (item.clip.scene) parts.push(`starts scene ${item.clip.scene}`);
+    if (item.clip.transition && item.clip.transition !== 'cut') parts.push(item.clip.transition === 'fade' ? 'fades in through black' : 'dissolves in');
     if (item.clip.mute) parts.push('muted');
     else if (item.clip.gain_db) parts.push(`${item.clip.gain_db > 0 ? '+' : ''}${item.clip.gain_db} dB`);
     return parts.join(', ');
@@ -216,6 +222,16 @@ export function createTimeline({ elements, transport, media, labels, getSequence
       takes.textContent = `${item.clip.takes.length} takes`;
       node.querySelector('.clip-flags').textContent = item.clip.mute ? 'muted' : item.clip.gain_db ? `${item.clip.gain_db > 0 ? '+' : ''}${item.clip.gain_db} dB` : '';
       node.classList.toggle('is-muted', Boolean(item.clip.mute));
+      const scene = node.querySelector('.clip-scene');
+      scene.hidden = !item.clip.scene;
+      scene.textContent = item.clip.scene || '';
+      node.classList.toggle('starts-scene', Boolean(item.clip.scene));
+      const kind = item.clip.transition || 'cut';
+      const transition = node.querySelector('.clip-transition');
+      transition.hidden = kind === 'cut';
+      transition.dataset.kind = kind;
+      transition.style.width = `${Math.max(6, frameX(Math.min(item.clip.transition_frames || 0, item.length)))}px`;
+      transition.title = kind === 'cut' ? '' : `${kind === 'fade' ? 'Fade through black' : 'Dissolve'} · ${formatTimecode(item.clip.transition_frames, sequence.rate)}`;
       node.setAttribute('aria-label', describe(item, sequence));
       node.title = `${label.long}\n${formatTimecode(item.length, sequence.rate)}`;
     }

@@ -655,6 +655,31 @@ def test_lead_in_start_draws_a_starting_picture_from_the_boundary(setup, monkeyp
     assert client.get(body['image_url']).status_code == 200
 
 
+@pytest.mark.skipif(not shutil.which('ffmpeg') or not shutil.which('ffprobe'), reason='ffmpeg required')
+def test_match_faces_redraws_an_extension_frame_that_can_stand_in_for_it(setup, monkeypatch):
+    client, _, s, tmp = setup
+    path = tmp/'clip.mp4'
+    flow.run_ffmpeg(['-f','lavfi','-i','testsrc2=s=96x96:r=24','-t','1','-c:v','libx264','-pix_fmt','yuv420p',str(path)])
+    face = tmp/'face.png'
+    flow.run_ffmpeg(['-f','lavfi','-i','color=c=red:s=32x32','-frames:v','1',str(face)])
+    s.image_references = [{'id': 'face', 'path': str(face), 'name': 'Face'}]
+    source = dict(id=str(uuid.uuid4()), project='film-a', kind='video', status='complete', shot_id=s.board[0].shot_id, path=str(path), duration_s=1)
+    flow.put(source)
+    after = client.post('/api/projects/film-a/extension-boundary', json={'video_id':source['id'],'start':0,'end':.5,'direction':'after'}).json()
+    monkeypatch.delenv('OPENROUTER_API_KEY', raising=False)
+    # Only this film's references, and only an extension frame.
+    assert client.post('/api/projects/film-a/match-faces', json={'boundary_id':after['frame_id'],'reference_ids':['nobody']}).status_code == 400
+    assert client.post('/api/projects/film-a/match-faces', json={'boundary_id':'missing','reference_ids':['face']}).status_code == 400
+    made = client.post('/api/projects/film-a/match-faces', json={'boundary_id':after['frame_id'],'reference_ids':['face']})
+    assert made.status_code == 200, made.text
+    body = made.json()
+    assert body['offline'] and body['anchor_position'] == 'first_frame' and body['shot_id'] == after['shot_id']
+    frame = next(v for v in s.versions if v.version_id == body['frame_id'])
+    boundary = next(v for v in s.versions if v.version_id == after['frame_id'])
+    assert frame.settings['extension'] == boundary.settings['extension'] and frame.settings['faces_matched_from'] == after['frame_id']
+    assert frame.settings['faces_reference_ids'] == ['face'] and Path(frame.image_path).is_file()
+
+
 def test_models_without_a_starting_frame_are_offered_for_text_and_characters(setup, monkeypatch):
     """Muse Video 2 has no frame support but makes video from text and references; avatar and edit models need other inputs."""
     from moviecrew.render import ShotSpec
@@ -771,7 +796,7 @@ def test_export_settings_quality_and_chained_ai_upscale(setup, monkeypatch):
     client.put('/api/projects/film-a/cut', json={'clips': [{'video_id': video['id'], 'start': 0, 'end': .5}], 'aspect_ratio': '16:9'})
     # No settings: the old request still works and means standard quality, no upscale.
     plain = client.post('/api/projects/film-a/exports').json()
-    assert plain['settings'] == {'quality': 'standard', 'upscale': None}
+    assert plain['settings'] == {'quality': 'standard', 'upscale': None, 'subtitles': False}
     assert client.post('/api/projects/film-a/exports', json={'quality': 'ultra'}).status_code == 422
     # Upscale is refused up front when OpenRouter isn't connected.
     monkeypatch.delenv('OPENROUTER_API_KEY', raising=False)
@@ -780,7 +805,7 @@ def test_export_settings_quality_and_chained_ai_upscale(setup, monkeypatch):
     monkeypatch.setenv('OPENROUTER_API_KEY', 'test-key-not-real')
     monkeypatch.setattr(portal, '_asset_store', lambda: SimpleNamespace(serves_public_urls=True, name='test'))
     export = client.post('/api/projects/film-a/exports', json={'quality': 'best', 'upscale': {'factor': 1.5, 'creativity': 1}}).json()
-    assert export['settings'] == {'quality': 'best', 'upscale': {'factor': 1.5, 'creativity': 1}}
+    assert export['settings'] == {'quality': 'best', 'upscale': {'factor': 1.5, 'creativity': 1}, 'subtitles': False}
     flow.work('film-a', export['id'])
     done = flow.get('film-a', export['id'])
     assert done['status'] == 'complete', done.get('error')

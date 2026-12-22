@@ -266,3 +266,47 @@ def test_a_new_clip_can_copy_the_motion_of_a_timeline_clip():
     assert 'motion_of: motion' in script
     # Only models that take a reference video can copy motion.
     assert 'model.camera_reference' in script
+
+
+def test_extensions_can_keep_faces_on_model():
+    """Extend before/after can redraw the boundary frame so its people match the character references."""
+    page = (EDIT_DIR / 'index.html').read_text()
+    script = (EDIT_DIR / 'ai.js').read_text()
+    for needed in ('id="ai-faces"', 'id="ai-face-refs"', 'id="ai-faces-match"', 'id="ai-faces-undo"'):
+        assert needed in page
+    assert "'/match-faces'" in script
+
+
+def test_several_versions_can_be_made_at_once():
+    """One AI request can make up to three versions; once one is used, the others join that clip as takes."""
+    page = (EDIT_DIR / 'index.html').read_text()
+    script = (EDIT_DIR / 'ai.js').read_text()
+    assert 'id="ai-count"' in page and 'id="ai-count-box"' in page
+    assert 'placeSiblings' in script and 'Add as another take' in script
+
+
+def test_a_video_can_be_imported_straight_onto_the_timeline():
+    page = (EDIT_DIR / 'index.html').read_text()
+    script = (EDIT_DIR / 'import.js').read_text()
+    assert 'id="import-video"' in page and 'id="import-file"' in page
+    assert '/upload-video' in script
+
+
+def test_clips_can_start_scenes_and_transitions():
+    page = (EDIT_DIR / 'index.html').read_text()
+    inspector = (EDIT_DIR / 'inspector.js').read_text()
+    app = (EDIT_DIR / 'app.js').read_text()
+    assert 'id="scene-jump"' in page and 'id="viewer-veil"' in page
+    assert "op: 'set_clip_scene'" in inspector and "op: 'set_clip_transition'" in inspector
+    assert 'previousScene' in app and 'nextScene' in app and 'fadeLevel' in app
+    # Extensions leave out the frame the film already shows.
+    assert 'seamTake' in (EDIT_DIR / 'ai.js').read_text()
+
+
+def test_the_story_row_shows_shots_lines_and_what_is_left_to_make():
+    page = (EDIT_DIR / 'index.html').read_text()
+    story = (EDIT_DIR / 'story.js').read_text()
+    app = (EDIT_DIR / 'app.js').read_text()
+    assert 'id="tl-story"' in page and 'id="story-pop"' in page
+    assert "op: 'set_clip_story_shot'" in story and 'Still to make' in story and 'Regenerate with this line spoken' in story
+    assert 'subtitles: story.subtitles' in app

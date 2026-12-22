@@ -74,6 +74,65 @@ export function createInspector({ body, media, labels, getSequence, getSelected,
     body.append(list);
     if (clip.takes.length > 1) body.append(el('p', 'muted small', 'Press Y to try the next take. Changing take changes the clip’s length; the rest of the film moves to follow.'));
 
+    // ---- scene and how the clip begins ----
+    body.append(el('h4', null, 'Scene and transition'));
+    const sceneRow = el('div', 'sound-row scene-row');
+    const sceneId = `scene-${index}`;
+    const sceneLabel = el('label', null, 'Scene');
+    sceneLabel.htmlFor = sceneId;
+    const scene = document.createElement('input');
+    scene.type = 'text';
+    scene.id = sceneId;
+    scene.maxLength = 80;
+    scene.placeholder = 'Name a scene that starts here';
+    scene.value = clip.scene || '';
+    scene.addEventListener('keydown', (event) => {
+      event.stopPropagation(); // typing is not a shortcut
+      if (event.key === 'Enter') scene.blur();
+    });
+    scene.addEventListener('change', () => {
+      const name = scene.value.trim().slice(0, 80);
+      if (name === (clip.scene || '')) return;
+      edit([{ op: 'set_clip_scene', clip_id: clip.id, scene: name }], name ? 'Name scene' : 'Remove scene marker');
+    });
+    sceneRow.append(sceneLabel, scene);
+    body.append(sceneRow);
+
+    const fps = rate.num / rate.den;
+    const transitionRow = el('div', 'sound-row scene-row');
+    const kindId = `transition-${index}`;
+    const kindLabel = el('label', null, 'Starts with');
+    kindLabel.htmlFor = kindId;
+    const kind = document.createElement('select');
+    kind.id = kindId;
+    for (const [value, text] of [['cut', 'A cut'], ['dissolve', index ? 'A dissolve' : 'A fade from black'], ['fade', 'A fade through black']]) {
+      const option = el('option', null, text);
+      option.value = value;
+      kind.append(option);
+    }
+    kind.value = clip.transition || 'cut';
+    const length = document.createElement('select');
+    length.setAttribute('aria-label', 'Transition length');
+    const lengths = [0.25, 0.5, 1, 1.5, 2].map((seconds) => Math.max(1, Math.round(seconds * fps)));
+    if (clip.transition_frames && !lengths.includes(clip.transition_frames)) lengths.push(clip.transition_frames);
+    for (const frames of lengths.sort((a, b) => a - b)) {
+      const option = el('option', null, `${(frames / fps).toFixed(2).replace(/0$/, '')}s`);
+      option.value = String(frames);
+      length.append(option);
+    }
+    length.value = String(clip.transition_frames || lengths[1]);
+    length.hidden = kind.value === 'cut';
+    const commitTransition = () => {
+      const frames = kind.value === 'cut' ? 0 : Number(length.value);
+      if (kind.value === (clip.transition || 'cut') && frames === (clip.transition_frames || 0)) return;
+      edit([{ op: 'set_clip_transition', clip_id: clip.id, transition: kind.value, frames }], kind.value === 'cut' ? 'Remove transition' : 'Set transition');
+    };
+    kind.addEventListener('change', commitTransition);
+    length.addEventListener('change', commitTransition);
+    transitionRow.append(kindLabel, kind, length);
+    body.append(transitionRow);
+    if (clip.transition === 'dissolve' && index) body.append(el('p', 'muted small', 'The clip before plays on under this one and fades into it. The player shows it as a cut; the export shows the dissolve.'));
+
     // ---- sound ----
     body.append(el('h4', null, 'Sound'));
     const muteRow = el('label', 'sound-row');

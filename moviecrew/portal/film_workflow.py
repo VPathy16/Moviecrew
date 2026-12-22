@@ -29,7 +29,7 @@ from pydantic import BaseModel, Field
 from .. import projects
 from ..render import ShotSpec, JobStatus
 from ..render_openrouter import ALWAYS_AUDIO_MODELS
-from ..sequence import Sequence, duration, lane_clip_start, to_legacy_cut
+from ..sequence import Sequence, duration, lane_clip_start, to_legacy_cut, transition_spans
 
 router = APIRouter()
 _active: set[str] = set()
@@ -1063,18 +1063,34 @@ def save_cut(project: str, req: CutRequest):
     return payload
 
 
-def overlay_for(project, sequence):
-    """Captions and CTA card for this export (overlays.plan); None for a film."""
+def story_shot_of_media(item):
+    """The storyboard shot a video plays when no one has said: the shot it was
+    made from, unless it extends or bridges another clip (those are filed under
+    the clip they started from, which is not the moment they show)."""
+    if not item or item.get('extension') or item.get('connect_of') or item.get('end_frame_id'):
+        return ''
+    return item.get('shot_id') or ''
+
+
+def overlay_for(project, sequence, subtitles=False):
+    """Captions and CTA card for this export (overlays.plan). A film has none,
+    unless `subtitles` asks for its spoken lines (overlays.film_subtitles)."""
     from . import overlays
     s = session(project)
     shots = {shot.id: shot for scene in s.project.scenes for shot in scene.shots}
 
-    def shot_of_media(media_id):
+    def item_of(media_id):
         try:
-            return shots.get(get(project, media_id).get('shot_id'))
+            return get(project, media_id)
         except HTTPException:
             return None
-    return overlays.plan(s.creative_brief, sequence, shot_of_media)
+
+    def shot_of_media(media_id):
+        return shots.get((item_of(media_id) or {}).get('shot_id'))
+    planned = overlays.plan(s.creative_brief, sequence, shot_of_media)
+    if planned or not subtitles:
+        return planned
+    return overlays.film_subtitles(sequence, lambda clip: shots.get(clip.story_shot or story_shot_of_media(item_of(clip.take.media_id))))
 
 
 # Encoder quality for an export: (x264 preset, CRF). Lower CRF keeps more
@@ -1093,6 +1109,8 @@ class ExportRequest(BaseModel):
     sequence's canvas (set_canvas), so the export matches what the editor shows."""
     quality: Literal['standard', 'high', 'best'] = 'standard'
     upscale: ExportUpscale | None = None
+    # A film's spoken lines burnt in, with a subtitle file (overlays.film_subtitles).
+    subtitles: bool = False
 
 
 @router.post('/api/projects/{project}/exports')
@@ -1122,7 +1140,7 @@ def create_export(project: str, captions: bool = True, req: ExportRequest | None
     item = {'id': str(uuid.uuid4()), 'project': project, 'kind': 'export', 'status': 'queued',
             'cut': to_legacy_cut(sequence), 'sequence': sequence.to_dict(), 'sequence_revision': stored.revision,
             'created': time.time(), 'settings': req.model_dump(mode='json')}
-    overlay = overlay_for(project, sequence) if captions else None
+    overlay = overlay_for(project, sequence, req.subtitles) if captions else None
     if overlay:
         item['overlay'] = overlay
     put(item)
@@ -1148,7 +1166,8 @@ def sample_at(frame, rate):
     return math.floor(Fraction(frame * AUDIO_RATE * rate.den, rate.num) + Fraction(1, 2))
 
 
-def clip_render_args(source_path, has_audio, clip, rate, size, fit, source_sample, samples, part, part_audio, overlays=(), quality='standard'):
+def clip_render_args(source_path, has_audio, clip, rate, size, fit, source_sample, samples, part, part_audio, overlays=(),
+                     quality='standard', transition=None, dissolve_from=None):
     """ffmpeg arguments rendering one primary clip: exactly `clip.length` frames
     of H.264 at `part`, and exactly `samples` frames of raw 48 kHz stereo
     float audio at `part_audio`.
@@ -1164,6 +1183,13 @@ def clip_render_args(source_path, has_audio, clip, rate, size, fit, source_sampl
     `overlays` are the video-lane layers over this clip, bottom first (see
     `clip_overlays`); each covers the picture for its frames, dissolving in
     and out over its fades.
+
+    `transition` is this clip's entry from `transition_spans`: frames fading
+    from black at the head, to black at the tail (picture and sound), and
+    frames of dissolve at the head. A dissolve needs `dissolve_from`, the
+    path and source_out frame of the clip before: its picture continues past
+    that cut (holding its last frame if the source ends) and cross-fades into
+    this clip, so this clip keeps exactly its own length.
     """
     take = clip.take
     w, h = size
@@ -1190,6 +1216,37 @@ def clip_render_args(source_path, has_audio, clip, rate, size, fit, source_sampl
             video += f';{overlay_filter(first_input + number, layer, rate, w, h, fit)}[o{number}]'
             video += f';[b{number}][o{number}]overlay=eof_action=pass:format=auto[b{number + 1}]'
         video += f';[b{len(overlays)}]format=yuv420p[v]'
+    spans = transition or {}
+    fade_in, fade_out, dissolve = spans.get('fade_in', 0), spans.get('fade_out', 0), spans.get('dissolve', 0) if dissolve_from else 0
+    if fade_in or fade_out or dissolve:
+        video = video[:-len('[v]')] + '[pv]'
+        if dissolve:
+            other_path, other_out = dissolve_from
+            index = sum(1 for arg in inputs if arg == '-i')
+            inputs += ['-i', str(other_path)]
+            video += (f';[{index}:v:0]fps=fps={rate.num}/{rate.den}:start_time=0,tpad=stop_mode=clone:stop={other_out + dissolve},'
+                      f'trim=start_frame={other_out}:end_frame={other_out + dissolve},setpts=PTS-STARTPTS,'
+                      f'{canvas_filter(w, h, fit)},format=yuv420p[dv]'
+                      f';[dv][pv]xfade=transition=fade:duration={float(Fraction(dissolve * rate.den, rate.num)):.6f}:offset=0[xv]')
+            label = 'xv'
+        else:
+            label = 'pv'
+        chain = []
+        if fade_in:
+            chain.append(f'fade=t=in:s=0:n={fade_in}')
+        if fade_out:
+            # ffmpeg reaches black at frame s+n: end exactly on the clip's last frame.
+            steps = max(1, fade_out - 1)
+            chain.append(f'fade=t=out:s={take.length - fade_out}:n={steps}')
+        video += f';[{label}]{",".join(chain) or "null"},format=yuv420p[v]'
+        sound = []
+        if fade_in:
+            sound.append(f'afade=t=in:ss=0:ns={max(1, min(samples, sample_at(fade_in, rate)))}')
+        if fade_out:
+            out = max(1, min(samples, sample_at(fade_out, rate)))
+            sound.append(f'afade=t=out:ss={samples - out}:ns={out}')
+        if sound:
+            audio = audio[:-len('[a]')] + ',' + ','.join(sound) + '[a]'
     preset, crf = EXPORT_QUALITY.get(quality, EXPORT_QUALITY['standard'])
     return [*inputs, '-filter_complex', f'{video};{audio}',
             '-map', '[v]', '-frames:v', str(take.length), '-c:v', 'libx264', '-preset', preset, '-crf', str(crf), '-pix_fmt', 'yuv420p',
@@ -1437,6 +1494,7 @@ def export_sequence(item, output):
     try:
         audio, parts, sources, position = temp / 'audio.f32', [], {}, 0
         layers = video_layers(sequence)
+        spans = transition_spans(sequence)
 
         def layer_path(media_id):
             return get(item['project'], media_id)['path']
@@ -1452,9 +1510,13 @@ def export_sequence(item, output):
                 overlays = clip_overlays(layers, position, clip.length, layer_path)
                 position += clip.length
                 part, part_audio = temp / f'{index}.mp4', temp / f'{index}.f32'
+                before = sequence.primary[index - 1] if index else None
+                dissolve_from = (get(item['project'], before.take.media_id)['path'], before.take.source_out) \
+                    if before is not None and spans[index]['dissolve'] else None
                 run_ffmpeg(clip_render_args(path, has_audio, clip, rate, size, canvas.fit,
                                             sample_at(clip.take.source_in, rate), last - first, part, part_audio,
-                                            overlays, quality=(item.get('settings') or {}).get('quality', 'standard')))
+                                            overlays, quality=(item.get('settings') or {}).get('quality', 'standard'),
+                                            transition=spans[index], dissolve_from=dissolve_from))
                 append_raw(pcm, part_audio, last - first)
                 parts.append(part)
         source_of = lane_sources(item['project'])

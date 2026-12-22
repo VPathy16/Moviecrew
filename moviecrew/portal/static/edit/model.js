@@ -350,3 +350,47 @@ export function aspectValue(aspectRatio) {
 export function newClip(id, mediaId, frames) {
   return { id, takes: [{ media_id: mediaId, source_in: 0, source_out: frames }], active: 0, mute: false, gain_db: 0 };
 }
+
+/**
+ * The frames each clip's transitions use, fitted to the clips: the same rule
+ * as `transition_spans` on the server. `fade_in`/`fade_out` fade from/to
+ * black at a clip's head/tail; `dissolve` is the head frames where the clip
+ * before shows through. A dissolve on the first clip fades up from black.
+ */
+export function transitionSpans(sequence) {
+  const primary = sequence.primary;
+  const spans = primary.map(() => ({ fade_in: 0, fade_out: 0, dissolve: 0 }));
+  primary.forEach((clip, index) => {
+    const kind = clip.transition || 'cut';
+    if (kind === 'cut') return;
+    const frames = Math.min(clip.transition_frames || 0, takeLength(clip.takes[clip.active]));
+    if (kind === 'dissolve' && index > 0) {
+      spans[index].dissolve = frames;
+    } else {
+      spans[index].fade_in = frames;
+      if (kind === 'fade' && index > 0) {
+        const before = primary[index - 1];
+        spans[index - 1].fade_out = Math.min(clip.transition_frames, takeLength(before.takes[before.active]));
+      }
+    }
+  });
+  return spans;
+}
+
+/** How dark the picture is at `frame` (0 clear, 1 black), for previewing fades. */
+export function fadeLevel(sequence, frame) {
+  const hit = clipAt(sequence, frame);
+  if (!hit) return 0;
+  const span = transitionSpans(sequence)[hit.index];
+  const into = frame - hit.start;
+  const left = hit.start + takeLength(hit.clip.takes[hit.clip.active]) - 1 - frame;
+  let level = 0;
+  if (span.fade_in && into < span.fade_in) level = Math.max(level, 1 - into / span.fade_in);
+  if (span.fade_out && left < span.fade_out) level = Math.max(level, 1 - left / Math.max(1, span.fade_out - 1));
+  return Math.min(1, Math.max(0, level));
+}
+
+/** The frames where named scenes begin, in order: [{frame, name, clipId}]. */
+export function scenes(sequence) {
+  return layout(sequence).filter((item) => item.clip.scene).map((item) => ({ frame: item.start, name: item.clip.scene, clipId: item.id }));
+}

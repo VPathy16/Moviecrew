@@ -9,6 +9,8 @@ import {
   lastFrame,
   newClip,
   nextCut,
+  fadeLevel,
+  scenes,
   previousCut,
   primaryMediaIds,
 } from './model.js';
@@ -18,6 +20,8 @@ import { buildLabels, createMediaService } from './media.js';
 import { createViewer } from './viewer.js';
 import { createTimeline } from './timeline.js';
 import { createBrowser } from './browser.js';
+import { createImport } from './import.js';
+import { createStory } from './story.js';
 import { createInspector } from './inspector.js';
 import { installKeys, renderHelp } from './keys.js';
 import { createClipMenu } from './menu.js';
@@ -691,7 +695,7 @@ async function startEditor(project) {
     $('export-status').textContent = 'Saving changes…';
     $('export-link').hidden = true;
     await store.idle(); // export what is on screen, not an older revision
-    const settings = { quality: $('export-quality').value };
+    const settings = { quality: $('export-quality').value, subtitles: story.subtitles };
     if ($('export-upscale').checked) settings.upscale = { factor: Number($('export-factor').value), creativity: Number($('export-mode').value) };
     const response = await fetch(`/api/projects/${encodeURIComponent(project)}/exports`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(settings),
@@ -744,6 +748,45 @@ async function startEditor(project) {
   transport.on('waiting', () => setStatus('Playback paused: the next clip is still being prepared.', 'warning'));
   transport.on('playhead', () => {
     $('blade').disabled = !store.sequence || !bladeTarget(store.sequence, transport.playhead);
+    // Fades through black are previewed with a veil over the picture.
+    $('viewer-veil').style.opacity = store.sequence ? String(fadeLevel(store.sequence, transport.playhead)) : '0';
+  });
+
+  const story = createStory({
+    project,
+    row: $('tl-story'),
+    bar: $('story-bar'),
+    pop: $('story-pop'),
+    getSequence: () => store.sequence,
+    getProject: () => projectInfo.body.project,
+    getItem: (id) => items.find((item) => item.id === id),
+    getScale: () => timeline.scale,
+    edit,
+    openAi: (tool, id, preset) => ai.open(tool, id, preset),
+    select,
+  });
+
+  // ---- scene markers: a list to jump between them ----------------------------------------
+  const sceneJump = $('scene-jump');
+  function renderSceneJump() {
+    const list = store.sequence ? scenes(store.sequence) : [];
+    sceneJump.hidden = !list.length;
+    sceneJump.replaceChildren();
+    const title = document.createElement('option');
+    title.value = '';
+    title.textContent = `Scenes (${list.length})`;
+    sceneJump.append(title);
+    list.forEach((scene, index) => {
+      const option = document.createElement('option');
+      option.value = String(scene.frame);
+      option.textContent = `${index + 1}. ${scene.name}`;
+      sceneJump.append(option);
+    });
+    sceneJump.value = '';
+  }
+  sceneJump.addEventListener('change', () => {
+    if (sceneJump.value !== '') transport.seek(Number(sceneJump.value));
+    sceneJump.value = '';
   });
 
   // ---- render -------------------------------------------------------------------------------
@@ -754,6 +797,8 @@ async function startEditor(project) {
     requestAnimationFrame(() => {
       renderQueued = false;
       timeline.render();
+      story.render();
+      renderSceneJump();
       inspector.render();
       browser.render();
       viewer.refresh();
@@ -820,6 +865,14 @@ async function startEditor(project) {
     stepForward: () => transport.step(1),
     stepBack10: () => transport.step(-10),
     stepForward10: () => transport.step(10),
+    previousScene: () => {
+      const before = scenes(store.sequence).filter((scene) => scene.frame < transport.playhead).pop();
+      transport.seek(before ? before.frame : 0);
+    },
+    nextScene: () => {
+      const after = scenes(store.sequence).find((scene) => scene.frame > transport.playhead);
+      if (after) transport.seek(after.frame);
+    },
     previousCut: () => transport.seek(previousCut(store.sequence, transport.playhead)),
     nextCut: () => transport.seek(nextCut(store.sequence, transport.playhead)),
     home: () => transport.seek(0),
@@ -841,6 +894,27 @@ async function startEditor(project) {
       timeline.cancelGesture();
       layers.clearMark();
     },
+  });
+
+  createImport({
+    project,
+    button: $('import-video'),
+    file: $('import-file'),
+    getSequence: () => store.sequence,
+    getSelected: () => selectedClip,
+    getItem: (id) => items.find((item) => item.id === id),
+    firstShotId: () => (projectInfo.body.project?.scenes || []).flatMap((scene) => scene.shots || [])[0]?.id || '',
+    loadVideos: () => loadVideos(),
+    framesFor,
+    async insertAfter(after, mediaId, frames) {
+      const primary = store.sequence.primary;
+      const at = primary.findIndex((clip) => clip.id === after);
+      const clip = newClip(newId(), mediaId, frames);
+      const outcome = await edit([{ op: 'insert_clip', index: at < 0 ? primary.length : at + 1, clip }], 'Import video');
+      if (outcome.ok) select(clip.id);
+      return outcome.ok;
+    },
+    setStatus,
   });
 
   // ---- load -----------------------------------------------------------------------------------
