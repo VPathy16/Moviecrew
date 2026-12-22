@@ -83,6 +83,12 @@ def options(project: str):
 
 @router.post('/api/projects/{project}/enhancements')
 def create(project: str, req: EnhanceRequest):
+    return start(project, req)
+
+
+def start(project: str, req: EnhanceRequest, extra: dict | None = None):
+    """Queue an enhancement; `extra` is stored on the new item (export_of
+    marks the AI upscale of a whole exported film)."""
     f.session(project)
     f.init()
     with f._lock:
@@ -113,6 +119,7 @@ def create(project: str, req: EnhanceRequest):
                     shot_id=source.get('shot_id', ''), source_id=source['id'],
                     model='black-forest-labs/flux-video-upscale' if req.operation == 'upscale' else 'Luma Ray 2 Flash · expand',
                     duration_s=req.end-req.start, created=time.time(), offline=False)
+        item.update(extra or {})
         with f.db() as conn:
             try:
                 conn.execute('INSERT INTO film_items VALUES (?,?,?,?)', (item['id'], project, 'video', json.dumps(item)))

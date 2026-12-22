@@ -153,7 +153,7 @@ def drawtext_filter(overlay: dict, width: int, height: int, temp: Path) -> str:
     return ','.join(filters)
 
 
-def burn(overlay: dict, video: Path, size: tuple[int, int], temp: Path) -> str:
+def burn(overlay: dict, video: Path, size: tuple[int, int], temp: Path, encoding: tuple[str, int] = ('fast', 23)) -> str:
     """Draw the overlay onto `video` in place; '' on success, else why not.
 
     Never raises: the plain export is already a complete film, and text over
@@ -167,8 +167,8 @@ def burn(overlay: dict, video: Path, size: tuple[int, int], temp: Path) -> str:
         graph = drawtext_filter(overlay, size[0], size[1], temp)
         result = subprocess.run(
             ['ffmpeg', '-nostdin', '-hide_banner', '-loglevel', 'error', '-y', '-i', str(video),
-             '-vf', graph, '-map', '0:v:0', '-map', '0:a?', '-c:v', 'libx264', '-preset', 'fast',
-             '-pix_fmt', 'yuv420p', '-c:a', 'copy', '-movflags', '+faststart', str(out)],
+             '-vf', graph, '-map', '0:v:0', '-map', '0:a?', '-c:v', 'libx264', '-preset', encoding[0],
+             '-crf', str(encoding[1]), '-pix_fmt', 'yuv420p', '-c:a', 'copy', '-movflags', '+faststart', str(out)],
             capture_output=True, text=True, timeout=1800, cwd=temp)
     except (OSError, subprocess.SubprocessError) as exc:
         logging.getLogger(__name__).error('caption burn-in failed: %s', exc)

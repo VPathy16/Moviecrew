@@ -796,6 +796,8 @@ def work(project, item_id):
         duration, has_audio, width, height = probe(output)
         item.update(status='complete', path=str(output), duration_s=duration, width=width, height=height, has_audio=has_audio, error=None)
         put(item)
+        if item['kind'] == 'export' and (item.get('settings') or {}).get('upscale') and not item.get('upscaled_id'):
+            start_export_upscale(project, item)
     except Exception as exc:
         state = 'uncertain' if item.get('status') == 'submitting' else ('waiting' if item.get('provider_id') and item.get('status') != 'failed' else 'failed')
         item.update(status=state, error=str(exc))
@@ -803,6 +805,23 @@ def work(project, item_id):
     finally:
         with _lock:
             _active.discard(item_id)
+
+
+def start_export_upscale(project, item):
+    """Send a finished export to AI upscale, as its settings asked. The plain
+    export stays a complete film whatever happens here, so a refusal is noted
+    on the export rather than failing it."""
+    from .film_enhance import EnhanceRequest, start
+    choice = item['settings']['upscale']
+    req = EnhanceRequest(request_id=uuid.uuid5(uuid.NAMESPACE_URL, 'export-upscale:' + item['id']), video_id=item['id'],
+                         operation='upscale', start=0, end=item['duration_s'],
+                         factor=choice.get('factor', 2), creativity=choice.get('creativity', 0))
+    try:
+        upscaled = start(project, req, {'export_of': item['id']})
+        item.update(upscaled_id=upscaled['id'], upscale_error=None)
+    except HTTPException as exc:
+        item['upscale_error'] = str(exc.detail)
+    put(item)
 
 
 @router.get('/api/projects/{project}/videos')
@@ -1058,9 +1077,28 @@ def overlay_for(project, sequence):
     return overlays.plan(s.creative_brief, sequence, shot_of_media)
 
 
+# Encoder quality for an export: (x264 preset, CRF). Lower CRF keeps more
+# detail and makes a bigger file; a slower preset packs it tighter.
+EXPORT_QUALITY = {'standard': ('fast', 23), 'high': ('medium', 18), 'best': ('slow', 14)}
+UPSCALE_MAX_SECONDS = 300
+
+
+class ExportUpscale(BaseModel):
+    factor: Literal[1.5, 2, 2.5, 3] = 2
+    creativity: Literal[0, 1] = 0
+
+
+class ExportRequest(BaseModel):
+    """Settings chosen in the export dialog. Size, shape and fit are the
+    sequence's canvas (set_canvas), so the export matches what the editor shows."""
+    quality: Literal['standard', 'high', 'best'] = 'standard'
+    upscale: ExportUpscale | None = None
+
+
 @router.post('/api/projects/{project}/exports')
-def create_export(project: str, captions: bool = True):
+def create_export(project: str, captions: bool = True, req: ExportRequest | None = None):
     session(project)
+    req = req or ExportRequest()
     from .sequences import current, media_problems
     stored = current(project)
     sequence = stored.sequence
@@ -1069,11 +1107,21 @@ def create_export(project: str, captions: bool = True):
     problems = media_problems(project, sequence)
     if problems:
         raise HTTPException(400, '; '.join(problems))
+    if req.upscale:
+        from .film_enhance import options as enhance_options
+        status = enhance_options(project)
+        if not status['upscale_configured']:
+            raise HTTPException(400, 'Connect OpenRouter in Settings to upscale with AI')
+        if not status['storage_ready']:
+            raise HTTPException(400, 'Connect media storage in Settings to upscale with AI')
+        seconds = float(Fraction(duration(sequence) * sequence.rate.den, sequence.rate.num))
+        if seconds > UPSCALE_MAX_SECONDS:
+            raise HTTPException(400, f'AI upscale takes films up to {UPSCALE_MAX_SECONDS // 60} minutes; this one is {seconds:.0f} seconds')
     # `cut` is the legacy projection, kept because stored items are read back
     # by code that knows only that shape; export renders `sequence`.
     item = {'id': str(uuid.uuid4()), 'project': project, 'kind': 'export', 'status': 'queued',
             'cut': to_legacy_cut(sequence), 'sequence': sequence.to_dict(), 'sequence_revision': stored.revision,
-            'created': time.time()}
+            'created': time.time(), 'settings': req.model_dump(mode='json')}
     overlay = overlay_for(project, sequence) if captions else None
     if overlay:
         item['overlay'] = overlay
@@ -1100,7 +1148,7 @@ def sample_at(frame, rate):
     return math.floor(Fraction(frame * AUDIO_RATE * rate.den, rate.num) + Fraction(1, 2))
 
 
-def clip_render_args(source_path, has_audio, clip, rate, size, fit, source_sample, samples, part, part_audio, overlays=()):
+def clip_render_args(source_path, has_audio, clip, rate, size, fit, source_sample, samples, part, part_audio, overlays=(), quality='standard'):
     """ffmpeg arguments rendering one primary clip: exactly `clip.length` frames
     of H.264 at `part`, and exactly `samples` frames of raw 48 kHz stereo
     float audio at `part_audio`.
@@ -1142,8 +1190,9 @@ def clip_render_args(source_path, has_audio, clip, rate, size, fit, source_sampl
             video += f';{overlay_filter(first_input + number, layer, rate, w, h, fit)}[o{number}]'
             video += f';[b{number}][o{number}]overlay=eof_action=pass:format=auto[b{number + 1}]'
         video += f';[b{len(overlays)}]format=yuv420p[v]'
+    preset, crf = EXPORT_QUALITY.get(quality, EXPORT_QUALITY['standard'])
     return [*inputs, '-filter_complex', f'{video};{audio}',
-            '-map', '[v]', '-frames:v', str(take.length), '-c:v', 'libx264', '-preset', 'fast', '-pix_fmt', 'yuv420p',
+            '-map', '[v]', '-frames:v', str(take.length), '-c:v', 'libx264', '-preset', preset, '-crf', str(crf), '-pix_fmt', 'yuv420p',
             '-f', 'mp4', str(part),
             '-map', '[a]', '-c:a', 'pcm_f32le', '-f', 'f32le', str(part_audio)]
 
@@ -1405,7 +1454,7 @@ def export_sequence(item, output):
                 part, part_audio = temp / f'{index}.mp4', temp / f'{index}.f32'
                 run_ffmpeg(clip_render_args(path, has_audio, clip, rate, size, canvas.fit,
                                             sample_at(clip.take.source_in, rate), last - first, part, part_audio,
-                                            overlays))
+                                            overlays, quality=(item.get('settings') or {}).get('quality', 'standard')))
                 append_raw(pcm, part_audio, last - first)
                 parts.append(part)
         source_of = lane_sources(item['project'])
@@ -1419,7 +1468,8 @@ def export_sequence(item, output):
             captions = output.with_suffix('.srt')
             captions.write_text(overlays.srt(item['overlay']), encoding='utf-8')
             item['captions_path'] = str(captions)
-            note = overlays.burn(item['overlay'], output, size, temp / 'text')
+            note = overlays.burn(item['overlay'], output, size, temp / 'text',
+                                 EXPORT_QUALITY.get((item.get('settings') or {}).get('quality'), EXPORT_QUALITY['standard']))
             if note:
                 item['overlay_note'] = note
     finally:

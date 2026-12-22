@@ -407,3 +407,17 @@ button.play.is-playing .when-paused{display:none}
 .layer-area-row p{margin:0}
 .layer-feather{display:flex;gap:6px;align-items:center;font-size:12px;font-weight:700;color:var(--muted);white-space:nowrap}
 .layer-area-only .layer-kinds,.layer-area-only .layer-range,.layer-area-only #layer-relight,.layer-area-only #layer-prompt-box,.layer-area-only .layer-model-row{display:none}
+
+/* ---- Export dialog: settings and downloads ---- */
+.export-row{grid-template-columns:1.4fr 1fr 1fr 1fr}
+.export-upscale{grid-template-columns:1fr 2fr}
+.export-hint{margin:-4px 0 0;font-size:12.5px;color:var(--muted);min-height:1em}
+.export-list{display:grid;gap:8px;border-top:1.5px solid var(--line-strong);padding-top:12px}
+.export-list h3{margin:0;font-size:14px;font-weight:800}
+.export-list ol{list-style:none;margin:0;padding:0;display:grid;gap:8px;max-height:240px;overflow:auto}
+.export-list li{display:grid;gap:4px;padding:8px 10px;border:1.5px solid var(--line-strong);border-radius:12px;background:var(--panel-deep);font-size:13px}
+.export-list li .export-line{display:flex;gap:10px;align-items:center;justify-content:space-between}
+.export-list li small{color:var(--muted)}
+.export-list li a{font-weight:700;white-space:nowrap}
+.export-list .export-empty{color:var(--muted);border-style:dashed}
+@media (max-width:520px){.export-row{grid-template-columns:1fr 1fr}}
