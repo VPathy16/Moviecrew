@@ -232,6 +232,82 @@ def _shots_for_scene(
     return shots
 
 
+_SCENE_FIELD_NAMES = {f.name for f in fields(Scene)}
+
+
+def _scene_fields(raw: dict) -> dict:
+    """The writer's scene dict cut to what Scene declares, dialogue tidied.
+
+    Same reason as _shot_from_raw: a stray key from the model must not crash
+    the run. dialogue keeps only well-formed {character_id, line} entries
+    with a non-empty line, so a shot can always quote it.
+    """
+    out = {k: v for k, v in raw.items() if k in _SCENE_FIELD_NAMES}
+    dialogue = out.get("dialogue")
+    if dialogue is not None:
+        out["dialogue"] = [
+            {"character_id": str(d.get("character_id", "")), "line": str(d["line"]).strip()}
+            for d in (dialogue if isinstance(dialogue, list) else [])
+            if isinstance(d, dict) and str(d.get("line", "")).strip()
+        ]
+    for key in ("setting", "blocking"):
+        if key in out and not isinstance(out[key], str):
+            out[key] = str(out[key])
+    return out
+
+
+def _norm_line(text: str) -> str:
+    return " ".join(str(text).casefold().split()).strip(" .,!?;:'\"“”‘’…")
+
+
+def _dialogue_flags(scene: Scene) -> list[ContinuityFlag]:
+    """Warn when a scripted line is said in no shot.
+
+    The writer's lines only reach the video if a shot carries them as its
+    spoken_line; a line the cinematographer dropped or reworded would
+    otherwise vanish without anyone noticing.
+    """
+    said = {_norm_line(shot.spoken_line) for shot in scene.shots if shot.spoken_line.strip()}
+    missing = [d["line"] for d in scene.dialogue if _norm_line(d["line"]) not in said]
+    if not missing:
+        return []
+    return [ContinuityFlag(
+        target=scene.id, kind="warning",
+        message=(f"Scene {scene.id}: {len(missing)} scripted line(s) are not said in any shot, "
+                 "for example " + repr(missing[0][:120]) + ". Add them to a shot's spoken line or "
+                 "re-plan the scene."),
+    )]
+
+
+def _scene_handoff(previous: Optional[Scene], next_raw: Optional[dict]) -> dict:
+    """What the cinematographer is told about the scenes either side of one.
+
+    Scenes are planned one call each. Without this, every scene's first shot
+    starts from nothing: it cannot know the previous scene ended with her
+    laughing, a bun in her hand, so it cannot pick up from there. Only the
+    previous scene's last shot (as planned) and the next scene's outline are
+    passed, not whole scenes, to keep each call small. Empty for the first
+    and last scene, which leaves the cinematographer's input as it was.
+    """
+    handoff: dict = {}
+    if previous is not None and previous.shots:
+        last = previous.shots[-1]
+        handoff["previous_scene_ending"] = {
+            "scene_id": previous.id,
+            "scene_summary": previous.summary,
+            "last_shot_action": last.action or last.description,
+            "framing": last.framing,
+            "screen_direction": last.screen_direction,
+            "exit_state": dict(last.exit_state),
+        }
+    if next_raw is not None:
+        handoff["next_scene"] = {
+            key: next_raw.get(key, "")
+            for key in ("id", "title", "summary", "setting", "blocking")
+        }
+    return handoff
+
+
 def _out_of_range_shots(shots: list[Shot], low: float = MIN_SHOT_DURATION_S,
                         high: float = MAX_SHOT_DURATION_S) -> list[Shot]:
     """Shots whose duration_s falls outside the [low, high] pacing policy."""
@@ -480,7 +556,7 @@ class MovieCrew:
 
         if stop_after_design:
             draft = Project(title=title, logline=logline, outline=outline, bible=bible, sheet_notes=sheet_notes,
-                            scenes=[Scene(**{**scene, 'shots': []}) for scene in raw_scenes],
+                            scenes=[Scene(**{**_scene_fields(scene), 'shots': []}) for scene in raw_scenes],
                             target_duration_s=target_duration_s)
             if checkpoint_path:
                 write_checkpoint(draft, checkpoint_path)
@@ -494,10 +570,12 @@ class MovieCrew:
         all_shots: list[Shot] = []
         seen_shot_ids: set[str] = set()
         duration_flags: list[ContinuityFlag] = []
-        for raw_scene in raw_scenes:
-            scene = Scene(**raw_scene)
+        for index, raw_scene in enumerate(raw_scenes):
+            scene = Scene(**_scene_fields(raw_scene))
+            handoff = _scene_handoff(scenes[-1] if scenes else None,
+                                     raw_scenes[index + 1] if index + 1 < len(raw_scenes) else None)
             cached_scene = (completed_scenes or {}).get(scene.id)
-            cine_out = cached_scene if cached_scene is not None else self.cinematographer.run(scene=raw_scene)
+            cine_out = cached_scene if cached_scene is not None else self.cinematographer.run(scene=raw_scene, **handoff)
             scene.shots = _shots_for_scene(scene, cine_out.get("shots", []), seen_shot_ids)
 
             # A cached scene was already accepted in an earlier run; only a
@@ -533,7 +611,7 @@ class MovieCrew:
                             "every shot the same duration reads as monotonous, mechanical cutting."
                         )
                     overage_scene = {**raw_scene, "over_budget_notice": " ".join(notice_parts)}
-                    cine_out = self.cinematographer.run(scene=overage_scene)
+                    cine_out = self.cinematographer.run(scene=overage_scene, **handoff)
                     scene.shots = _shots_for_scene(scene, cine_out.get("shots", []), seen_shot_ids)
                     retotal = sum(shot.duration_s for shot in scene.shots)
                     if over_budget and retotal > scene.target_duration_s * _DURATION_BUDGET_TOLERANCE:
@@ -559,6 +637,7 @@ class MovieCrew:
                             ),
                         ))
 
+            duration_flags.extend(_dialogue_flags(scene))
             scenes.append(scene)
             all_shots.extend(scene.shots)
             if on_progress:

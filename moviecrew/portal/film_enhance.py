@@ -335,7 +335,33 @@ def extension_boundary(project: str, req: ExtensionBoundary):
         frame.settings['boundary_time_s'] = at
         projects.save(s)
     return {**created, 'anchor_position':'last_frame' if req.direction == 'before' else 'first_frame',
-            'image_url':f"/api/projects/{project}/versions/{created['frame_id']}/image"}
+            'image_url':f"/api/projects/{project}/versions/{created['frame_id']}/image",
+            **neighbour_suggestion(s.project, source.get('shot_id'), req.direction)}
+
+
+def neighbour_suggestion(project, shot_id, direction):
+    """The planned shot either side of a clip's shot, to start an extension from.
+
+    Extend after suggests the next shot in screening order, Extend before the
+    previous one, with that shot's written video prompt (or its description
+    when no prompt was written). Empty when the clip has no planned shot or it
+    is first/last: the person then writes the prompt, as before. Only a
+    suggestion: nothing is generated or spent until they submit.
+    """
+    shots = {shot.id: shot for scene in project.scenes for shot in scene.shots}
+    plan = project.render_plan
+    order = [sid for sid in (plan.order if plan and plan.order else []) if sid in shots] or list(shots)
+    if shot_id not in order:
+        return {}
+    i = order.index(shot_id) + (1 if direction == 'after' else -1)
+    if not 0 <= i < len(order):
+        return {}
+    neighbour = shots[order[i]]
+    prompts = {intent.shot_id: intent.description for intent in (plan.intents if plan else [])}
+    text = (prompts.get(neighbour.id) or neighbour.description or neighbour.action or '').strip()
+    if not text:
+        return {}
+    return {'suggested_shot_id': neighbour.id, 'suggested_prompt': text[:4000]}
 
 
 class LeadInStart(BaseModel):

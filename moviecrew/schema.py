@@ -298,11 +298,14 @@ class Shot:
     transition: str = 'cut'  # cut | continuous | ellipsis
     cinematic_spec: Optional[CinematicSpec] = None
     beats: list[Beat] = field(default_factory=list)
-    # Short-form flows (see formats.py) only; empty for a film. beat_role is
-    # the flow beat this shot plays (hook, demo, cta, ...), spoken_line the
-    # words said aloud in it, on_screen_text the caption laid over it at export.
+    # beat_role is the flow beat this shot plays (hook, demo, cta, ...) and
+    # on_screen_text the caption laid over it at export: short-form flows (see
+    # formats.py) only. spoken_line is the words said aloud in the shot and
+    # speaker_id the character who says them; every flow, film included, but
+    # only short-form exports turn spoken_line into a caption.
     beat_role: str = ''
     spoken_line: str = ''
+    speaker_id: str = ''
     on_screen_text: str = ''
     cut_reason: str = ''
 
@@ -338,6 +341,15 @@ class Scene:
     obstacle: str = ''
     turning_point: str = ''
     acting_tasks: dict[str, str] = field(default_factory=dict)
+    # What the camera can actually see, so shots are planned from concrete
+    # facts rather than the abstract goal/obstacle: setting is time of day,
+    # weather and light; blocking is where each character is and what they
+    # hold when the scene opens; dialogue is the scene's spoken lines in
+    # order, each {"character_id": str, "line": str}. Empty for projects
+    # planned before these existed.
+    setting: str = ''
+    blocking: str = ''
+    dialogue: list[dict[str, str]] = field(default_factory=list)
     # How long this scene's shots should sum to, in seconds. None (the
     # default, and every pre-existing project) means no budget is enforced —
     # the cinematographer plans freely, exactly as before this field existed.
