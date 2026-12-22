@@ -281,3 +281,10 @@ def test_several_versions_can_be_made_at_once():
     script = (EDIT_DIR / 'ai.js').read_text()
     assert 'id="ai-count"' in page and 'id="ai-count-box"' in page
     assert 'placeSiblings' in script and 'Add as another take' in script
+
+
+def test_a_video_can_be_imported_straight_onto_the_timeline():
+    page = (EDIT_DIR / 'index.html').read_text()
+    script = (EDIT_DIR / 'import.js').read_text()
+    assert 'id="import-video"' in page and 'id="import-file"' in page
+    assert '/upload-video' in script

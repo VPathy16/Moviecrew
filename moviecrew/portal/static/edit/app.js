@@ -18,6 +18,7 @@ import { buildLabels, createMediaService } from './media.js';
 import { createViewer } from './viewer.js';
 import { createTimeline } from './timeline.js';
 import { createBrowser } from './browser.js';
+import { createImport } from './import.js';
 import { createInspector } from './inspector.js';
 import { installKeys, renderHelp } from './keys.js';
 import { createClipMenu } from './menu.js';
@@ -640,6 +641,27 @@ async function startEditor(project) {
       timeline.cancelGesture();
       layers.clearMark();
     },
+  });
+
+  createImport({
+    project,
+    button: $('import-video'),
+    file: $('import-file'),
+    getSequence: () => store.sequence,
+    getSelected: () => selectedClip,
+    getItem: (id) => items.find((item) => item.id === id),
+    firstShotId: () => (projectInfo.body.project?.scenes || []).flatMap((scene) => scene.shots || [])[0]?.id || '',
+    loadVideos: () => loadVideos(),
+    framesFor,
+    async insertAfter(after, mediaId, frames) {
+      const primary = store.sequence.primary;
+      const at = primary.findIndex((clip) => clip.id === after);
+      const clip = newClip(newId(), mediaId, frames);
+      const outcome = await edit([{ op: 'insert_clip', index: at < 0 ? primary.length : at + 1, clip }], 'Import video');
+      if (outcome.ok) select(clip.id);
+      return outcome.ok;
+    },
+    setStatus,
   });
 
   // ---- load -----------------------------------------------------------------------------------
