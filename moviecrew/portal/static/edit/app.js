@@ -28,6 +28,7 @@ import { createClipMenu } from './menu.js';
 import { createAiTools } from './ai.js';
 import { createSound } from './sound.js';
 import { createLayers } from './layers.js';
+import { createCharacterFromFrame } from './character.js';
 
 const $ = (id) => document.getElementById(id);
 const EXPORT_POLL_MS = 2000;
@@ -358,6 +359,7 @@ async function startEditor(project) {
     $('inspector-body').hidden = Boolean(sound.selected || layers.selected);
     $('ai-tools').disabled = !selectedClip;
     $('layer-tool').disabled = !sequence || !sequence.primary.length;
+    $('frame-character').disabled = !sequence || !sequence.primary.length;
     $('blade').disabled = !sequence || !bladeTarget(sequence, transport.playhead);
     $('export').disabled = !sequence || !sequence.primary.length || exportState.busy;
     if (sequence) {
@@ -834,6 +836,34 @@ async function startEditor(project) {
     setStatus,
     newId,
   });
+  // Character from frame: a person picked out of a frame joins the cast.
+  const frameCharacter = createCharacterFromFrame({
+    project,
+    elements: {
+      dialog: $('frame-character-dialog'),
+      form: $('frame-character-form'),
+      canvas: $('frame-character-canvas'),
+      boxText: $('frame-character-box-text'),
+      when: $('frame-character-when'),
+      frameBox: $('frame-character-frame'),
+      fields: $('frame-character-fields'),
+      name: $('frame-character-name'),
+      description: $('frame-character-description'),
+      model: $('frame-character-model'),
+      result: $('frame-character-result'),
+      resultImg: $('frame-character-img'),
+      cropImg: $('frame-character-crop'),
+      sheetBox: $('frame-character-sheet'),
+      sheetCaption: $('frame-character-sheet-caption'),
+      note: $('frame-character-note'),
+      cancel: $('frame-character-cancel'),
+      submit: $('frame-character-submit'),
+    },
+    transport,
+    media,
+    getSequence,
+    setStatus,
+  });
   const clipMenu = createClipMenu({
     track: $('tl-track'),
     getClip: (id) => store.sequence.primary.find((clip) => clip.id === id) ?? null,
@@ -846,6 +876,7 @@ async function startEditor(project) {
       setMute: (id, mute) => edit([{ op: 'set_clip_mute', clip_id: id, mute }], mute ? 'Mute clip' : 'Unmute clip'),
       ai: (tool, id) => ai.open(tool, id),
       layer: (kind, id) => layers.open(kind, id),
+      frameCharacter: (id) => frameCharacter.open(id),
       hasNext: (id) => clipIndex(store.sequence, id) < store.sequence.primary.length - 1,
     },
   });
@@ -854,6 +885,7 @@ async function startEditor(project) {
   });
   $('new-clip').addEventListener('click', () => ai.open('new-clip', selectedClip));
   $('layer-tool').addEventListener('click', () => layers.open('relight', selectedClip));
+  $('frame-character').addEventListener('click', () => frameCharacter.open());
 
   // ---- keys ---------------------------------------------------------------------------------
   installKeys(document, {
