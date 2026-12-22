@@ -360,6 +360,9 @@ async function startEditor(project) {
       canvasControls.aspect.value = sequence.canvas.aspect_ratio;
       canvasControls.fit.value = sequence.canvas.fit;
       canvasControls.resolution.value = sequence.canvas.resolution;
+      $('export-aspect').value = sequence.canvas.aspect_ratio;
+      $('export-fit').value = sequence.canvas.fit;
+      if ($('export-dialog').open) describeSize();
     }
     browser.updateButtons();
     const info = $('selection-info');
@@ -490,17 +493,209 @@ async function startEditor(project) {
       }
       exportState.busy = false;
       updateToolbar();
+      $('export-start').disabled = false;
+      if (exportDialog.open) refreshExportList();
       if (item.status === 'complete') setStatus('Export finished. Use Download to save the film.');
     }, EXPORT_POLL_MS);
   }
 
-  $('export').addEventListener('click', async () => {
+  // The export dialog: canvas size/shape/fit (the sequence's canvas, so the
+  // export matches the viewer), encoder quality, an optional AI upscale of the
+  // finished film, and every past export with its downloads.
+  const exportDialog = $('export-dialog');
+  const SETTINGS_KEY = 'moviecrew-export-settings';
+  const SIZE_EDGE = { '480p': 480, '720p': 720, '1080p': 1080, '1440p': 1440, '4K': 2160 };
+  let exportList = [];
+  let upscaleReady = { ok: false, why: 'Checking AI upscale…' };
+
+  function savedSettings() {
+    try {
+      return JSON.parse(localStorage.getItem(SETTINGS_KEY)) || {};
+    } catch {
+      return {};
+    }
+  }
+  function rememberSettings() {
+    try {
+      localStorage.setItem(SETTINGS_KEY, JSON.stringify({
+        quality: $('export-quality').value, upscale: $('export-upscale').checked,
+        factor: $('export-factor').value, mode: $('export-mode').value,
+      }));
+    } catch { /* private mode: settings just aren't remembered */ }
+  }
+  {
+    const saved = savedSettings();
+    if (saved.quality) $('export-quality').value = saved.quality;
+    if (saved.factor) $('export-factor').value = saved.factor;
+    if (saved.mode) $('export-mode').value = saved.mode;
+    $('export-upscale').checked = Boolean(saved.upscale);
+  }
+
+  // The sharpest of the film's clips, by short edge; 0 when none is known.
+  function sourceEdge() {
+    const sequence = store.sequence;
+    if (!sequence) return 0;
+    let edge = 0;
+    for (const id of primaryMediaIds(sequence)) {
+      const item = items.find((i) => i.id === id);
+      if (item && item.width && item.height) edge = Math.max(edge, Math.min(item.width, item.height));
+    }
+    return edge;
+  }
+
+  function describeSize() {
+    const edge = sourceEdge();
+    const chosen = SIZE_EDGE[canvasControls.resolution.value] || 720;
+    for (const option of canvasControls.resolution.options) {
+      const over = edge && SIZE_EDGE[option.value] > edge * 1.05;
+      option.textContent = option.value + (edge && Math.abs(SIZE_EDGE[option.value] - edge) <= edge * 0.05 ? ' · your clips' : over ? ' · stretched' : '');
+    }
+    $('export-size-note').textContent = !edge ? ''
+      : chosen > edge * 1.05
+        ? `Your clips are about ${edge}p, so ${canvasControls.resolution.value} only stretches them. For real extra detail, tick AI upscale below.`
+        : `Your clips are about ${edge}p.`;
+  }
+
+  function describeUpscale() {
+    const box = $('export-upscale');
+    box.disabled = !upscaleReady.ok;
+    if (!upscaleReady.ok) box.checked = false;
+    $('export-upscale-options').hidden = !box.checked;
+    const note = $('export-note');
+    note.removeAttribute('data-tone');
+    if (!upscaleReady.ok) {
+      note.textContent = upscaleReady.why;
+    } else if (box.checked) {
+      note.textContent = `After the export, FLUX makes a ${$('export-factor').value}× larger copy through OpenRouter (paid; the cost depends on size and length). You get both files.`;
+      note.dataset.tone = 'warning';
+    } else {
+      note.textContent = 'Exports run on this computer and cost nothing.';
+    }
+  }
+
+  async function checkUpscale() {
+    const { status, body } = await getJson(`/api/projects/${encodeURIComponent(project)}/enhancement-options`).catch(() => ({ status: 0 }));
+    if (status !== 200) upscaleReady = { ok: false, why: 'Could not check AI upscale. Plain exports still work.' };
+    else if (!body.upscale_configured) upscaleReady = { ok: false, why: 'AI upscale needs OpenRouter: connect it in the studio’s Settings.' };
+    else if (!body.storage_ready) upscaleReady = { ok: false, why: 'AI upscale needs media storage: connect it in the studio’s Settings.' };
+    else upscaleReady = { ok: true, max: body.upscale_max_seconds || 300 };
+    describeUpscale();
+  }
+
+  function sizeText(item) {
+    return item.width && item.height ? `${item.width}×${item.height}` : '';
+  }
+  function download(item, label) {
+    const link = document.createElement('a');
+    link.href = `/api/projects/${encodeURIComponent(project)}/film-media/${encodeURIComponent(item.id)}?download=true`;
+    link.textContent = label;
+    return link;
+  }
+  const QUALITY_NAME = { standard: 'Standard', high: 'High', best: 'Best' };
+
+  function renderExportList() {
+    const list = $('export-items');
+    list.replaceChildren();
+    const exports = exportList.filter((i) => i.kind === 'export').sort((a, b) => (b.created || 0) - (a.created || 0));
+    if (!exports.length) {
+      const empty = document.createElement('li');
+      empty.className = 'export-empty';
+      empty.textContent = 'No exports yet.';
+      list.append(empty);
+      return;
+    }
+    for (const item of exports) {
+      const row = document.createElement('li');
+      const line = document.createElement('div');
+      line.className = 'export-line';
+      const what = document.createElement('span');
+      const when = item.created ? new Date(item.created * 1000).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : 'Export';
+      const quality = QUALITY_NAME[item.settings?.quality] || 'Standard';
+      what.append(when);
+      const detail = document.createElement('small');
+      detail.textContent = ' · ' + [sizeText(item), quality, item.status === 'complete' ? '' : item.status].filter(Boolean).join(' · ');
+      what.append(detail);
+      line.append(what);
+      if (item.status === 'complete') line.append(download(item, 'Download'));
+      row.append(line);
+      if (item.error) row.append(Object.assign(document.createElement('small'), { textContent: item.error }));
+      if (item.captions_url) {
+        const subs = document.createElement('a');
+        subs.href = item.captions_url;
+        subs.textContent = 'Subtitles (.srt)';
+        row.append(subs);
+      }
+      const upscaled = item.upscaled_id && exportList.find((i) => i.id === item.upscaled_id);
+      if (item.settings?.upscale || upscaled) {
+        const up = document.createElement('div');
+        up.className = 'export-line';
+        const label = document.createElement('small');
+        if (upscaled && upscaled.status === 'complete') {
+          label.textContent = `AI upscaled ${item.settings?.upscale?.factor || ''}× · ${sizeText(upscaled)}`;
+          up.append(label, download(upscaled, 'Download upscaled'));
+        } else {
+          label.textContent = item.upscale_error ? `AI upscale refused: ${item.upscale_error}`
+            : upscaled ? `AI upscale: ${upscaled.status}${upscaled.error ? ' · ' + upscaled.error : ''}`
+              : item.status === 'complete' ? 'AI upscale: starting…' : 'AI upscale starts after the export';
+          up.append(label);
+        }
+        row.append(up);
+      }
+      list.append(row);
+    }
+  }
+
+  function exportsBusy() {
+    return exportList.some((i) => (i.kind === 'export' || i.export_of) && !['complete', 'failed', 'uncertain', 'waiting'].includes(i.status))
+      || exportList.some((i) => i.kind === 'export' && i.settings?.upscale && i.status === 'complete' && !i.upscaled_id && !i.upscale_error);
+  }
+
+  async function refreshExportList() {
+    const { status, body } = await getJson(`/api/projects/${encodeURIComponent(project)}/videos`).catch(() => ({ status: 0 }));
+    if (status !== 200) return;
+    exportList = (body.items || []).filter((i) => i.kind === 'export' || i.export_of);
+    renderExportList();
+    if (exportDialog.open && exportsBusy()) setTimeout(refreshExportList, EXPORT_POLL_MS);
+  }
+
+  $('export').addEventListener('click', () => {
+    if (store.sequence) $('export-aspect').value = store.sequence.canvas.aspect_ratio;
+    if (store.sequence) $('export-fit').value = store.sequence.canvas.fit;
+    $('export-start').disabled = exportState.busy || !store.sequence || !store.sequence.primary.length;
+    describeSize();
+    describeUpscale();
+    if (!exportDialog.open) exportDialog.showModal();
+    checkUpscale();
+    refreshExportList();
+  });
+  $('export-cancel').addEventListener('click', () => exportDialog.close());
+  canvasControls.resolution.addEventListener('change', describeSize);
+  for (const [mirror, control] of [[$('export-aspect'), canvasControls.aspect], [$('export-fit'), canvasControls.fit]]) {
+    mirror.addEventListener('change', () => {
+      control.value = mirror.value;
+      control.dispatchEvent(new Event('change'));
+    });
+  }
+  for (const id of ['export-quality', 'export-factor', 'export-mode', 'export-upscale']) {
+    $(id).addEventListener('change', () => {
+      rememberSettings();
+      describeUpscale();
+    });
+  }
+
+  $('export-form').addEventListener('submit', async (event) => {
+    event.preventDefault();
     exportState.busy = true;
+    $('export-start').disabled = true;
     updateToolbar();
     $('export-status').textContent = 'Saving changes…';
     $('export-link').hidden = true;
     await store.idle(); // export what is on screen, not an older revision
-    const response = await fetch(`/api/projects/${encodeURIComponent(project)}/exports`, { method: 'POST' }).catch(() => null);
+    const settings = { quality: $('export-quality').value };
+    if ($('export-upscale').checked) settings.upscale = { factor: Number($('export-factor').value), creativity: Number($('export-mode').value) };
+    const response = await fetch(`/api/projects/${encodeURIComponent(project)}/exports`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(settings),
+    }).catch(() => null);
     let body = null;
     try {
       body = response ? await response.json() : null;
@@ -509,9 +704,12 @@ async function startEditor(project) {
     }
     if (!response || response.status !== 200 || !body) {
       exportState.busy = false;
+      $('export-start').disabled = false;
       const message = body && typeof body.detail === 'string' ? body.detail : 'The export could not start.';
       $('export-status').textContent = `Export refused: ${message}`;
       $('export-status').title = message;
+      $('export-note').textContent = `Export refused: ${message}`;
+      $('export-note').dataset.tone = 'error';
       setStatus(`Export refused: ${message}`, 'error');
       updateToolbar();
       return;
@@ -519,6 +717,9 @@ async function startEditor(project) {
     showExport(body);
     setStatus(`Exporting revision ${store.revision}…`);
     pollExport(body.id);
+    $('export-note').removeAttribute('data-tone');
+    $('export-note').textContent = settings.upscale ? 'Exporting. The AI upscale starts when it finishes; both appear below.' : 'Exporting. It appears below when ready.';
+    refreshExportList();
   });
 
   // ---- status line ------------------------------------------------------------------------
@@ -652,7 +853,7 @@ async function startEditor(project) {
     const all = body.items || [];
     items = all.filter((i) => i.kind === 'video' && i.status === 'complete');
     // AI edit layers live on the timeline over their shot, not in Media, and don't count as versions of it.
-    const pictures = items.filter((i) => !i.layer);
+    const pictures = items.filter((i) => !i.layer && !i.export_of);
     labels = buildLabels(projectInfo.body.project, pictures);
     media.setItems(items);
     browser.setItems(pictures, 'This film has no finished videos yet. Generate or upload clips in the studio, then come back.');
