@@ -1,10 +1,11 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { Check, ChevronLeft } from 'lucide-react-native';
+import { ArrowRight, Check, ChevronLeft } from 'lucide-react-native';
 import { ActivityIndicator, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { usePlan } from '@/api/queries';
 import { planStages } from '@/api/schema';
+import { Button } from '@/components/Button';
 import { IconButton } from '@/components/IconButton';
 import { Text } from '@/components/Text';
 import { color, gutter, radius, space } from '@/design/tokens';
@@ -88,10 +89,17 @@ export default function FilmScreen() {
         ) : null}
 
         {status === 'complete' ? (
-          <Text variant="caption" tone="secondary">
-            {count(plan.data?.scene_count ?? 0, 'scene')} and {count(plan.data?.shot_count ?? 0, 'shot')} are planned. The phone timeline is the next build; until
-            then, open this film in the studio on your computer.
-          </Text>
+          <View style={styles.ready}>
+            <Text variant="body" tone="secondary">
+              {count(plan.data?.scene_count ?? 0, 'scene')} and {count(plan.data?.shot_count ?? 0, 'shot')} are planned. Generate the opening shot
+              on the timeline, then extend it shot by shot.
+            </Text>
+            <Button
+              title="Open timeline"
+              trailingIcon={ArrowRight}
+              onPress={() => router.push({ pathname: '/film/[id]/timeline', params: { id } })}
+            />
+          </View>
         ) : null}
       </ScrollView>
     </View>
@@ -120,5 +128,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   dotDone: { backgroundColor: color.accent, borderColor: color.accent },
+  ready: { gap: space.lg },
   error: { padding: space.lg, borderRadius: radius.lg, backgroundColor: 'rgba(255,90,95,0.10)', gap: space.xs },
 });

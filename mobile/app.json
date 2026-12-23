@@ -37,7 +37,9 @@
         }
       ],
       "expo-secure-store",
-      "expo-image"
+      "expo-image",
+      "expo-video",
+      "expo-sharing"
     ],
     "scheme": "moviecrew",
     "backgroundColor": "#0B0B0D",

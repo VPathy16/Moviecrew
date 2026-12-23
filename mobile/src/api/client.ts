@@ -35,6 +35,19 @@ export function apiUrl(path: string) {
   return `${config.baseUrl}${path}`;
 }
 
+/** A server media path as a source for expo-image or expo-video, with the access code when one is set. */
+export function mediaSource(path: string) {
+  return { uri: apiUrl(path), headers: config.accessCode ? { 'X-MovieCrew-Access': config.accessCode } : undefined };
+}
+
+/** Thrown for 409: the film changed elsewhere. Carries the server's latest revision. */
+export class ConflictError extends Error {
+  constructor(readonly latest: unknown) {
+    super('This film was changed somewhere else. Showing the latest version.');
+    this.name = 'ConflictError';
+  }
+}
+
 const TIMEOUT_MS = 20_000;
 
 export async function request<S extends z.ZodType>(
@@ -73,6 +86,9 @@ export async function request<S extends z.ZodType>(
     body = null;
   }
 
+  if (response.status === 409 && body && typeof body === 'object' && 'sequence' in body) {
+    throw new ConflictError(body);
+  }
   if (!response.ok) {
     // The studio answers errors as {"error": "..."}; FastAPI's own validation as {"detail": ...}.
     const record = typeof body === 'object' && body ? (body as Record<string, unknown>) : {};

@@ -3,7 +3,7 @@ import { Text as RNText, type TextProps } from 'react-native';
 import { color, type as typeScale } from '@/design/tokens';
 
 type Variant = keyof typeof typeScale;
-type Tone = 'primary' | 'secondary' | 'tertiary' | 'accent' | 'onAccent';
+type Tone = 'primary' | 'secondary' | 'tertiary' | 'accent' | 'onAccent' | 'danger';
 
 const tones: Record<Tone, string> = {
   primary: color.text,
@@ -11,6 +11,7 @@ const tones: Record<Tone, string> = {
   tertiary: color.textTertiary,
   accent: color.accent,
   onAccent: color.textOnAccent,
+  danger: color.danger,
 };
 
 export type AppTextProps = TextProps & {
