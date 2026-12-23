@@ -9,7 +9,7 @@ import { downloadHeaders, pollVideo, submitVideo } from '@/providers/openrouter'
 
 import { getTimeline, listFilms, notify, placeClip, serial } from './films';
 import { openRouterKey } from './keys';
-import { asDataUrl, downloadVideo, probeDuration } from './media';
+import { asDataUrl, downloadVideo, movementDataUrl, probeDuration } from './media';
 import { readDoc, writeDoc } from './store';
 import { getStory } from './story';
 
@@ -33,6 +33,9 @@ export type ShotRequest = {
   first_frame?: string;
   last_frame?: string;
   reference?: string;
+  /** A movement to copy: already at a web address, or part of a video on the phone. */
+  motion?: { url: string } | { media_id: string; start: number; end: number; ratio: string };
+  task?: 'generate' | 'edit';
   place: Placement;
   shot_id?: string;
 };
@@ -41,7 +44,7 @@ export type Job = FilmItem & {
   kind: 'video';
   status: 'submitting' | 'running' | 'complete' | 'failed';
   job_id?: string;
-  request: Omit<ShotRequest, 'first_frame' | 'last_frame' | 'reference'>;
+  request: Omit<ShotRequest, 'first_frame' | 'last_frame' | 'reference' | 'motion'>;
   cost?: number | null;
 };
 
@@ -65,8 +68,9 @@ function saveJob(film: string, job: Job) {
 export async function startShot(film: string, request: ShotRequest): Promise<Job> {
   const key = openRouterKey();
   const existing = (await listJobs(film)).find((j) => j.id === request.id);
-  if (existing) return existing;
-  const { first_frame, last_frame, reference, ...kept } = request;
+  // A shot that was refused can be sent again; one that was accepted never is.
+  if (existing && existing.status !== 'failed') return existing;
+  const { first_frame, last_frame, reference, motion, ...kept } = request;
   let job: Job = {
     id: request.id,
     kind: 'video',
@@ -91,6 +95,8 @@ export async function startShot(film: string, request: ShotRequest): Promise<Job
       first_frame: first_frame ? await asDataUrl(first_frame) : undefined,
       last_frame: last_frame ? await asDataUrl(last_frame) : undefined,
       reference: reference ? await asDataUrl(reference) : undefined,
+      motion: motion && ('url' in motion ? motion.url : await movementDataUrl(motion.media_id, motion.start, motion.end, motion.ratio)),
+      task: request.task,
     };
     job = { ...job, status: 'running', job_id: await submitVideo(key, body) };
   } catch (e) {

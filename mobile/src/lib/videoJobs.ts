@@ -15,6 +15,10 @@ export type VideoJobRequest = {
   last_frame?: string;
   /** data: URL of a picture to follow, for models that can't pin a frame. */
   reference?: string;
+  /** https: or data: URL of a video whose movement is copied; goes with `reference`. */
+  motion?: string;
+  /** Sent only to models that list tasks: without it some treat a video as one to edit. */
+  task?: 'generate' | 'edit';
 };
 
 export function videoBody(r: VideoJobRequest) {
@@ -22,15 +26,21 @@ export function videoBody(r: VideoJobRequest) {
     ...(r.first_frame ? [{ type: 'image_url', image_url: { url: r.first_frame }, frame_type: 'first_frame' }] : []),
     ...(r.last_frame ? [{ type: 'image_url', image_url: { url: r.last_frame }, frame_type: 'last_frame' }] : []),
   ];
+  const references = frames.length
+    ? []
+    : [
+        ...(r.motion ? [{ type: 'video_url', video_url: { url: r.motion } }] : []),
+        ...(r.reference ? [{ type: 'image_url', image_url: { url: r.reference } }] : []),
+      ];
   return {
     model: r.model,
     prompt: r.prompt,
-    duration: r.duration,
-    aspect_ratio: r.aspect_ratio,
     resolution: r.resolution,
-    generate_audio: r.generate_audio,
+    // An edit keeps the length, shape and sound of its source.
+    ...(r.task === 'edit' ? {} : { duration: r.duration, aspect_ratio: r.aspect_ratio, generate_audio: r.generate_audio }),
     ...(frames.length ? { frame_images: frames } : {}),
-    ...(!frames.length && r.reference ? { input_references: [{ type: 'image_url', image_url: { url: r.reference } }] } : {}),
+    ...(references.length ? { input_references: references } : {}),
+    ...(r.task ? { task: r.task } : {}),
   };
 }
 

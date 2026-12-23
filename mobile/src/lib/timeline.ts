@@ -83,7 +83,7 @@ export function jobIndex(job: Job, primary: readonly Clip[]) {
   if (!place || place.mode === 'append') return primary.length;
   const at = primary.findIndex((clip) => clip.id === place.clip_id);
   if (at < 0) return primary.length;
-  return place.mode === 'after' ? at + 1 : at;
+  return place.mode === 'before' ? at : at + 1;
 }
 
 /* ---- strip geometry ------------------------------------------------------ */

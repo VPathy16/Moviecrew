@@ -16,6 +16,7 @@ import { onFilmChange } from '@/local/films';
 import { startRunner } from '@/local/jobs';
 import { loadKeys, useKeys } from '@/local/keys';
 import { loadDrafts } from '@/state/drafts';
+import { loadMotion } from '@/state/motion';
 import { loadNewFilm } from '@/state/newFilm';
 
 void SplashScreen.preventAutoHideAsync();
@@ -50,6 +51,7 @@ export default function RootLayout() {
   useEffect(() => {
     void loadKeys();
     void loadDrafts();
+    void loadMotion();
     void loadNewFilm();
   }, []);
   useEffect(() => bridge(queryClient), [queryClient]);

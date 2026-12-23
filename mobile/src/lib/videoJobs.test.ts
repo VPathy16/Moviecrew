@@ -16,6 +16,19 @@ test('frames are pinned; a reference only goes when nothing is pinned', () => {
   assert.equal('input_references' in videoBody(base), false);
 });
 
+test('a movement travels beside the performer, never with pinned frames', () => {
+  const base = { model: 'm', prompt: 'p', duration: 5, aspect_ratio: '16:9', resolution: '720p', generate_audio: true, reference: 'data:c', motion: 'https://v' };
+  assert.deepEqual(videoBody({ ...base, task: 'generate' }).input_references, [
+    { type: 'video_url', video_url: { url: 'https://v' } },
+    { type: 'image_url', image_url: { url: 'data:c' } },
+  ]);
+  assert.equal(videoBody({ ...base, task: 'generate' }).task, 'generate');
+  const edit = videoBody({ ...base, task: 'edit' });
+  assert.deepEqual(Object.keys(edit).sort(), ['input_references', 'model', 'prompt', 'resolution', 'task']);
+  assert.equal('task' in videoBody(base), false);
+  assert.equal('input_references' in videoBody({ ...base, first_frame: 'data:a' }), false);
+});
+
 test('job replies', () => {
   assert.deepEqual(jobState({ status: 'in_progress' }), { state: 'running' });
   assert.deepEqual(jobState({ status: 'completed', unsigned_urls: ['https://openrouter.ai/x.mp4'], usage: { cost: 0.5 } }), {

@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import type { Placement } from './sequence.ts';
+
 /**
  * The film's story: cast, places, scenes and shots, as Claude writes them
  * and the person edits them. Pure (story.test.ts): the shapes, the words
@@ -235,8 +237,8 @@ export function landing(
   planned: readonly PlannedShot[],
   clips: readonly { id: string; story_shot: string }[],
   shotId: string | undefined,
-  place: { mode: 'append' | 'after' | 'before'; clip_id: string },
-) {
+  place: Placement,
+): Placement {
   const order = new Map(planned.map((p, i) => [p.shot.id, i]));
   const mine = order.get(shotId ?? '');
   if (mine === undefined || !clips.length) return place;

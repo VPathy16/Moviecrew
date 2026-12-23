@@ -96,6 +96,23 @@ class FilmVideoTest {
     assertMostly(Color.GREEN, FrameGrabber.grab(context, Uri.fromFile(film), 1_500_000))
   }
 
+  /** The way a phone's recording is sent to a video model: the middle of it, upright and silent. */
+  @Test
+  fun keepsPartOfATurnedRecording() {
+    val clip = ExportClip(asset("turned.mp4"), 1_000_000, 3_000_000, mute = true)
+    val part = export(ExportSpec(listOf(clip), File(context.cacheDir, "exports/part.mp4"), 180, 320, cover = true, videoBitrate = 500_000, upright = true)).getOrThrow()
+    MediaMetadataRetriever().use {
+      it.setDataSource(part.path)
+      val ms = it.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)!!.toLong()
+      assertTrue("lasted $ms ms", ms in 1_900..2_150)
+      assertEquals("0", it.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION))
+      assertEquals("320", it.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT))
+    }
+    val frame = FrameGrabber.grab(context, Uri.fromFile(part), 500_000)!!
+    assertTrue("${frame.width}x${frame.height}", frame.height > frame.width)
+    assertTrue(Color.red(frame.getPixel(frame.width / 4, frame.height / 2)) != Color.red(frame.getPixel(frame.width * 3 / 4, frame.height / 2)))
+  }
+
   @Test
   fun cancellingLeavesNoFile() {
     val spec = spec("cancelled.mp4", ExportClip(asset("red-then-blue.mp4"), 0, null, mute = false))

@@ -179,10 +179,11 @@ export function undo(id: string) {
 export function placeClip(id: string, clip: Clip, place: Placement, canvas: { aspect_ratio: string; resolution: string }, media: Record<string, MediaInfo>) {
   return serial(id, async () => {
     const t = await readTimeline(id);
-    if (t.sequence.primary.some((c) => c.id === clip.id)) return stateOf(t);
+    const media_id = clip.takes[0]?.media_id;
+    if (t.sequence.primary.some((c) => c.id === clip.id || (place.mode === 'take' && c.takes.some((x) => x.media_id === media_id)))) return stateOf(t);
     const allMedia = { ...t.media, ...media };
     const frames = Object.fromEntries(Object.entries(allMedia).map(([k, v]) => [k, v.frames]));
     const sequence = applyAll(t.sequence, placementCommands(t.sequence, place, clip, canvas), frames);
-    return save(id, { ...t, sequence, media: allMedia }, t.sequence, 'Add generated shot');
+    return save(id, { ...t, sequence, media: allMedia }, t.sequence, place.mode === 'take' ? 'Add new version' : 'Add generated shot');
   });
 }

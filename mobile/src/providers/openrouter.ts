@@ -49,6 +49,17 @@ export async function pollVideo(key: string, id: string) {
   return jobState(await fetchJson<Record<string, unknown>>(`${API}/videos/${encodeURIComponent(id)}`, { headers: headers(key) }));
 }
 
+/**
+ * A web address for a finished video that opens without the key, or null
+ * once OpenRouter no longer keeps its copy. Anyone holding it can fetch the
+ * video until it expires, so it only ever goes back to OpenRouter.
+ */
+export async function videoLink(key: string, id: string) {
+  const body = await fetchJson<{ urls?: string[] | null; expires_at?: number | null }>(`${API}/videos/${encodeURIComponent(id)}`, { headers: headers(key) });
+  const stillGood = !body.expires_at || body.expires_at * 1000 > Date.now() + 10 * 60_000;
+  return (stillGood && body.urls?.[0]) || null;
+}
+
 /** Auth for downloading a finished video: OpenRouter's result URLs are unsigned. */
 export const downloadHeaders = (key: string, url: string) => (url.includes('openrouter.ai') ? { Authorization: `Bearer ${key}` } : undefined);
 

@@ -15,12 +15,13 @@ export type CatalogueEntry = {
   supported_aspect_ratios?: string[] | null;
   generate_audio?: boolean | null;
   pricing_skus?: Record<string, string | number> | null;
+  supported_tasks?: string[] | null;
   required_input_modalities?: string[] | null;
   input_modalities?: ({ type?: string } | string)[] | null;
 };
 
 /** Models that refuse to stay silent (generate_audio=false is rejected). */
-const ALWAYS_AUDIO = new Set(['meta/muse-video-2']);
+const ALWAYS_AUDIO = new Set(['meta/muse-video-2', 'google/gemini-omni-1.2-flash', 'google/gemini-omni-1.1-flash']);
 
 /** The models the app can use, in the shape its screens already read. */
 export function videoModelsFrom(entries: readonly CatalogueEntry[]): VideoModel[] {
@@ -66,7 +67,7 @@ export function frameSize(resolution: string, ratio: string) {
  * sound) or per video token; tokens are counted the way ByteDance bills
  * them, width × height × 24 fps ÷ 1024 per second, so those are estimates.
  */
-export function shotPrice(entry: CatalogueEntry | undefined, o: { seconds: number; resolution: string; ratio: string; audio: boolean }): number | null {
+export function shotPrice(entry: CatalogueEntry | undefined, o: { seconds: number; resolution: string; ratio: string; audio: boolean; inputSeconds?: number }): number | null {
   const skus = entry?.pricing_skus ?? {};
   const num = (key: string) => (key in skus ? Number(skus[key]) : undefined);
   const res = o.resolution.toLowerCase();
@@ -94,6 +95,8 @@ export function shotPrice(entry: CatalogueEntry | undefined, o: { seconds: numbe
     }
   }
   if (total === undefined) return null;
+  // A video sent along is billed by the second too, where the catalogue lists a rate.
+  total += (pick([`input_video_seconds_${res}`, 'input_video_seconds', 'video_input_seconds']) ?? 0) * (o.inputSeconds ?? 0);
   const floor = num('minimum_cents_per_generation');
   return Math.max(total, floor ? floor / 100 : 0);
 }

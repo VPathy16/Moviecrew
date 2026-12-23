@@ -110,7 +110,7 @@ export const filmItemSchema = z
     model: z.string().optional(),
     shot_id: z.string().optional(),
     created: z.number().optional(),
-    place: z.object({ mode: z.enum(['append', 'after', 'before']), clip_id: z.string() }).nullable().optional(),
+    place: z.object({ mode: z.enum(['append', 'after', 'before', 'take']), clip_id: z.string() }).nullable().optional(),
     placed_clip_id: z.string().nullable().optional(),
     place_error: z.string().nullable().optional(),
     dismissed: z.boolean().optional(),

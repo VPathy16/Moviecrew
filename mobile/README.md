@@ -34,14 +34,22 @@ not for the Play Store.
 
 | Path | What lives there |
 | --- | --- |
-| `src/app/` | Screens (Expo Router): `settings` (keys), `new/` (new-film flow), `film/[id]/` (timeline, story, generate, trim, export) |
+| `src/app/` | Screens (Expo Router): `settings` (keys), `new/` (new-film flow), `film/[id]/` (timeline, story, generate, motion, swap, trim, export) |
 | `src/design/tokens.ts` | Every colour, size, font and motion value. Screens use no literals |
 | `src/components/` | The design system: `IconButton`, `Button`, `SelectableCard`, `StepScaffold`, timeline parts |
 | `src/api/` | React Query hooks over the on-phone store, zod schemas, bundled catalogue snapshot |
-| `src/local/` | The on-phone store: films and timelines (`films.ts`), generation jobs and their runner (`jobs.ts`), video files and frame grabs (`media.ts`), finished films (`exports.ts`), the story and the run that writes it (`story.ts`), keys (`keys.ts`). `*.web.ts` are the browser versions |
+| `src/local/` | The on-phone store: films and timelines (`films.ts`), generation jobs and their runner (`jobs.ts`), video files and frame grabs (`media.ts`), finished films (`exports.ts`), the story and the run that writes it (`story.ts`), movements and performers from the camera and gallery (`motion.ts`), keys (`keys.ts`). `*.web.ts` are the browser versions |
 | `modules/film-video/` | Our native module: exact frame stills and film export (Media3 on Android, AVFoundation on iOS) |
 | `src/providers/` | OpenRouter and Anthropic, called with the person's key. Anthropic is plain HTTP because its SDK doesn't support React Native |
-| `src/lib/` | Pure logic with node tests: timeline edits (`sequence.ts`, same rules as `moviecrew/sequence.py`), model choice and prices (`videoModels.ts`, `generate.ts`), OpenRouter shapes (`videoJobs.ts`), the crew's prompts and shot list (`story.ts`), Claude's streamed replies (`claudeStream.ts`) |
+| `src/lib/` | Pure logic with node tests: timeline edits (`sequence.ts`, same rules as `moviecrew/sequence.py`), model choice and prices (`videoModels.ts`, `generate.ts`), OpenRouter shapes (`videoJobs.ts`), the crew's prompts and shot list (`story.ts`), Claude's streamed replies (`claudeStream.ts`), copying a movement and replacing a person (`motion.ts`) |
+
+## Videos sent to models
+
+OpenRouter takes a video inside the request only for the Gemini Omni models;
+every other model needs a public web address. So a movement filmed on the
+phone goes to Gemini Omni as a small silent 720p MP4, while a shot made in the
+app goes to any model through OpenRouter's own signed link, for as long as
+OpenRouter keeps its copy. `src/lib/motion.ts` decides which models are offered.
 
 ## Rules
 

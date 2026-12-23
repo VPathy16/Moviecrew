@@ -6,11 +6,15 @@
 
 export type Range = { start: number; end: number };
 
-/** Move one handle, keeping it inside the track and `min` away from the other. */
-export function dragHandle(range: Range, side: 'start' | 'end', to: number, track: number, min: number): Range {
+/** Move one handle, keeping it inside the track and `min` from the other. Past `max`, the other handle follows. */
+export function dragHandle(range: Range, side: 'start' | 'end', to: number, track: number, min: number, max = track): Range {
   'worklet';
-  if (side === 'start') return { start: Math.min(Math.max(0, to), range.end - min), end: range.end };
-  return { start: range.start, end: Math.max(Math.min(track, to), range.start + min) };
+  if (side === 'start') {
+    const start = Math.min(Math.max(0, to), range.end - min);
+    return { start, end: Math.min(range.end, start + max) };
+  }
+  const end = Math.max(Math.min(track, to), range.start + min);
+  return { start: Math.max(range.start, end - max), end };
 }
 
 /** Pixel range to whole frames of the media, never shorter than `minFrames`. */

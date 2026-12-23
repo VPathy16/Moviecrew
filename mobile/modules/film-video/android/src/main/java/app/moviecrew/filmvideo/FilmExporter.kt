@@ -33,7 +33,9 @@ data class ExportSpec(
   val height: Int,
   /** True fills the frame and crops the overhang; false fits with bars. */
   val cover: Boolean,
-  val videoBitrate: Int
+  val videoBitrate: Int,
+  /** Store a portrait picture upright. Android otherwise stores it sideways with a rotate flag, which not every reader follows. */
+  val upright: Boolean = false
 )
 
 /**
@@ -58,6 +60,7 @@ class FilmExporter(
   private val transformer = Transformer.Builder(context)
     .setVideoMimeType(MimeTypes.VIDEO_H264)
     .setAudioMimeType(MimeTypes.AUDIO_AAC)
+    .setPortraitEncodingEnabled(spec.upright)
     .setEncoderFactory(
       DefaultEncoderFactory.Builder(context)
         .setRequestedVideoEncoderSettings(VideoEncoderSettings.Builder().setBitrate(spec.videoBitrate).build())

@@ -10,6 +10,8 @@ export type ExportRequest = {
   /** True fills the frame and crops the overhang; false fits with bars. */
   cover: boolean;
   videoBitrate: number;
+  /** Store a portrait picture upright, for readers that ignore Android's rotate flag. iOS always does. */
+  upright?: boolean;
 };
 
 declare class FilmVideoModule extends NativeModule<{ onExportProgress: (event: { fraction: number }) => void }> {
@@ -31,6 +33,10 @@ export async function exportFilm(request: ExportRequest, onProgress: (fraction: 
   const subscription = native.addListener('onExportProgress', ({ fraction }) => onProgress(fraction));
   try {
     return await native.exportFilm(request);
+  } catch (e) {
+    // The platforms describe codec failures for engineers; keep that in the cause.
+    if (isCancelled(e) || (e as { code?: unknown }).code === 'ERR_EXPORT_BUSY') throw e;
+    throw new Error('Your phone stopped before the video was finished. Close other apps and try again.', { cause: e });
   } finally {
     subscription.remove();
   }

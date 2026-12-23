@@ -32,6 +32,7 @@ class ExportRecord : Record {
   @Field val height: Int = 0
   @Field val cover: Boolean = true
   @Field val videoBitrate: Int = 0
+  @Field val upright: Boolean = false
 }
 
 private fun error(code: String, message: String, cause: Throwable? = null) = CodedException(code, message, cause)
@@ -67,7 +68,8 @@ class FilmVideoModule : Module() {
         width = request.width,
         height = request.height,
         cover = request.cover,
-        videoBitrate = request.videoBitrate
+        videoBitrate = request.videoBitrate,
+        upright = request.upright
       )
       val next = FilmExporter(
         context,

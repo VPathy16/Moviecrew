@@ -85,3 +85,24 @@ export async function saveDataUrl(_name: string, dataUrl: string) {
 export function adoptMedia(mediaId: string, uri: string) {
   remember(mediaId, uri);
 }
+
+export async function importVideo(mediaId: string, uri: string) {
+  uris[mediaId] = uri;
+  return uri;
+}
+
+export async function movementDataUrl(): Promise<string> {
+  throw new Error('Sending a recording works in the phone app.');
+}
+
+const people = new Map<string, string>();
+
+export const personUri = (id: string) => people.get(id) ?? '';
+
+export async function keepPerson(id: string, uri: string) {
+  people.set(id, uri);
+}
+
+export function removePerson(id: string) {
+  people.delete(id);
+}

@@ -12,6 +12,11 @@ test('handles stay inside the track and apart', () => {
   assert.deepEqual(dragHandle({ start: 100, end: 300 }, 'end', 50, 300, 30), { start: 100, end: 130 });
 });
 
+test('past the longest length the other handle follows', () => {
+  assert.deepEqual(dragHandle({ start: 0, end: 150 }, 'end', 200, 300, 30, 150), { start: 50, end: 200 });
+  assert.deepEqual(dragHandle({ start: 100, end: 250 }, 'start', 40, 300, 30, 150), { start: 40, end: 190 });
+});
+
 test('pixels round to frames and back', () => {
   assert.deepEqual(toFrameRange({ start: 75, end: 225 }, 300, 120, 6), { start: 30, end: 90 });
   assert.deepEqual(toFrameRange({ start: 299, end: 300 }, 300, 120, 6), { start: 114, end: 120 });

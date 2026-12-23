@@ -1,7 +1,10 @@
 import { Directory, File, Paths } from 'expo-file-system';
+import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import { createVideoPlayer } from 'expo-video';
 
-import { frameAt } from '../../modules/film-video';
+import { motionFrame } from '@/lib/motion';
+
+import { exportFilm, frameAt } from '../../modules/film-video';
 
 /**
  * Video and picture files on the phone: finished shots downloaded into the
@@ -10,6 +13,7 @@ import { frameAt } from '../../modules/film-video';
  */
 
 const videos = new Directory(Paths.document, 'moviecrew', 'media');
+const people = new Directory(Paths.document, 'moviecrew', 'people');
 const frames = new Directory(Paths.cache, 'moviecrew-frames');
 
 const ensure = (dir: Directory) => {
@@ -24,6 +28,47 @@ export async function downloadVideo(mediaId: string, url: string, headers?: Reco
   ensure(videos);
   const file = await File.downloadFileAsync(url, new File(videos, `${mediaId}.mp4`), { headers, idempotent: true });
   return file.uri;
+}
+
+/** Keep a video from the camera or gallery. */
+export async function importVideo(mediaId: string, uri: string) {
+  ensure(videos);
+  const file = new File(videos, `${mediaId}.mp4`);
+  await new File(uri).copy(file);
+  return file.uri;
+}
+
+/** Part of a video as a small silent MP4 in a data: URL, ready to send. */
+export async function movementDataUrl(mediaId: string, start: number, end: number, ratio: string) {
+  ensure(frames);
+  const file = new File(frames, `${mediaId}-send.mp4`);
+  try {
+    await exportFilm({ clips: [{ uri: mediaUri(mediaId), start, end, mute: true }], output: file.uri, cover: true, upright: true, ...motionFrame(ratio) }, () => undefined).catch(() => {
+      throw new Error('Your phone couldn’t prepare this video. Keep a shorter part of it, or try another one.');
+    });
+    return `data:video/mp4;base64,${await new File(file.uri).base64()}`;
+  } finally {
+    if (file.exists) file.delete();
+  }
+}
+
+const PERSON_SIDE = 1280;
+
+export const personUri = (id: string) => new File(people, `${id}.jpg`).uri;
+
+/** Keep a photo of a performer, upright and small enough to send. */
+export async function keepPerson(id: string, uri: string) {
+  ensure(people);
+  const photo = await ImageManipulator.manipulate(uri).renderAsync();
+  const side = photo.width >= photo.height ? { width: PERSON_SIDE } : { height: PERSON_SIDE };
+  const small = Math.max(photo.width, photo.height) > PERSON_SIDE ? await ImageManipulator.manipulate(photo).resize(side).renderAsync() : photo;
+  const saved = await small.saveAsync({ format: SaveFormat.JPEG, compress: 0.9 });
+  await new File(saved.uri).move(new File(people, `${id}.jpg`));
+}
+
+export function removePerson(id: string) {
+  const file = new File(people, `${id}.jpg`);
+  if (file.exists) file.delete();
 }
 
 export function removeMedia(mediaId: string) {
@@ -51,13 +96,24 @@ export function grabFrame(uri: string, seconds: number, quality = 0.92, maxSide?
   return frameAt(uri, Math.max(0, seconds), { quality, maxSide });
 }
 
-/** A small still for a filmstrip tile, cached by media and second. */
-export async function filmstripTile(mediaId: string, second: number) {
+const tiles = new Map<string, Promise<string>>();
+
+/** A small still for a filmstrip tile, cached by media and second. Screens that ask at once share one file write. */
+export function filmstripTile(mediaId: string, second: number) {
+  const name = `${mediaId}-at-${second}.jpg`;
+  const running = tiles.get(name);
+  if (running) return running;
+  const tile = makeTile(mediaId, second, name).finally(() => tiles.delete(name));
+  tiles.set(name, tile);
+  return tile;
+}
+
+async function makeTile(mediaId: string, second: number, name: string) {
   ensure(frames);
-  const cached = new File(frames, `${mediaId}-at-${second}.jpg`);
+  const cached = new File(frames, name);
   if (cached.exists) return cached.uri;
   const still = new File(await grabFrame(mediaUri(mediaId), second + 0.5, 0.6, 240));
-  still.move(cached, { overwrite: true });
+  await still.move(cached, { overwrite: true });
   return cached.uri;
 }
 

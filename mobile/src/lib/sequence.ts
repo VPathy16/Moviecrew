@@ -20,6 +20,8 @@ export type Command =
   | { op: 'remove_clip'; clip_id: string }
   | { op: 'move_clip'; clip_id: string; index: number }
   | { op: 'trim_clip'; clip_id: string; source_in: number; source_out: number }
+  | { op: 'add_take'; clip_id: string; media_id: string }
+  | { op: 'set_take'; clip_id: string; active: number }
   | { op: 'set_canvas'; aspect_ratio: string; fit: string; resolution: string };
 
 /** Media lengths in frames, so a trim never reaches past the end of a video. */
@@ -90,6 +92,26 @@ export function apply(seq: Sequence, command: Command, media: MediaFrames = {}):
       primary[index] = next;
       return { ...seq, primary };
     }
+    case 'add_take': {
+      const index = indexOf(seq, command.clip_id);
+      const clip = primary[index]!;
+      const now = clip.takes[clip.active]!;
+      const length = media[command.media_id] ?? now.source_out;
+      // The new version covers the same video, so it keeps the trim; a slightly shorter one ends sooner.
+      const source_out = Math.min(now.source_out, length);
+      const take = { media_id: command.media_id, source_in: Math.min(now.source_in, source_out - 1), source_out };
+      const next = { ...clip, takes: [...clip.takes, take], active: clip.takes.length };
+      checkClip(next, media);
+      primary[index] = next;
+      return { ...seq, primary };
+    }
+    case 'set_take': {
+      const index = indexOf(seq, command.clip_id);
+      const next = { ...primary[index]!, active: command.active };
+      checkClip(next, media);
+      primary[index] = next;
+      return { ...seq, primary };
+    }
     case 'set_canvas': {
       if (!(RATIOS as readonly string[]).includes(command.aspect_ratio)) throw new EditError(`${command.aspect_ratio} is not a supported shape.`);
       if (!(RESOLUTIONS as readonly string[]).includes(command.resolution)) throw new EditError(`${command.resolution} is not a supported size.`);
@@ -103,7 +125,8 @@ export function applyAll(seq: Sequence, commands: readonly Command[], media: Med
   return commands.reduce((s, c) => apply(s, c, media), seq);
 }
 
-export type Placement = { mode: 'append' | 'after' | 'before'; clip_id: string };
+/** `take` makes the video a new version of a clip already there. */
+export type Placement = { mode: 'append' | 'after' | 'before' | 'take'; clip_id: string };
 
 /**
  * Commands that put a finished video on the timeline. An extension shares
@@ -118,6 +141,7 @@ export function placementCommands(seq: Sequence, place: Placement, clip: Clip, c
   }
   const target = seq.primary.findIndex((c) => c.id === place.clip_id);
   const take = clip.takes[0]!;
+  if (place.mode === 'take' && target >= 0) return [{ op: 'add_take', clip_id: place.clip_id, media_id: take.media_id }];
   const room = take.source_out - take.source_in > 1;
   if (place.mode === 'after' && target >= 0) {
     const placed = room ? { ...clip, takes: [{ ...take, source_in: take.source_in + 1 }] } : clip;

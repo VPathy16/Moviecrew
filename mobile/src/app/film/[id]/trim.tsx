@@ -3,11 +3,8 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useVideoPlayer, VideoView, type VideoPlayer } from 'expo-video';
 import { RotateCcw } from 'lucide-react-native';
 import { useEffect, useMemo, useState } from 'react';
-import { StyleSheet, View, type LayoutChangeEvent } from 'react-native';
-import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
-import Animated, { useAnimatedStyle, useSharedValue, type SharedValue } from 'react-native-reanimated';
+import { StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { scheduleOnRN } from 'react-native-worklets';
 
 import type { SequenceState } from '@/api/schema';
 import { timelineKeys, useEdit } from '@/api/timeline';
@@ -15,15 +12,13 @@ import { Button } from '@/components/Button';
 import { IconButton } from '@/components/IconButton';
 import { SheetHeader } from '@/components/SheetHeader';
 import { Text } from '@/components/Text';
-import { Filmstrip } from '@/components/timeline/Filmstrip';
+import { TrimTrack } from '@/components/timeline/TrimTrack';
 import { color, gutter, radius, space } from '@/design/tokens';
 import { mediaUri } from '@/local/media';
 import { activeTake, toFrames, toSeconds } from '@/lib/timeline';
-import { dragHandle, toFrameRange, toPixelRange, type Range } from '@/lib/trim';
+import type { Range } from '@/lib/trim';
 
 const FALLBACK_RATE = { num: 24, den: 1 };
-const TRACK_HEIGHT = 56;
-const HANDLE = 22;
 /** The shortest clip a trim may leave, in seconds. */
 const MIN_SECONDS = 0.5;
 
@@ -33,9 +28,8 @@ function seek(player: VideoPlayer, seconds: number) {
 
 
 /**
- * Trim a clip's in and out points over its whole source video. The handles
- * move on the UI thread; the frame under the handle being dragged shows in
- * the preview above. Saving sends one trim_clip, and the storyline ripples.
+ * Trim a clip's in and out points over its whole source video. The frame
+ * under the handle being dragged shows in the preview above. Saving sends one trim_clip, and the storyline ripples.
  */
 export default function Trim() {
   const { id, clip: clipId } = useLocalSearchParams<{ id: string; clip: string }>();
@@ -71,32 +65,6 @@ export default function Trim() {
     seek(player, toSeconds(at, rate));
   }, [player, range, focus, rate]);
 
-  const [trackWidth, setTrackWidth] = useState(0);
-  const track = useSharedValue(0);
-  const px = useSharedValue<Range>({ start: 0, end: 0 });
-  const origin = useSharedValue(0);
-
-  const onLayout = (e: LayoutChangeEvent) => {
-    const width = e.nativeEvent.layout.width;
-    track.set(width);
-    setTrackWidth(width);
-    px.set(toPixelRange(range, width, frames));
-  };
-
-  const report = (next: Range, side: 'start' | 'end') => {
-    setFocus(side);
-    setRange(next);
-  };
-
-  const startPan = useHandle('start', { px, track, origin, frames, minFrames, report });
-  const endPan = useHandle('end', { px, track, origin, frames, minFrames, report });
-
-  const leftShade = useAnimatedStyle(() => ({ width: px.get().start }));
-  const rightShade = useAnimatedStyle(() => ({ left: px.get().end, right: 0 }));
-  const window = useAnimatedStyle(() => ({ left: px.get().start, width: px.get().end - px.get().start }));
-  const startKnob = useAnimatedStyle(() => ({ transform: [{ translateX: px.get().start - HANDLE }] }));
-  const endKnob = useAnimatedStyle(() => ({ transform: [{ translateX: px.get().end }] }));
-
   if (!clip || !take) {
     return (
       <View style={[styles.root, { paddingBottom: insets.bottom }]}>
@@ -123,9 +91,7 @@ export default function Trim() {
   };
 
   const reset = () => {
-    const full = { start: 0, end: frames };
-    setRange(full);
-    px.set(toPixelRange(full, track.get(), frames));
+    setRange({ start: 0, end: frames });
   };
 
   return (
@@ -147,28 +113,17 @@ export default function Trim() {
         <Readout label="Out" value={`${seconds(range.end)} s`} />
       </View>
 
-      <View style={styles.trackWrap}>
-        <View style={styles.track} onLayout={onLayout} accessibilityLabel={`Kept ${seconds(range.start)} to ${seconds(range.end)} seconds`}>
-          {trackWidth ? (
-            <View style={styles.strip}>
-              <Filmstrip mediaId={take.media_id} from={0} to={toSeconds(frames, rate)} width={trackWidth} height={TRACK_HEIGHT} />
-            </View>
-          ) : null}
-          <Animated.View pointerEvents="none" style={[styles.shade, { left: 0 }, leftShade]} />
-          <Animated.View pointerEvents="none" style={[styles.shade, rightShade]} />
-          <Animated.View pointerEvents="none" style={[styles.window, window]} />
-          <GestureDetector gesture={startPan}>
-            <Animated.View style={[styles.knob, styles.knobStart, startKnob]} accessibilityRole="adjustable" accessibilityLabel="Start of clip">
-              <View style={styles.grip} />
-            </Animated.View>
-          </GestureDetector>
-          <GestureDetector gesture={endPan}>
-            <Animated.View style={[styles.knob, styles.knobEnd, endKnob]} accessibilityRole="adjustable" accessibilityLabel="End of clip">
-              <View style={styles.grip} />
-            </Animated.View>
-          </GestureDetector>
-        </View>
-      </View>
+      <TrimTrack
+        mediaId={take.media_id}
+        seconds={toSeconds(frames, rate)}
+        frames={frames}
+        minFrames={minFrames}
+        range={range}
+        onChange={(next, side) => {
+          setFocus(side);
+          setRange(next);
+        }}
+      />
 
       {error ? (
         <Text variant="caption" tone="danger" style={styles.inset} accessibilityRole="alert">
@@ -184,34 +139,6 @@ export default function Trim() {
       </View>
     </View>
   );
-}
-
-type HandleState = {
-  px: SharedValue<Range>;
-  track: SharedValue<number>;
-  origin: SharedValue<number>;
-  frames: number;
-  minFrames: number;
-  report: (range: Range, side: 'start' | 'end') => void;
-};
-
-/** One trim edge: drags on the UI thread, tells React the frame range as it goes. */
-function useHandle(side: 'start' | 'end', { px, track, origin, frames, minFrames, report }: HandleState) {
-  return usePanGesture({
-    hitSlop: { horizontal: 16, vertical: 12 },
-    onBegin: () => {
-      'worklet';
-      origin.set(px.get()[side]);
-    },
-    onUpdate: (e) => {
-      'worklet';
-      const width = track.get();
-      const minPx = frames ? (minFrames / frames) * width : width;
-      const next = dragHandle(px.get(), side, origin.get() + e.translationX, width, minPx);
-      px.set(next);
-      scheduleOnRN(report, toFrameRange(next, width, frames, minFrames), side);
-    },
-  });
 }
 
 function Readout({ label, value, strong }: { label: string; value: string; strong?: boolean }) {
@@ -248,29 +175,5 @@ const styles = StyleSheet.create({
   },
   readout: { flexDirection: 'row', paddingHorizontal: gutter, paddingTop: space.xl, paddingBottom: space.lg },
   readoutCell: { flex: 1, alignItems: 'center', gap: space.xxs },
-  trackWrap: { paddingHorizontal: gutter + HANDLE },
-  strip: { ...StyleSheet.absoluteFill, borderRadius: radius.sm, overflow: 'hidden' },
-  track: { height: TRACK_HEIGHT, borderRadius: radius.sm, backgroundColor: color.surfaceRaised },
-  shade: { position: 'absolute', top: 0, bottom: 0, backgroundColor: color.scrim },
-  window: {
-    position: 'absolute',
-    top: -2,
-    bottom: -2,
-    borderTopWidth: 3,
-    borderBottomWidth: 3,
-    borderColor: color.accent,
-  },
-  knob: {
-    position: 'absolute',
-    top: -2,
-    bottom: -2,
-    width: HANDLE,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: color.accent,
-  },
-  knobStart: { left: 0, borderTopLeftRadius: radius.sm, borderBottomLeftRadius: radius.sm },
-  knobEnd: { left: 0, borderTopRightRadius: radius.sm, borderBottomRightRadius: radius.sm },
-  grip: { width: 3, height: 20, borderRadius: 2, backgroundColor: color.textOnAccent },
   footer: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingHorizontal: gutter, marginTop: 'auto', paddingTop: space.xl },
 });

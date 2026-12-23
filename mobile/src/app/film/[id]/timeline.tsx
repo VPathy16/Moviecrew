@@ -6,6 +6,8 @@ import {
   ChevronsLeft,
   ChevronsRight,
   Pause,
+  Layers,
+  PersonStanding,
   Play,
   Scissors,
   ScrollText,
@@ -13,6 +15,7 @@ import {
   Trash2,
   Undo2,
   Upload,
+  UserRoundPen,
   X,
 } from 'lucide-react-native';
 import { useMemo, useState } from 'react';
@@ -56,6 +59,7 @@ export default function Timeline() {
   const failed = jobs.find((j) => j.state === 'failed');
   const { total } = clipStarts(primary);
   const selectedIndex = primary.findIndex((c) => c.id === selected);
+  const takes = primary[selectedIndex]?.takes.length ?? 0;
   const rate = seq?.rate ?? { num: 24, den: 1 };
 
   const openGenerate = (mode: 'first' | 'before' | 'after', clip?: string) =>
@@ -64,6 +68,11 @@ export default function Timeline() {
   const openStory = () => {
     setPlaying(false);
     router.push({ pathname: '/film/[id]/story', params: { id } });
+  };
+
+  const openMotion = (clip?: string) => {
+    setPlaying(false);
+    router.push({ pathname: '/film/[id]/motion', params: { id, clip: clip ?? '' } });
   };
 
   const run = (commands: Parameters<typeof edit.mutate>[0]['commands'], label: string, after?: () => void) => {
@@ -172,6 +181,7 @@ export default function Timeline() {
           </Text>
           {opening || story.isPending ? null : <Button title="Write the story first" icon={ScrollText} onPress={openStory} />}
           <Button title="Generate opening shot" icon={Sparkles} variant={opening ? 'primary' : 'secondary'} onPress={() => openGenerate('first')} />
+          <Button title="Copy a movement" icon={PersonStanding} variant="secondary" onPress={() => openMotion()} />
         </View>
       )}
 
@@ -202,6 +212,23 @@ export default function Timeline() {
               <>
                 <ToolButton icon={ArrowLeftToLine} label="Before" tone="accent" onPress={() => openGenerate('before', selected)} />
                 <ToolButton icon={ArrowRightToLine} label="After" tone="accent" onPress={() => openGenerate('after', selected)} />
+                <ToolButton icon={PersonStanding} label="Movement" tone="accent" onPress={() => openMotion(selected)} />
+                <ToolButton
+                  icon={UserRoundPen}
+                  label="Person"
+                  tone="accent"
+                  onPress={() => {
+                    setPlaying(false);
+                    router.push({ pathname: '/film/[id]/swap', params: { id, clip: selected } });
+                  }}
+                />
+                {takes > 1 ? (
+                  <ToolButton
+                    icon={Layers}
+                    label={`Take ${primary[selectedIndex]!.active + 1} of ${takes}`}
+                    onPress={() => run([{ op: 'set_take', clip_id: selected, active: (primary[selectedIndex]!.active + 1) % takes }], 'Switch take')}
+                  />
+                ) : null}
                 <ToolButton
                   icon={Scissors}
                   label="Trim"
@@ -235,6 +262,7 @@ export default function Timeline() {
                   tone="accent"
                   onPress={() => openGenerate('after', primary[primary.length - 1]!.id)}
                 />
+                <ToolButton icon={PersonStanding} label="Movement" tone="accent" onPress={() => openMotion()} />
                 <Text variant="caption" tone="tertiary" style={styles.hint}>
                   Tap a clip to edit it
                 </Text>

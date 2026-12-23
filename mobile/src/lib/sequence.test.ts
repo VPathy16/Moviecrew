@@ -62,3 +62,14 @@ test('shots sharper than 1080p edit on a 1080p canvas', () => {
   assert.equal(canvasResolution('1440p'), '1080p');
   assert.equal(canvasResolution('360p'), '480p');
 });
+
+test('a replaced person is a new take with the same trim, and the old take stays', () => {
+  const seq = apply(emptySequence(), { op: 'insert_clip', clip: newClip('a', 'm1', 10, 100), index: 0 });
+  const placed = applyAll(seq, placementCommands(seq, { mode: 'take', clip_id: 'a' }, newClip('gen-x', 'm2', 0, 96)), { m1: 120, m2: 96 });
+  assert.deepEqual(placed.primary[0]!.takes, [{ media_id: 'm1', source_in: 10, source_out: 100 }, { media_id: 'm2', source_in: 10, source_out: 96 }]);
+  assert.equal(placed.primary[0]!.active, 1);
+  assert.equal(apply(placed, { op: 'set_take', clip_id: 'a', active: 0 }).primary[0]!.active, 0);
+  assert.throws(() => apply(placed, { op: 'set_take', clip_id: 'a', active: 2 }));
+  // If the clip was deleted meanwhile, what was paid for still lands.
+  assert.equal(applyAll(placed, placementCommands(placed, { mode: 'take', clip_id: 'gone' }, newClip('gen-y', 'm3', 0, 50))).primary.length, 2);
+});
