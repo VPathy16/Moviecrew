@@ -29,6 +29,7 @@ function bridge(client: QueryClient) {
     }
     if (what === 'timeline') void client.invalidateQueries({ queryKey: timelineKeys.sequence(film) });
     if (what === 'exports') void client.invalidateQueries({ queryKey: timelineKeys.exports(film) });
+    if (what === 'story') void client.invalidateQueries({ queryKey: timelineKeys.story(film) });
     if (what === 'jobs') void client.invalidateQueries({ queryKey: timelineKeys.items(film) });
   });
 }

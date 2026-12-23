@@ -32,8 +32,10 @@ export function durationsFor(model: VideoModel) {
   return all.length > 8 && offered.length ? offered : all;
 }
 
-export function defaultDuration(model: VideoModel) {
+/** The length to start on: the planned one, or the nearest the model makes (the longer of two), else 5 s. */
+export function defaultDuration(model: VideoModel, planned?: number) {
   const options = durationsFor(model);
+  if (planned && options.length) return options.reduce((best, d) => (Math.abs(d - planned) <= Math.abs(best - planned) ? d : best));
   return options.includes(5) ? 5 : (options[0] ?? Math.min(5, model.duration_max));
 }
 

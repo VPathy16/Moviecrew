@@ -2,17 +2,18 @@ import { useQueryClient } from '@tanstack/react-query';
 import * as Crypto from 'expo-crypto';
 import { Image } from 'expo-image';
 import { router, useLocalSearchParams } from 'expo-router';
-import { ArrowRight, Paintbrush, Sparkles } from 'lucide-react-native';
+import { ArrowRight, Paintbrush, Sparkles, X } from 'lucide-react-native';
 import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, ScrollView, StyleSheet, Switch, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useCatalogue } from '@/api/queries';
 import type { SequenceState } from '@/api/schema';
-import { timelineKeys, useFilm, useStartShot, useVideoModels } from '@/api/timeline';
+import { timelineKeys, useFilm, useFilmItems, useStartShot, useStory, useVideoModels } from '@/api/timeline';
 import { Button } from '@/components/Button';
 import { ChoiceRow } from '@/components/ChoiceRow';
 import { Field } from '@/components/Field';
+import { IconButton } from '@/components/IconButton';
 import { SheetHeader } from '@/components/SheetHeader';
 import { Text } from '@/components/Text';
 import { color, font, gutter, radius, space } from '@/design/tokens';
@@ -20,6 +21,7 @@ import type { ShotRequest } from '@/local/jobs';
 import { openRouterKey } from '@/local/keys';
 import { asDataUrl, grabFrame, mediaUri, saveDataUrl } from '@/local/media';
 import { capableModels, defaultDuration, defaultModel, durationsFor, orderModels, pickRatio, pickResolution, sortResolutions, type GenerateMode } from '@/lib/generate';
+import { neighbour, plannedShots, shotsInHand, startsFresh, videoPrompt } from '@/lib/story';
 import { useDrafts } from '@/state/drafts';
 import { usd } from '@/lib/pricing';
 import { activeTake, toSeconds } from '@/lib/timeline';
@@ -39,7 +41,7 @@ const leadInPrompt = (prompt: string) =>
   'only the action and positions differ, so a short video can move from this picture to the reference image.';
 
 export default function Generate() {
-  const { id, mode: rawMode, clip: clipId } = useLocalSearchParams<{ id: string; mode: GenerateMode; clip?: string }>();
+  const { id, mode: rawMode, clip: clipId, shot: shotId } = useLocalSearchParams<{ id: string; mode: GenerateMode; clip?: string; shot?: string }>();
   const mode: GenerateMode = rawMode === 'before' || rawMode === 'after' ? rawMode : 'first';
   const insets = useSafeAreaInsets();
   const client = useQueryClient();
@@ -47,6 +49,8 @@ export default function Generate() {
   const models = useVideoModels();
   const catalogue = useCatalogue();
   const start = useStartShot(id);
+  const story = useStory(id);
+  const items = useFilmItems(id);
 
   const state = client.getQueryData<SequenceState>(timelineKeys.sequence(id));
   const clip = state?.sequence.primary.find((c) => c.id === clipId);
@@ -55,8 +59,23 @@ export default function Generate() {
   const [edgeError, setEdgeError] = useState<string | null>(null);
   const [lead, setLead] = useState<string | null>(null);
   const [drawing, setDrawing] = useState(false);
+  const [ownWords, setOwnWords] = useState(false);
+  const [freshChoice, setFresh] = useState<boolean | null>(null);
+
+  // The story's shot for this place: the one asked for, else the next one not made yet.
+  const planned = plannedShots(story.data);
+  const made = shotsInHand(state?.sequence.primary ?? [], items.data ?? []);
+  const next = shotId
+    ? planned.find((p) => p.shot.id === shotId)
+    : mode === 'first'
+      ? planned.find((p) => !made.has(p.shot.id))
+      : neighbour(planned, clip?.story_shot, mode, made);
+  const plan = ownWords ? null : (next ?? null);
+  // A cut starts on a new picture; anything else carries on from the clip's last frame.
+  const fresh = mode === 'after' && (freshChoice ?? (plan ? startsFresh(planned, plan.shot.id, clip?.story_shot) : false));
+
   // What the person types is kept until the shot starts, even if they close the sheet.
-  const draftKey = `shot:${id}:${mode}:${clipId ?? ''}`;
+  const draftKey = `shot:${id}:${mode}:${clipId ?? ''}${plan ? `:${plan.shot.id}` : ''}`;
   const draft = useDrafts((d) => d.texts[draftKey]) ?? null;
   const setDraft = useDrafts((d) => d.set);
   const clearDraft = useDrafts((d) => d.clear);
@@ -85,19 +104,25 @@ export default function Generate() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // The film's words come first; once the person types, theirs win.
-  const prompt = draft ?? (mode === 'first' ? film.data?.logline : '') ?? '';
+  // The story's words come first; once the person types, theirs win.
+  const suggested = (() => {
+    if (story.isPending) return '';
+    if (plan && story.data) return videoPrompt(story.data, plan, film.data?.language ?? 'English');
+    return mode === 'first' && !ownWords ? (film.data?.logline ?? '') : '';
+  })();
+  const prompt = draft ?? suggested;
 
   const director = catalogue.data?.director_styles.find((d) => d.id === film.data?.director);
   const tier = catalogue.data?.tiers.find((t) => t.id === director?.tier);
   const tierModels = useMemo(() => catalogue.data?.tiers.map((t) => t.model), [catalogue.data]);
+  const job = fresh ? 'first' : mode;
   const choices = useMemo(
-    () => orderModels(capableModels(models.data?.models ?? [], mode), [tier?.model, ...(tierModels ?? [])]),
-    [models.data, mode, tier?.model, tierModels],
+    () => orderModels(capableModels(models.data?.models ?? [], job), [tier?.model, ...(tierModels ?? [])]),
+    [models.data, job, tier?.model, tierModels],
   );
   const model = choices.find((m) => m.id === modelId) ?? defaultModel(choices, tier?.model);
-  const seconds = model ? (secondsChoice !== null && durationsFor(model).includes(secondsChoice) ? secondsChoice : defaultDuration(model)) : null;
-  const audio = model ? model.audio_always || (model.audio && (audioChoice ?? tier?.audio ?? false)) : false;
+  const seconds = model ? (secondsChoice !== null && durationsFor(model).includes(secondsChoice) ? secondsChoice : defaultDuration(model, plan?.shot.seconds)) : null;
+  const audio = model ? model.audio_always || (model.audio && (audioChoice ?? (tier?.audio || Boolean(plan?.shot.line)))) : false;
 
   const wantedRatio = state?.sequence.primary.length ? state.sequence.canvas.aspect_ratio : (film.data?.aspect_ratio ?? '16:9');
   const ratio = model ? pickRatio(model, wantedRatio) : null;
@@ -110,9 +135,11 @@ export default function Generate() {
 
   const request: ShotRequest | null = (() => {
     if (!model || !seconds || !ratio || !prompt.trim()) return null;
-    const common = { id: requestId, prompt: prompt.trim(), model: model.id, duration_s: seconds, aspect_ratio: ratio, resolution, audio };
+    const common = { id: requestId, prompt: prompt.trim(), model: model.id, duration_s: seconds, aspect_ratio: ratio, resolution, audio, shot_id: plan?.shot.id };
     if (mode === 'first') return { ...common, place: { mode: 'append', clip_id: '' } };
-    if (!edge || !clipId) return null;
+    if (!clipId) return null;
+    if (fresh) return { ...common, place: { mode: 'after', clip_id: clipId } };
+    if (!edge) return null;
     if (mode === 'after') {
       const pinned = model.frame_positions.includes('first_frame');
       return { ...common, ...(pinned ? { first_frame: edge } : { reference: edge }), place: { mode: 'after', clip_id: clipId } };
@@ -153,13 +180,39 @@ export default function Generate() {
 
   const price = cost != null ? ` · ${usd(cost)}` : '';
   const noModels = models.data && !choices.length;
-  const copy = COPY[mode];
+  const copy = mode === 'after' && fresh ? { title: 'Next shot', subtitle: 'Cuts to a new picture after this clip.' } : mode === 'first' && plan && plan !== planned[0] ? { title: 'New shot', subtitle: 'Edit the words before you generate.' } : COPY[mode];
 
   return (
     <View style={{ flex: 1 }}>
       <SheetHeader title={copy.title} subtitle={copy.subtitle} />
       <ScrollView contentContainerStyle={[styles.body, { paddingBottom: insets.bottom + space.xxl }]} keyboardShouldPersistTaps="handled">
-        {mode !== 'first' ? (
+        {plan ? (
+          <View style={styles.plan}>
+            <View style={{ flex: 1, gap: space.xxs }}>
+              <Text variant="label" tone="accent" caps>
+                Scene {plan.sceneNumber} · Shot {plan.number}
+              </Text>
+              <Text variant="bodyStrong">{plan.shot.summary}</Text>
+            </View>
+            <IconButton icon={X} variant="plain" label="Write my own shot instead" onPress={() => setOwnWords(true)} />
+          </View>
+        ) : null}
+
+        {mode === 'after' ? (
+          <Field label="Begins on">
+            <ChoiceRow
+              label="Begins on"
+              options={[
+                { value: 'last', label: 'Last frame' },
+                { value: 'new', label: 'New picture' },
+              ]}
+              value={fresh ? 'new' : 'last'}
+              onChange={(v) => setFresh(v === 'new')}
+            />
+          </Field>
+        ) : null}
+
+        {mode !== 'first' && !fresh ? (
           <View style={styles.frames}>
             {mode === 'before' ? (
               <FrameCard label="Starts on" uri={lead} busy={drawing} placeholder="Not drawn yet" />
@@ -294,6 +347,14 @@ function FrameCard({ label, uri, busy, placeholder }: { label: string; uri?: str
 
 const styles = StyleSheet.create({
   body: { paddingHorizontal: gutter, gap: space.xl },
+  plan: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.sm,
+    padding: space.lg,
+    borderRadius: radius.lg,
+    backgroundColor: color.accentSoft,
+  },
   frames: { flexDirection: 'row', gap: space.md },
   frameCard: { flex: 1, gap: space.xs },
   frameImage: {

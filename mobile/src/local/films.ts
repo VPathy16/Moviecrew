@@ -52,7 +52,7 @@ export class StaleEditError extends Error {
 
 /* ---- change notifications ---------------------------------------------- */
 
-type What = 'films' | 'timeline' | 'jobs' | 'exports';
+type What = 'films' | 'timeline' | 'jobs' | 'exports' | 'story';
 const listeners = new Set<(film: string, what: What) => void>();
 
 export function onFilmChange(listener: (film: string, what: What) => void) {
@@ -116,6 +116,7 @@ export function deleteFilm(id: string) {
     await writeDoc(INDEX, ((await readDoc<Film[]>(INDEX)) ?? []).filter((f) => f.id !== id));
     await removeDoc(timelineKey(id));
     await removeDoc(`jobs-${id}`);
+    await removeDoc(`story-${id}`);
     notify(id, 'films');
   });
 }

@@ -7,6 +7,7 @@ export default function FilmLayout() {
     <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: color.bg } }}>
       <Stack.Screen name="index" />
       <Stack.Screen name="timeline" options={{ animation: 'fade' }} />
+      <Stack.Screen name="story" />
       <Stack.Screen
         name="generate"
         options={{ presentation: 'formSheet', sheetAllowedDetents: [0.92], sheetGrabberVisible: true, sheetCornerRadius: 24, contentStyle: { backgroundColor: color.bg } }}

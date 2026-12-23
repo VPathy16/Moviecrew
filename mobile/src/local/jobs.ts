@@ -3,6 +3,7 @@ import { AppState } from 'react-native';
 import type { FilmItem } from '@/api/schema';
 import { canvasResolution, newClip, type Placement } from '@/lib/sequence';
 import { toFrames } from '@/lib/timeline';
+import { landing, plannedShots } from '@/lib/story';
 import type { VideoJobRequest } from '@/lib/videoJobs';
 import { downloadHeaders, pollVideo, submitVideo } from '@/providers/openrouter';
 
@@ -10,6 +11,7 @@ import { getTimeline, listFilms, notify, placeClip, serial } from './films';
 import { openRouterKey } from './keys';
 import { asDataUrl, downloadVideo, probeDuration } from './media';
 import { readDoc, writeDoc } from './store';
+import { getStory } from './story';
 
 /**
  * Generation jobs. A shot is started at OpenRouter from the phone; the job
@@ -104,14 +106,15 @@ export async function startShot(film: string, request: ShotRequest): Promise<Job
 async function finish(film: string, job: Job, url: string, cost: number | null) {
   const key = openRouterKey();
   const uri = await downloadVideo(job.id, url, downloadHeaders(key, url));
-  const rate = (await getTimeline(film)).sequence.rate;
+  const { rate, primary } = (await getTimeline(film)).sequence;
   const seconds = (await probeDuration(uri)) ?? job.request.duration_s;
   const frames = Math.max(1, toFrames(seconds, rate));
   const clipId = `gen-${job.id}`;
+  const place = landing(plannedShots(await getStory(film)), primary, job.request.shot_id, job.request.place);
   await placeClip(
     film,
     newClip(clipId, job.id, 0, frames, job.request.shot_id ?? ''),
-    job.request.place,
+    place,
     { aspect_ratio: job.request.aspect_ratio, resolution: canvasResolution(job.request.resolution) },
     { [job.id]: { frames, duration_s: seconds } },
   );

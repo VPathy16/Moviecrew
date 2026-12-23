@@ -8,6 +8,7 @@ import {
   Pause,
   Play,
   Scissors,
+  ScrollText,
   Sparkles,
   Trash2,
   Undo2,
@@ -18,7 +19,7 @@ import { useMemo, useState } from 'react';
 import { ActivityIndicator, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { useEdit, useFilm, useFilmItems, useSequence, useUndo } from '@/api/timeline';
+import { useEdit, useFilm, useFilmItems, useSequence, useStory, useUndo } from '@/api/timeline';
 import { Button } from '@/components/Button';
 import { IconButton } from '@/components/IconButton';
 import { Text } from '@/components/Text';
@@ -27,6 +28,7 @@ import { Preview } from '@/components/timeline/Preview';
 import { ToolButton } from '@/components/timeline/ToolButton';
 import { color, gutter, radius, space } from '@/design/tokens';
 import { dismissJob } from '@/local/jobs';
+import { plannedShots } from '@/lib/story';
 import { clipStarts, pendingJobs, timecode, toSeconds } from '@/lib/timeline';
 
 const PX_PER_SECOND = 56;
@@ -37,6 +39,7 @@ export default function Timeline() {
   const sequence = useSequence(id);
   const items = useFilmItems(id);
   const film = useFilm(id);
+  const story = useStory(id);
   const edit = useEdit(id);
   const undo = useUndo(id);
 
@@ -49,6 +52,7 @@ export default function Timeline() {
   const seq = sequence.data?.sequence;
   const primary = useMemo(() => seq?.primary ?? [], [seq]);
   const jobs = useMemo(() => pendingJobs(items.data ?? [], dismissed), [items.data, dismissed]);
+  const opening = plannedShots(story.data)[0];
   const failed = jobs.find((j) => j.state === 'failed');
   const { total } = clipStarts(primary);
   const selectedIndex = primary.findIndex((c) => c.id === selected);
@@ -56,6 +60,11 @@ export default function Timeline() {
 
   const openGenerate = (mode: 'first' | 'before' | 'after', clip?: string) =>
     router.push({ pathname: '/film/[id]/generate', params: { id, mode, clip: clip ?? '' } });
+
+  const openStory = () => {
+    setPlaying(false);
+    router.push({ pathname: '/film/[id]/story', params: { id } });
+  };
 
   const run = (commands: Parameters<typeof edit.mutate>[0]['commands'], label: string, after?: () => void) => {
     setNotice(null);
@@ -95,6 +104,7 @@ export default function Timeline() {
           disabled={(sequence.data?.revision ?? 0) < 2 || undo.isPending}
           onPress={() => undo.mutate(undefined, { onError: () => setNotice('Nothing to undo.') })}
         />
+        <IconButton icon={ScrollText} label="Story and shot list" onPress={openStory} />
         <IconButton
           icon={Upload}
           label="Export film"
@@ -158,9 +168,10 @@ export default function Timeline() {
             Opening shot
           </Text>
           <Text variant="body" tone="secondary" numberOfLines={4}>
-            {film.data?.logline || 'Describe the first moment of your film.'}
+            {opening?.shot.summary || film.data?.logline || 'Describe the first moment of your film.'}
           </Text>
-          <Button title="Generate opening shot" icon={Sparkles} onPress={() => openGenerate('first')} />
+          {opening || story.isPending ? null : <Button title="Write the story first" icon={ScrollText} onPress={openStory} />}
+          <Button title="Generate opening shot" icon={Sparkles} variant={opening ? 'primary' : 'secondary'} onPress={() => openGenerate('first')} />
         </View>
       )}
 
