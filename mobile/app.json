@@ -2,7 +2,7 @@
   "expo": {
     "name": "MovieCrew",
     "slug": "moviecrew",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
@@ -11,6 +11,9 @@
       "bundleIdentifier": "app.moviecrew.studio",
       "config": {
         "usesNonExemptEncryption": false
+      },
+      "infoPlist": {
+        "NSPhotoLibraryAddUsageDescription": "MovieCrew saves the films you export to your photo library."
       }
     },
     "android": {
@@ -20,7 +23,8 @@
         "backgroundImage": "./assets/android-icon-background.png"
       },
       "predictiveBackGestureEnabled": false,
-      "package": "app.moviecrew.studio"
+      "package": "app.moviecrew.studio",
+      "versionCode": 2
     },
     "web": {
       "favicon": "./assets/favicon.png"

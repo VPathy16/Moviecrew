@@ -52,7 +52,7 @@ export class StaleEditError extends Error {
 
 /* ---- change notifications ---------------------------------------------- */
 
-type What = 'films' | 'timeline' | 'jobs';
+type What = 'films' | 'timeline' | 'jobs' | 'exports';
 const listeners = new Set<(film: string, what: What) => void>();
 
 export function onFilmChange(listener: (film: string, what: What) => void) {

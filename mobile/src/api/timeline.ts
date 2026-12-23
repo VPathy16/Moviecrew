@@ -1,5 +1,6 @@
 import { useMutation, useQuery } from '@tanstack/react-query';
 
+import { listExports } from '@/local/exports';
 import { commit, getFilm, getTimeline, undo } from '@/local/films';
 import { listJobs, startShot, type ShotRequest } from '@/local/jobs';
 import type { Command } from '@/lib/sequence';
@@ -18,6 +19,7 @@ export const timelineKeys = {
   film: (id: string) => ['film', id] as const,
   sequence: (id: string) => ['sequence', id] as const,
   items: (id: string) => ['items', id] as const,
+  exports: (id: string) => ['exports', id] as const,
 };
 
 export function useFilm(id: string) {
@@ -30,6 +32,10 @@ export function useSequence(id: string) {
 
 export function useFilmItems(id: string) {
   return useQuery({ queryKey: timelineKeys.items(id), queryFn: () => listJobs(id) });
+}
+
+export function useExports(id: string) {
+  return useQuery({ queryKey: timelineKeys.exports(id), queryFn: () => listExports(id) });
 }
 
 export function useVideoModels() {

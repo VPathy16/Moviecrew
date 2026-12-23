@@ -2,7 +2,7 @@
 
 The phone app: pick a genre, a format and a director style, then build the
 film on a timeline: generate an opening shot, extend it before and after,
-trim and reorder. One Expo (React Native) codebase builds both apps.
+trim, reorder, and export the film on the phone. One Expo (React Native) codebase builds both apps.
 
 The app needs no server. People type their own OpenRouter key (shots and
 pictures) and Anthropic key (the crew's planning, coming next) on the Keys
@@ -34,11 +34,12 @@ not for the Play Store.
 
 | Path | What lives there |
 | --- | --- |
-| `src/app/` | Screens (Expo Router): `settings` (keys), `new/` (new-film flow), `film/[id]/` (timeline, generate, trim) |
+| `src/app/` | Screens (Expo Router): `settings` (keys), `new/` (new-film flow), `film/[id]/` (timeline, generate, trim, export) |
 | `src/design/tokens.ts` | Every colour, size, font and motion value. Screens use no literals |
 | `src/components/` | The design system: `IconButton`, `Button`, `SelectableCard`, `StepScaffold`, timeline parts |
 | `src/api/` | React Query hooks over the on-phone store, zod schemas, bundled catalogue snapshot |
-| `src/local/` | The on-phone store: films and timelines (`films.ts`), generation jobs and their runner (`jobs.ts`), video files and frame grabs (`media.ts`), keys (`keys.ts`). `*.web.ts` are the browser versions |
+| `src/local/` | The on-phone store: films and timelines (`films.ts`), generation jobs and their runner (`jobs.ts`), video files and frame grabs (`media.ts`), finished films (`exports.ts`), keys (`keys.ts`). `*.web.ts` are the browser versions |
+| `modules/film-video/` | Our native module: exact frame stills and film export (Media3 on Android, AVFoundation on iOS) |
 | `src/providers/` | OpenRouter and Anthropic, called with the person's key |
 | `src/lib/` | Pure logic with node tests: timeline edits (`sequence.ts`, same rules as `moviecrew/sequence.py`), model choice and prices (`videoModels.ts`, `generate.ts`), OpenRouter shapes (`videoJobs.ts`) |
 
@@ -55,4 +56,6 @@ not for the Play Store.
 npm run typecheck
 npx @expo/agent-cli lint
 npm test
+# with a device or emulator connected
+cd android && ./gradlew :film-video:connectedDebugAndroidTest
 ```

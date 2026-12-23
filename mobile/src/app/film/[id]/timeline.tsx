@@ -11,6 +11,7 @@ import {
   Sparkles,
   Trash2,
   Undo2,
+  Upload,
   X,
 } from 'lucide-react-native';
 import { useMemo, useState } from 'react';
@@ -93,6 +94,16 @@ export default function Timeline() {
           label="Undo"
           disabled={(sequence.data?.revision ?? 0) < 2 || undo.isPending}
           onPress={() => undo.mutate(undefined, { onError: () => setNotice('Nothing to undo.') })}
+        />
+        <IconButton
+          icon={Upload}
+          label="Export film"
+          variant="accent"
+          disabled={!primary.length}
+          onPress={() => {
+            setPlaying(false);
+            router.push({ pathname: '/film/[id]/export', params: { id } });
+          }}
         />
       </View>
 

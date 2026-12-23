@@ -1,0 +1,43 @@
+import { requireNativeModule, type NativeModule } from 'expo';
+
+export type ExportRequest = {
+  /** Times in seconds; a null end plays to the end of the file. */
+  clips: { uri: string; start: number; end: number | null; mute: boolean }[];
+  /** file: URI the finished MP4 is written to. */
+  output: string;
+  width: number;
+  height: number;
+  /** True fills the frame and crops the overhang; false fits with bars. */
+  cover: boolean;
+  videoBitrate: number;
+};
+
+declare class FilmVideoModule extends NativeModule<{ onExportProgress: (event: { fraction: number }) => void }> {
+  frameAt(uri: string, seconds: number, maxSide: number | null, quality: number): Promise<string>;
+  exportFilm(request: ExportRequest): Promise<string>;
+  cancelExport(): Promise<void>;
+  saveToGallery(uri: string, name: string): Promise<void>;
+}
+
+const native = requireNativeModule<FilmVideoModule>('FilmVideo');
+
+/** A JPEG still of the exact frame at `seconds`; `maxSide` scales it down. */
+export function frameAt(uri: string, seconds: number, options: { maxSide?: number; quality: number }) {
+  return native.frameAt(uri, seconds, options.maxSide ?? null, options.quality);
+}
+
+/** Joins the clips into one MP4 and returns its file: URI. One export runs at a time. */
+export async function exportFilm(request: ExportRequest, onProgress: (fraction: number) => void) {
+  const subscription = native.addListener('onExportProgress', ({ fraction }) => onProgress(fraction));
+  try {
+    return await native.exportFilm(request);
+  } finally {
+    subscription.remove();
+  }
+}
+
+export const cancelExport = () => native.cancelExport();
+
+export const saveToGallery = (uri: string, name: string) => native.saveToGallery(uri, name);
+
+export const isCancelled = (error: unknown) => (error as { code?: unknown } | null)?.code === 'ERR_EXPORT_CANCELLED';

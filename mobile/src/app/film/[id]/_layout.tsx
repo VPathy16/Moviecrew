@@ -15,6 +15,10 @@ export default function FilmLayout() {
         name="trim"
         options={{ presentation: 'formSheet', sheetAllowedDetents: [0.5], sheetGrabberVisible: true, sheetCornerRadius: 24, contentStyle: { backgroundColor: color.bg } }}
       />
+      <Stack.Screen
+        name="export"
+        options={{ presentation: 'formSheet', sheetAllowedDetents: [0.6, 0.92], sheetGrabberVisible: true, sheetCornerRadius: 24, contentStyle: { backgroundColor: color.bg } }}
+      />
     </Stack>
   );
 }

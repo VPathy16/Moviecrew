@@ -1,6 +1,7 @@
 import { Directory, File, Paths } from 'expo-file-system';
 import { createVideoPlayer } from 'expo-video';
-import * as VideoThumbnails from 'expo-video-thumbnails';
+
+import { frameAt } from '../../modules/film-video';
 
 /**
  * Video and picture files on the phone: finished shots downloaded into the
@@ -45,18 +46,17 @@ export function probeDuration(uri: string): Promise<number | null> {
   });
 }
 
-/** A still of the video at `seconds`, as a file on the phone. */
-export async function grabFrame(uri: string, seconds: number, quality = 0.92) {
-  const { uri: still } = await VideoThumbnails.getThumbnailAsync(uri, { time: Math.max(0, Math.round(seconds * 1000)), quality });
-  return still;
+/** A still of the video's exact frame at `seconds`, as a file on the phone. */
+export function grabFrame(uri: string, seconds: number, quality = 0.92, maxSide?: number) {
+  return frameAt(uri, Math.max(0, seconds), { quality, maxSide });
 }
 
 /** A small still for a filmstrip tile, cached by media and second. */
 export async function filmstripTile(mediaId: string, second: number) {
   ensure(frames);
-  const cached = new File(frames, `${mediaId}-${second}.jpg`);
+  const cached = new File(frames, `${mediaId}-at-${second}.jpg`);
   if (cached.exists) return cached.uri;
-  const still = new File(await grabFrame(mediaUri(mediaId), second + 0.5, 0.5));
+  const still = new File(await grabFrame(mediaUri(mediaId), second + 0.5, 0.6, 240));
   still.move(cached, { overwrite: true });
   return cached.uri;
 }
