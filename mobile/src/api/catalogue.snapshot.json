@@ -1,0 +1,393 @@
+{
+  "genres": [
+    {
+      "id": "action",
+      "label": "Action",
+      "tagline": "Chases, fights and a ticking clock",
+      "writer": "Escalating set pieces, a clear physical goal and a deadline. Every scene raises the stakes; dialogue is short and functional.",
+      "palette": [
+        "#FF5A36",
+        "#3B0D05"
+      ]
+    },
+    {
+      "id": "comedy",
+      "label": "Comedy",
+      "tagline": "Set-ups, reversals and timing",
+      "writer": "Characters want something badly and go about it the wrong way. Plant set-ups early and pay them off; end scenes on a laugh or a reversal.",
+      "palette": [
+        "#FFC53D",
+        "#3D2A00"
+      ]
+    },
+    {
+      "id": "drama",
+      "label": "Drama",
+      "tagline": "People under pressure",
+      "writer": "Grounded characters facing a hard choice. Conflict comes from what people want from each other; subtext over speeches.",
+      "palette": [
+        "#8EA4C8",
+        "#141B29"
+      ]
+    },
+    {
+      "id": "romance",
+      "label": "Romance",
+      "tagline": "Two people, one obstacle",
+      "writer": "Two leads whose chemistry shows in small gestures. A real obstacle keeps them apart; the turning points are emotional, not plot twists.",
+      "palette": [
+        "#FF7AA2",
+        "#3A0F1E"
+      ]
+    },
+    {
+      "id": "thriller",
+      "label": "Thriller",
+      "tagline": "Suspense that never lets go",
+      "writer": "The audience knows a danger the hero does not. Withhold information, tighten the walls, and turn the screw every scene.",
+      "palette": [
+        "#5AD1C9",
+        "#06211F"
+      ]
+    },
+    {
+      "id": "horror",
+      "label": "Horror",
+      "tagline": "Dread, then the scare",
+      "writer": "Build dread with what is unseen. A rule the monster follows, a place the characters cannot leave, and quiet before every scare.",
+      "palette": [
+        "#C23B3B",
+        "#1A0606"
+      ]
+    },
+    {
+      "id": "scifi",
+      "label": "Sci-fi",
+      "tagline": "One big idea, followed through",
+      "writer": "One speculative idea and its human cost. Show the world through behaviour and objects, not exposition.",
+      "palette": [
+        "#6C8CFF",
+        "#0B1440"
+      ]
+    },
+    {
+      "id": "fantasy",
+      "label": "Fantasy",
+      "tagline": "Worlds with their own rules",
+      "writer": "A world with clear rules of magic or myth. A quest with a cost; wonder grounded in a personal stake.",
+      "palette": [
+        "#B48CFF",
+        "#1E0F3D"
+      ]
+    },
+    {
+      "id": "crime",
+      "label": "Crime",
+      "tagline": "Heists, cops and consequences",
+      "writer": "A plan, the people who carry it out and what goes wrong. Moral lines blur; every character has a code.",
+      "palette": [
+        "#D6A35C",
+        "#2A1A06"
+      ]
+    },
+    {
+      "id": "family",
+      "label": "Family",
+      "tagline": "Warm, funny, for every age",
+      "writer": "A warm adventure with a lesson that is earned, not told. Clear stakes, gentle humour and nothing too frightening.",
+      "palette": [
+        "#5CCB7A",
+        "#0A2A13"
+      ]
+    }
+  ],
+  "formats": [
+    {
+      "id": "feature",
+      "label": "Feature film",
+      "tagline": "Scene by scene, for the big screen",
+      "aspect_ratio": "16:9",
+      "target_minutes": [
+        10,
+        120
+      ],
+      "flow": "film",
+      "icon": "clapperboard"
+    },
+    {
+      "id": "short",
+      "label": "Short film",
+      "tagline": "A complete story in minutes",
+      "aspect_ratio": "16:9",
+      "target_minutes": [
+        1,
+        10
+      ],
+      "flow": "short_film",
+      "icon": "film"
+    },
+    {
+      "id": "series",
+      "label": "Series episode",
+      "tagline": "Episodes with a cliffhanger",
+      "aspect_ratio": "16:9",
+      "target_minutes": [
+        5,
+        30
+      ],
+      "flow": "film",
+      "icon": "tv"
+    },
+    {
+      "id": "microdrama",
+      "label": "Microdrama",
+      "tagline": "Vertical episodes for phones",
+      "aspect_ratio": "9:16",
+      "target_minutes": [
+        1,
+        3
+      ],
+      "flow": "micro_drama",
+      "icon": "smartphone"
+    }
+  ],
+  "tiers": [
+    {
+      "id": "indie",
+      "label": "Indie",
+      "model": "alibaba/wan-3.0",
+      "resolution": "720p",
+      "audio": false,
+      "fallback_usd_per_second": 0.1,
+      "usd_per_second": 0.1,
+      "price_is_live": false
+    },
+    {
+      "id": "studio",
+      "label": "Studio",
+      "model": "alibaba/happywan-prime",
+      "resolution": "1080p",
+      "audio": false,
+      "fallback_usd_per_second": 0.28,
+      "usd_per_second": 0.28,
+      "price_is_live": false
+    },
+    {
+      "id": "blockbuster",
+      "label": "Blockbuster",
+      "model": "google/veo-3.1",
+      "resolution": "1080p",
+      "audio": true,
+      "fallback_usd_per_second": 0.4,
+      "usd_per_second": 0.4,
+      "price_is_live": false
+    }
+  ],
+  "director_styles": [
+    {
+      "id": "epic-spectacle",
+      "label": "Epic Spectacle",
+      "tagline": "Vast worlds, sweeping cameras",
+      "look": "Huge scale and fully realised worlds. Wide establishing shots, crane and drone moves, deep focus, rich effects work, saturated blues and golds.",
+      "pacing": "Patient build-ups that pay off in long set pieces.",
+      "tier": "blockbuster",
+      "suits": [
+        "scifi",
+        "action",
+        "fantasy"
+      ],
+      "palette": [
+        "#2F7BFF",
+        "#071833"
+      ]
+    },
+    {
+      "id": "mind-bender",
+      "label": "Mind Bender",
+      "tagline": "Big ideas, practical realism",
+      "look": "Large-format realism, practical-looking effects, cool desaturated palette, symmetrical wides intercut with tight faces.",
+      "pacing": "Cross-cutting timelines that converge; rising music under the final act.",
+      "tier": "blockbuster",
+      "suits": [
+        "scifi",
+        "thriller",
+        "drama"
+      ],
+      "palette": [
+        "#7A8CA3",
+        "#10161F"
+      ]
+    },
+    {
+      "id": "masala-mass",
+      "label": "Masala Mass",
+      "tagline": "Hero entries, songs, punch lines",
+      "look": "Larger-than-life hero framing from low angles, slow-motion entries, dust and sparks, bold colour, crowd reactions.",
+      "pacing": "Whistle moments every few minutes; a song break; an interval twist.",
+      "tier": "studio",
+      "suits": [
+        "action",
+        "drama",
+        "comedy",
+        "romance"
+      ],
+      "palette": [
+        "#FF8A00",
+        "#331A00"
+      ]
+    },
+    {
+      "id": "kinetic-action",
+      "label": "Kinetic Action",
+      "tagline": "Handheld, fast, physical",
+      "look": "Handheld and tracking shots close to the action, practical stunts, orange and teal contrast, long unbroken fight takes.",
+      "pacing": "Short scenes, hard cuts, no breathing room until the finale.",
+      "tier": "studio",
+      "suits": [
+        "action",
+        "crime",
+        "thriller"
+      ],
+      "palette": [
+        "#FF4D2E",
+        "#2A0A04"
+      ]
+    },
+    {
+      "id": "storybook-symmetry",
+      "label": "Storybook Symmetry",
+      "tagline": "Centred frames, pastel worlds",
+      "look": "Perfectly centred symmetrical compositions, flat frontal staging, pastel palettes, whip pans and overhead inserts.",
+      "pacing": "Brisk, chaptered, deadpan; cuts on the beat of the joke.",
+      "tier": "studio",
+      "suits": [
+        "comedy",
+        "family",
+        "drama"
+      ],
+      "palette": [
+        "#F2A7B8",
+        "#3A1F27"
+      ]
+    },
+    {
+      "id": "pulp-dialogue",
+      "label": "Pulp Dialogue",
+      "tagline": "Talky scenes, sudden violence",
+      "look": "Long two-shots for dialogue, low trunk and floor angles, bold needle-drop colour, close-ups on objects.",
+      "pacing": "Scenes that run long on talk and end abruptly; chapters out of order.",
+      "tier": "studio",
+      "suits": [
+        "crime",
+        "thriller",
+        "comedy"
+      ],
+      "palette": [
+        "#E8C547",
+        "#2B2405"
+      ]
+    },
+    {
+      "id": "suspense-master",
+      "label": "Suspense Master",
+      "tagline": "The camera knows too much",
+      "look": "Voyeuristic point-of-view shots, slow push-ins, dolly zooms, staircases and windows, high-contrast shadows.",
+      "pacing": "Hold the shot longer than is comfortable; release with a hard cut.",
+      "tier": "studio",
+      "suits": [
+        "thriller",
+        "horror",
+        "crime"
+      ],
+      "palette": [
+        "#9AA6B2",
+        "#0E1216"
+      ]
+    },
+    {
+      "id": "neon-noir",
+      "label": "Neon Noir",
+      "tagline": "Rain, neon and shadows",
+      "look": "Night exteriors, wet streets reflecting neon magenta and cyan, low-key lighting, silhouettes and smoke.",
+      "pacing": "Slow and moody, synth score, sudden bursts of violence.",
+      "tier": "studio",
+      "suits": [
+        "crime",
+        "thriller",
+        "scifi"
+      ],
+      "palette": [
+        "#FF2E88",
+        "#1A0024"
+      ]
+    },
+    {
+      "id": "gothic-fantasy",
+      "label": "Gothic Fantasy",
+      "tagline": "Creatures, candlelight, wonder",
+      "look": "Ornate production design, practical-looking creatures, candlelit amber against deep teal, fairy-tale framing.",
+      "pacing": "Lyrical and unhurried; wonder before horror.",
+      "tier": "blockbuster",
+      "suits": [
+        "fantasy",
+        "horror",
+        "drama"
+      ],
+      "palette": [
+        "#3FB8A9",
+        "#071F1C"
+      ]
+    },
+    {
+      "id": "quiet-realism",
+      "label": "Quiet Realism",
+      "tagline": "Natural light, honest moments",
+      "look": "Natural and window light, long observational takes, handheld at eye level, muted real-world colour.",
+      "pacing": "Let scenes breathe; silence over score.",
+      "tier": "indie",
+      "suits": [
+        "drama",
+        "romance",
+        "family"
+      ],
+      "palette": [
+        "#B5A58A",
+        "#221D14"
+      ]
+    },
+    {
+      "id": "golden-romance",
+      "label": "Golden Romance",
+      "tagline": "Golden hour, soft focus",
+      "look": "Golden-hour backlight, shallow focus, lens flares, warm skin tones, slow dolly moves around the couple.",
+      "pacing": "Lingering looks, montage over music, a big final gesture.",
+      "tier": "indie",
+      "suits": [
+        "romance",
+        "drama",
+        "comedy"
+      ],
+      "palette": [
+        "#FFB15C",
+        "#3A2008"
+      ]
+    },
+    {
+      "id": "bright-comedy",
+      "label": "Bright Comedy",
+      "tagline": "Clean frames, sharp timing",
+      "look": "Bright even lighting, wide frames that show the whole gag, quick reaction close-ups, cheerful colour.",
+      "pacing": "Fast rhythm; cut on the punchline; tag every scene.",
+      "tier": "indie",
+      "suits": [
+        "comedy",
+        "family",
+        "romance"
+      ],
+      "palette": [
+        "#4CC9F0",
+        "#062430"
+      ]
+    }
+  ]
+}
