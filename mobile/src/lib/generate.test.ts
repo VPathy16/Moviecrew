@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { capableModels, defaultDuration, defaultModel, durationsFor, pickRatio, pickResolution } from './generate.ts';
+import { capableModels, defaultDuration, defaultModel, durationsFor, orderModels, pickRatio, pickResolution } from './generate.ts';
 
 const model = (id: string, extra: object = {}) => ({
   id, name: id, duration_max: 10, durations: [], ratios: ['16:9', '9:16'], resolutions: ['480p', '720p', '1080p'], audio: false,
@@ -35,4 +35,15 @@ test('durations, resolution and ratio fall back sensibly', () => {
   assert.equal(pickResolution(model('m'), '1080p'), '1080p');
   assert.equal(pickResolution(model('m', { resolutions: ['768p'] }), '1080p'), '768p');
   assert.equal(pickRatio(model('m', { ratios: ['16:9'] }), '9:16'), null);
+});
+
+test('a model that takes any length offers a short row of common ones', () => {
+  const wide = { ...(null as never as object), durations: Array.from({ length: 44 }, (_, i) => i + 2), duration_max: 45 } as never;
+  assert.deepEqual(durationsFor(wide), [3, 4, 5, 6, 8, 10, 12, 15]);
+});
+
+test('the film’s model leads the list, then the tiers, then the rest by name', () => {
+  const m = (id: string, name: string) => ({ id, name }) as never;
+  const ordered = orderModels([m('z', 'Zeta'), m('a', 'Alpha'), m('t2', 'Tier two'), m('t1', 'Tier one')], ['t1', 't2']);
+  assert.deepEqual(ordered.map((x: { id: string }) => x.id), ['t1', 't2', 'a', 'z']);
 });

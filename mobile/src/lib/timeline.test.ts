@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { clipStarts, jobIndex, locate, pendingJobs, plannedShots, span, timecode, toFrames, toSeconds } from './timeline.ts';
+import { clipStarts, jobIndex, locate, pendingJobs, span, timecode, toFrames, toSeconds } from './timeline.ts';
 
 const rate = { num: 24, den: 1 };
 const clip = (id: string, a: number, b: number, media = `m-${id}`) => ({
@@ -32,18 +32,6 @@ test('timecode prints minutes and hours', () => {
 
 test('span gives the trimmed range in seconds', () => {
   assert.deepEqual(span(primary[1]!, rate), { video_id: 'm-b', start: 0.5, end: 1.5 });
-});
-
-test('planned shots follow the render order and use the written prompt', () => {
-  const detail = {
-    id: 'f', status: 'complete',
-    project: {
-      title: 'T', logline: '',
-      scenes: [{ id: 's1', shots: [{ id: 'x', description: 'wide' }, { id: 'y', description: 'close' }] }],
-      render_plan: { order: ['y', 'x'], intents: [{ shot_id: 'y', description: 'Close on her eyes' }] },
-    },
-  };
-  assert.deepEqual(plannedShots(detail as never), [{ id: 'y', prompt: 'Close on her eyes' }, { id: 'x', prompt: 'wide' }]);
 });
 
 test('pending jobs are placed generations still running or failed', () => {

@@ -10,8 +10,25 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { color } from '@/design/tokens';
+import { queryKeys } from '@/api/queries';
+import { timelineKeys } from '@/api/timeline';
+import { onFilmChange } from '@/local/films';
+import { startRunner } from '@/local/jobs';
+import { loadKeys, useKeys } from '@/local/keys';
 
 void SplashScreen.preventAutoHideAsync();
+
+/** Refresh what screens show whenever the on-phone store changes. */
+function bridge(client: QueryClient) {
+  return onFilmChange((film, what) => {
+    if (what === 'films') {
+      void client.invalidateQueries({ queryKey: queryKeys.films });
+      void client.invalidateQueries({ queryKey: timelineKeys.film(film) });
+    }
+    if (what === 'timeline') void client.invalidateQueries({ queryKey: timelineKeys.sequence(film) });
+    if (what === 'jobs') void client.invalidateQueries({ queryKey: timelineKeys.items(film) });
+  });
+}
 
 export default function RootLayout() {
   const [fontsLoaded, fontError] = useFonts({
@@ -22,10 +39,18 @@ export default function RootLayout() {
     Inter_600SemiBold,
   });
   const [queryClient] = useState(
-    () => new QueryClient({ defaultOptions: { queries: { retry: 2, refetchOnWindowFocus: false } } }),
+    () => new QueryClient({ defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false } } }),
   );
 
-  const ready = fontsLoaded || fontError !== null;
+  const keysLoaded = useKeys((s) => s.loaded);
+  useEffect(() => {
+    void loadKeys();
+  }, []);
+  useEffect(() => bridge(queryClient), [queryClient]);
+  // Shots started before the app last closed are collected once the keys are in.
+  useEffect(() => (keysLoaded ? startRunner() : undefined), [keysLoaded]);
+
+  const ready = (fontsLoaded || fontError !== null) && keysLoaded;
   useEffect(() => {
     if (ready) void SplashScreen.hideAsync();
   }, [ready]);
@@ -39,6 +64,7 @@ export default function RootLayout() {
           <StatusBar style="light" />
           <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: color.bg }, animation: 'slide_from_right' }}>
             <Stack.Screen name="index" />
+            <Stack.Screen name="settings" options={{ presentation: 'modal', animation: 'slide_from_bottom' }} />
             <Stack.Screen name="new" options={{ presentation: 'fullScreenModal', animation: 'slide_from_bottom' }} />
             <Stack.Screen name="film/[id]" />
           </Stack>

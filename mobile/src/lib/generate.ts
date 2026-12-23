@@ -22,10 +22,14 @@ export function defaultModel(models: readonly VideoModel[], preferred?: string) 
 }
 
 const COMMON_DURATIONS = [4, 5, 6, 8, 10];
+/** Lengths offered when a model takes any whole number of seconds: a row of pills, not forty. */
+const OFFERED = [3, 4, 5, 6, 8, 10, 12, 15];
 
 export function durationsFor(model: VideoModel) {
-  if (model.durations.length) return [...model.durations].sort((a, b) => a - b);
-  return COMMON_DURATIONS.filter((d) => d <= model.duration_max);
+  const all = [...model.durations].sort((a, b) => a - b);
+  if (!all.length) return COMMON_DURATIONS.filter((d) => d <= model.duration_max);
+  const offered = all.filter((d) => OFFERED.includes(d));
+  return all.length > 8 && offered.length ? offered : all;
 }
 
 export function defaultDuration(model: VideoModel) {
@@ -40,4 +44,13 @@ export function pickResolution(model: VideoModel, preferred?: string) {
 
 export function pickRatio(model: VideoModel, wanted: string) {
   return model.ratios.includes(wanted) ? wanted : null;
+}
+
+/** The film's own model first, then the other catalogue tiers' models, then the rest by name. */
+export function orderModels(models: readonly VideoModel[], first: readonly (string | undefined)[]) {
+  const rank = (m: VideoModel) => {
+    const i = first.indexOf(m.id);
+    return i < 0 ? first.length : i;
+  };
+  return [...models].sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
 }

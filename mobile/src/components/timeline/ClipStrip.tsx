@@ -1,12 +1,12 @@
-import { Image } from 'expo-image';
 import { AlertCircle, ArrowLeftToLine, ArrowRightToLine } from 'lucide-react-native';
 import { useEffect, useMemo, useRef } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, useWindowDimensions, View, type ScrollViewInstance } from 'react-native';
 
-import { mediaSource } from '@/api/client';
 import type { Clip } from '@/api/schema';
 import { color, radius, space } from '@/design/tokens';
-import { activeTake, frameAtX, layoutStrip, xAtFrame, type Job } from '@/lib/timeline';
+import { activeTake, frameAtX, layoutStrip, toSeconds, xAtFrame, type Job, type Rate } from '@/lib/timeline';
+
+import { Filmstrip } from './Filmstrip';
 
 import { ScalePressable } from '../Pressable';
 import { Text } from '../Text';
@@ -17,7 +17,7 @@ const GAP = 2;
 const ADD_SIZE = 48;
 
 type Props = {
-  film: string;
+  rate: Rate;
   primary: readonly Clip[];
   jobs: readonly Job[];
   pxPerFrame: number;
@@ -29,15 +29,12 @@ type Props = {
   onJob: (job: Job) => void;
 };
 
-const filmstrip = (film: string, media: string) =>
-  `/api/projects/${encodeURIComponent(film)}/film-media/${encodeURIComponent(media)}/filmstrip`;
-
 /**
  * The storyline as a strip of filmstrips under a fixed playhead. Dragging
  * the strip scrubs; while the film plays, the strip moves under the
  * playhead. Pending generations show where they will land.
  */
-export function ClipStrip({ film, primary, jobs, pxPerFrame, frame, selected, onScrub, onSelect, onExtend, onJob }: Props) {
+export function ClipStrip({ rate, primary, jobs, pxPerFrame, frame, selected, onScrub, onSelect, onExtend, onJob }: Props) {
   const { width: screen } = useWindowDimensions();
   const scroll = useRef<ScrollViewInstance>(null);
   const dragging = useRef(false);
@@ -90,13 +87,12 @@ export function ClipStrip({ film, primary, jobs, pxPerFrame, frame, selected, on
                 accessibilityState={{ selected: s.clip.id === selected }}
                 style={[styles.clip, { left: s.x, width: Math.max(4, s.width) }]}
               >
-                <Image
-                  source={mediaSource(filmstrip(film, activeTake(s.clip).media_id))}
-                  style={StyleSheet.absoluteFill}
-                  contentFit="cover"
-                  contentPosition="left"
-                  transition={150}
-                  recyclingKey={s.clip.id}
+                <Filmstrip
+                  mediaId={activeTake(s.clip).media_id}
+                  from={toSeconds(activeTake(s.clip).source_in, rate)}
+                  to={toSeconds(activeTake(s.clip).source_out, rate)}
+                  width={Math.max(4, s.width)}
+                  height={STRIP_HEIGHT}
                 />
                 {s.clip.id === selected ? <View style={styles.selected} pointerEvents="none" /> : null}
               </ScalePressable>

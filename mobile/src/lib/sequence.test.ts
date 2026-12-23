@@ -1,0 +1,57 @@
+/// <reference types="node" />
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+
+import { apply, applyAll, EditError, emptySequence, newClip, placementCommands } from './sequence.ts';
+
+const three = () =>
+  applyAll(emptySequence(), [
+    { op: 'insert_clip', clip: newClip('a', 'm1', 0, 48), index: 0 },
+    { op: 'insert_clip', clip: newClip('b', 'm2', 0, 96), index: 1 },
+    { op: 'insert_clip', clip: newClip('c', 'm3', 0, 24), index: 2 },
+  ]);
+const ids = (s: ReturnType<typeof three>) => s.primary.map((c) => c.id).join('');
+
+test('insert, move and remove keep the row gapless and ordered', () => {
+  const s = three();
+  assert.equal(ids(s), 'abc');
+  assert.equal(ids(apply(s, { op: 'move_clip', clip_id: 'c', index: 0 })), 'cab');
+  assert.equal(ids(apply(s, { op: 'move_clip', clip_id: 'a', index: 9 })), 'bca');
+  assert.equal(ids(apply(s, { op: 'remove_clip', clip_id: 'b' })), 'ac');
+  assert.throws(() => apply(s, { op: 'remove_clip', clip_id: 'x' }), EditError);
+  assert.throws(() => apply(s, { op: 'insert_clip', clip: newClip('a', 'm9', 0, 5), index: 0 }), /already/);
+});
+
+test('trims stay inside the media and keep a frame', () => {
+  const s = three();
+  const t = apply(s, { op: 'trim_clip', clip_id: 'b', source_in: 10, source_out: 80 }, { m2: 96 });
+  assert.deepEqual(t.primary[1]!.takes[0], { media_id: 'm2', source_in: 10, source_out: 80 });
+  assert.throws(() => apply(s, { op: 'trim_clip', clip_id: 'b', source_in: 0, source_out: 120 }, { m2: 96 }), /past the end/);
+  assert.throws(() => apply(s, { op: 'trim_clip', clip_id: 'b', source_in: 30, source_out: 30 }), /at least one frame/);
+  assert.equal(s.primary[1]!.takes[0]!.source_in, 0, 'the original is untouched');
+});
+
+test('canvas changes are checked', () => {
+  const s = apply(emptySequence(), { op: 'set_canvas', aspect_ratio: '9:16', fit: 'cover', resolution: '1080p' });
+  assert.deepEqual(s.canvas, { aspect_ratio: '9:16', fit: 'cover', resolution: '1080p' });
+  assert.throws(() => apply(s, { op: 'set_canvas', aspect_ratio: '7:5', fit: 'cover', resolution: '720p' }), EditError);
+});
+
+test('placing a finished video drops the shared joining frame', () => {
+  const s = three();
+  const clip = newClip('n', 'm4', 0, 48);
+  const after = applyAll(s, placementCommands(s, { mode: 'after', clip_id: 'a' }, clip));
+  assert.equal(ids(after), 'anbc');
+  assert.deepEqual(after.primary[1]!.takes[0], { media_id: 'm4', source_in: 1, source_out: 48 });
+  const before = applyAll(s, placementCommands(s, { mode: 'before', clip_id: 'c' }, clip));
+  assert.equal(ids(before), 'abnc');
+  assert.deepEqual(before.primary[2]!.takes[0], { media_id: 'm4', source_in: 0, source_out: 47 });
+  assert.equal(ids(applyAll(s, placementCommands(s, { mode: 'after', clip_id: 'gone' }, clip))), 'abcn');
+});
+
+test('the first clip sets the canvas to its shape', () => {
+  const s = emptySequence();
+  const placed = applyAll(s, placementCommands(s, { mode: 'append', clip_id: '' }, newClip('n', 'm', 0, 24), { aspect_ratio: '9:16', resolution: '1080p' }));
+  assert.equal(placed.canvas.aspect_ratio, '9:16');
+  assert.equal(placed.primary.length, 1);
+});

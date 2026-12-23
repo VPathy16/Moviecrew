@@ -1,9 +1,10 @@
 import { z } from 'zod';
 
 /**
- * The shapes the MovieCrew API returns, checked at the edge. A response that
- * does not match fails loudly here instead of rendering half a screen.
- * Mirrors moviecrew/catalogue.py.
+ * The app's data shapes. The catalogue is checked against these when the
+ * bundled snapshot loads (it mirrors moviecrew/catalogue.py); the timeline
+ * shapes match the studio's sequence format, so a film could move between
+ * the phone and the studio later.
  */
 
 const hex = z.string().regex(/^#[0-9A-Fa-f]{6}$/);
@@ -54,45 +55,11 @@ export const catalogueSchema = z.object({
   director_styles: z.array(directorStyleSchema).min(1),
 });
 
-export const planStartSchema = z.object({
-  session_id: z.string(),
-  status: z.string(),
-});
-
-export const projectSummarySchema = z.object({
-  id: z.string(),
-  title: z.string().nullable().optional(),
-  thumbnail_url: z.string().nullable().optional(),
-}).passthrough();
-
-export const projectListSchema = z.object({ projects: z.array(projectSummarySchema) });
-
 export type Genre = z.infer<typeof genreSchema>;
 export type Format = z.infer<typeof formatSchema>;
 export type Tier = z.infer<typeof tierSchema>;
 export type DirectorStyle = z.infer<typeof directorStyleSchema>;
 export type Catalogue = z.infer<typeof catalogueSchema>;
-export type ProjectSummary = z.infer<typeof projectSummarySchema>;
-
-export const planStages = ['director', 'writer', 'designer', 'cinematography', 'editor', 'prompting', 'complete'] as const;
-
-export const planStatusSchema = z
-  .object({
-    session_id: z.string(),
-    // queued | running | complete | failed, plus pauses such as director_review: kept open so a
-    // new server state never breaks an older app.
-    status: z.string(),
-    stage: z.string(),
-    scene_count: z.number(),
-    scenes_completed: z.number(),
-    shot_count: z.number(),
-    error: z.string().nullable(),
-    title: z.string().optional().default(''),
-    logline: z.string().optional().default(''),
-  })
-  .passthrough();
-
-export type PlanStatus = z.infer<typeof planStatusSchema>;
 
 /* ---- timeline ---------------------------------------------------------- */
 
@@ -146,10 +113,9 @@ export const filmItemSchema = z
     place: z.object({ mode: z.enum(['append', 'after', 'before']), clip_id: z.string() }).nullable().optional(),
     placed_clip_id: z.string().nullable().optional(),
     place_error: z.string().nullable().optional(),
+    dismissed: z.boolean().optional(),
   })
   .passthrough();
-
-export const filmItemsSchema = z.object({ items: z.array(filmItemSchema) });
 
 export const videoModelSchema = z
   .object({
@@ -167,59 +133,8 @@ export const videoModelSchema = z
   })
   .passthrough();
 
-export const videoModelsSchema = z.object({ models: z.array(videoModelSchema), offline: z.boolean() });
-
-export const boundarySchema = z.object({
-  frame_id: z.string(),
-  shot_id: z.string(),
-  anchor_position: z.enum(['first_frame', 'last_frame']),
-  image_url: z.string(),
-  suggested_prompt: z.string().optional(),
-});
-
-export const drawnFrameSchema = z.object({
-  frame_id: z.string(),
-  shot_id: z.string(),
-  image_url: z.string(),
-  cost: z.number().nullable().optional(),
-});
-
-export const estimateSchema = z.object({ cost: z.number().nullable(), offline: z.boolean() });
-
-export const projectDetailSchema = z
-  .object({
-    id: z.string(),
-    status: z.string(),
-    creative_brief: z.object({ video_model: z.string().optional(), video_resolution: z.string().optional() }).passthrough().nullable().optional(),
-    project: z
-      .object({
-        title: z.string(),
-        logline: z.string().optional().default(''),
-        scenes: z.array(
-          z
-            .object({
-              id: z.string(),
-              shots: z.array(z.object({ id: z.string(), description: z.string().optional().default('') }).passthrough()),
-            })
-            .passthrough(),
-        ),
-        render_plan: z
-          .object({
-            order: z.array(z.string()).optional().default([]),
-            intents: z.array(z.object({ shot_id: z.string(), description: z.string() }).passthrough()).optional().default([]),
-          })
-          .passthrough()
-          .nullable()
-          .optional(),
-      })
-      .passthrough(),
-  })
-  .passthrough();
-
 export type Clip = z.infer<typeof clipSchema>;
 export type Sequence = z.infer<typeof sequenceSchema>;
 export type SequenceState = z.infer<typeof sequenceStateSchema>;
 export type FilmItem = z.infer<typeof filmItemSchema>;
 export type VideoModel = z.infer<typeof videoModelSchema>;
-export type Boundary = z.infer<typeof boundarySchema>;
-export type ProjectDetail = z.infer<typeof projectDetailSchema>;

@@ -2,8 +2,7 @@ import { router, type Href } from 'expo-router';
 import { Clapperboard, Pencil } from 'lucide-react-native';
 import { StyleSheet, View } from 'react-native';
 
-import { ApiError } from '@/api/client';
-import { useCatalogue, useStartFilm } from '@/api/queries';
+import { useCatalogue, useCreateFilm } from '@/api/queries';
 import { Button } from '@/components/Button';
 import { IconButton } from '@/components/IconButton';
 import { StepScaffold } from '@/components/StepScaffold';
@@ -13,10 +12,17 @@ import { closeNewFilm, STEP_COUNT, stepNumber } from '@/lib/newFilmFlow';
 import { filmCost, perSecond, rangeLabel, TAKES_PER_SECOND } from '@/lib/pricing';
 import { useNewFilm } from '@/state/newFilm';
 
+/** A working title: the logline's first clause, cut at a word near 40 characters. */
+function titleFrom(logline: string) {
+  const clause = logline.split(/[.,;:!?]/)[0]?.trim() || logline;
+  if (clause.length <= 40) return clause;
+  return `${clause.slice(0, 40).replace(/\s+\S*$/, '')}…`;
+}
+
 export default function ReviewStep() {
   const { data } = useCatalogue();
   const film = useNewFilm();
-  const start = useStartFilm();
+  const start = useCreateFilm();
 
   const genre = data?.genres.find((g) => g.id === film.genre);
   const format = data?.formats.find((f) => f.id === film.format);
@@ -33,22 +39,28 @@ export default function ReviewStep() {
     { label: 'Length', value: `${film.minutes} min · ${film.language}`, edit: '/new/story' },
   ];
 
-  const begin = () =>
+  const begin = () => {
+    const logline = film.logline.trim();
     start.mutate(
       {
-        concept: film.logline.trim(),
+        title: titleFrom(logline),
+        logline,
+        genre: genre.id,
+        format: format.id,
+        director: director.id,
         language: film.language,
-        target_duration_s: film.minutes * 60,
-        catalogue: { genre: genre.id, format: format.id, director: director.id },
+        minutes: film.minutes,
+        aspect_ratio: format.aspect_ratio,
       },
       {
-        onSuccess: ({ session_id }) => {
+        onSuccess: ({ id }) => {
           film.reset();
           router.dismissAll();
-          router.push({ pathname: '/film/[id]', params: { id: session_id } });
+          router.push({ pathname: '/film/[id]/timeline', params: { id } });
         },
       },
     );
+  };
 
   return (
     <StepScaffold
@@ -66,7 +78,7 @@ export default function ReviewStep() {
               Couldn’t start the film
             </Text>
             <Text variant="caption" tone="secondary">
-              {start.error instanceof ApiError ? start.error.message : 'Something went wrong. Try again.'}
+              {start.error.message}
             </Text>
           </View>
         ) : null}

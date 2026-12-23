@@ -1,5 +1,4 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { Image } from 'expo-image';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useVideoPlayer, VideoView, type VideoPlayer } from 'expo-video';
 import { RotateCcw } from 'lucide-react-native';
@@ -10,14 +9,15 @@ import Animated, { useAnimatedStyle, useSharedValue, type SharedValue } from 're
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { scheduleOnRN } from 'react-native-worklets';
 
-import { ApiError, mediaSource } from '@/api/client';
 import type { SequenceState } from '@/api/schema';
 import { timelineKeys, useEdit } from '@/api/timeline';
 import { Button } from '@/components/Button';
 import { IconButton } from '@/components/IconButton';
 import { SheetHeader } from '@/components/SheetHeader';
 import { Text } from '@/components/Text';
+import { Filmstrip } from '@/components/timeline/Filmstrip';
 import { color, gutter, radius, space } from '@/design/tokens';
+import { mediaUri } from '@/local/media';
 import { activeTake, toFrames, toSeconds } from '@/lib/timeline';
 import { dragHandle, toFrameRange, toPixelRange, type Range } from '@/lib/trim';
 
@@ -31,7 +31,6 @@ function seek(player: VideoPlayer, seconds: number) {
   player.currentTime = seconds;
 }
 
-const mediaPath = (film: string, media: string) => `/api/projects/${encodeURIComponent(film)}/film-media/${encodeURIComponent(media)}`;
 
 /**
  * Trim a clip's in and out points over its whole source video. The handles
@@ -61,7 +60,7 @@ export default function Trim() {
   const [focus, setFocus] = useState<'start' | 'end'>('start');
   const [error, setError] = useState<string | null>(null);
 
-  const player = useVideoPlayer(take ? mediaSource(mediaPath(id, take.media_id)) : null, (p) => {
+  const player = useVideoPlayer(take ? { uri: mediaUri(take.media_id) } : null, (p) => {
     p.muted = true;
     p.pause();
   });
@@ -72,6 +71,7 @@ export default function Trim() {
     seek(player, toSeconds(at, rate));
   }, [player, range, focus, rate]);
 
+  const [trackWidth, setTrackWidth] = useState(0);
   const track = useSharedValue(0);
   const px = useSharedValue<Range>({ start: 0, end: 0 });
   const origin = useSharedValue(0);
@@ -79,6 +79,7 @@ export default function Trim() {
   const onLayout = (e: LayoutChangeEvent) => {
     const width = e.nativeEvent.layout.width;
     track.set(width);
+    setTrackWidth(width);
     px.set(toPixelRange(range, width, frames));
   };
 
@@ -113,10 +114,10 @@ export default function Trim() {
   const save = () => {
     setError(null);
     edit.mutate(
-      { commands: [{ op: 'trim_clip', clip_id: clip.id, source_in: range.start, source_out: range.end }], label: 'Trim clip' },
+      { commands: [{ op: 'trim_clip', clip_id: clip.id, source_in: range.start, source_out: range.end }], label: 'Trim clip', base: state },
       {
         onSuccess: () => router.back(),
-        onError: (e) => setError(e instanceof ApiError ? e.message : 'Couldn’t save the trim.'),
+        onError: (e) => setError(e.message || 'Couldn’t save the trim.'),
       },
     );
   };
@@ -148,12 +149,11 @@ export default function Trim() {
 
       <View style={styles.trackWrap}>
         <View style={styles.track} onLayout={onLayout} accessibilityLabel={`Kept ${seconds(range.start)} to ${seconds(range.end)} seconds`}>
-          <Image
-            source={mediaSource(`${mediaPath(id, take.media_id)}/filmstrip`)}
-            style={StyleSheet.absoluteFill}
-            contentFit="fill"
-            transition={150}
-          />
+          {trackWidth ? (
+            <View style={styles.strip}>
+              <Filmstrip mediaId={take.media_id} from={0} to={toSeconds(frames, rate)} width={trackWidth} height={TRACK_HEIGHT} />
+            </View>
+          ) : null}
           <Animated.View pointerEvents="none" style={[styles.shade, { left: 0 }, leftShade]} />
           <Animated.View pointerEvents="none" style={[styles.shade, rightShade]} />
           <Animated.View pointerEvents="none" style={[styles.window, window]} />
@@ -249,6 +249,7 @@ const styles = StyleSheet.create({
   readout: { flexDirection: 'row', paddingHorizontal: gutter, paddingTop: space.xl, paddingBottom: space.lg },
   readoutCell: { flex: 1, alignItems: 'center', gap: space.xxs },
   trackWrap: { paddingHorizontal: gutter + HANDLE },
+  strip: { ...StyleSheet.absoluteFill, borderRadius: radius.sm, overflow: 'hidden' },
   track: { height: TRACK_HEIGHT, borderRadius: radius.sm, backgroundColor: color.surfaceRaised },
   shade: { position: 'absolute', top: 0, bottom: 0, backgroundColor: color.scrim },
   window: {

@@ -1,62 +1,53 @@
 import { useMutation, useQuery } from '@tanstack/react-query';
 
-import { request } from './client';
-import { catalogueSchema, planStartSchema, planStatusSchema, projectListSchema, type Catalogue } from './schema';
+import { createFilm, listFilms, type NewFilm } from '@/local/films';
+import { shotPrice } from '@/lib/videoModels';
+import { videoCatalogue } from '@/providers/openrouter';
+
 import snapshot from './catalogue.snapshot.json';
+import { catalogueSchema, type Catalogue } from './schema';
 
 /**
- * The catalogue changes rarely, so the app ships a snapshot of it and shows
- * that at once; the live copy (with live prices) replaces it when it
- * arrives. Regenerate the snapshot with `npm run snapshot` after changing
- * moviecrew/catalogue.py.
+ * The genres, formats and director styles ship with the app (regenerate
+ * the snapshot with `npm run snapshot` after changing moviecrew/catalogue.py).
+ * Tier prices are refreshed from OpenRouter's public catalogue when online.
  */
 const bundled: Catalogue = catalogueSchema.parse(snapshot);
 
 export const queryKeys = {
   catalogue: ['catalogue'] as const,
-  projects: ['projects'] as const,
-  plan: (id: string) => ['plan', id] as const,
+  films: ['films'] as const,
+  videoCatalogue: ['video-catalogue'] as const,
 };
+
+export function useVideoCatalogue() {
+  return useQuery({ queryKey: queryKeys.videoCatalogue, queryFn: ({ signal }) => videoCatalogue(signal), staleTime: 15 * 60_000 });
+}
 
 export function useCatalogue() {
+  const live = useVideoCatalogue();
   return useQuery({
-    queryKey: queryKeys.catalogue,
-    queryFn: ({ signal }) => request('/api/catalogue', catalogueSchema, { signal }),
-    placeholderData: bundled,
-    staleTime: 10 * 60_000,
-  });
-}
-
-export function useProjects() {
-  return useQuery({
-    queryKey: queryKeys.projects,
-    queryFn: ({ signal }) => request('/api/projects', projectListSchema, { signal }),
-    select: (data) => data.projects,
-  });
-}
-
-export type NewFilmRequest = {
-  concept: string;
-  language: string;
-  target_duration_s: number;
-  catalogue: { genre: string; format: string; director: string };
-};
-
-export function useStartFilm() {
-  return useMutation({
-    mutationFn: (body: NewFilmRequest) =>
-      request('/api/plan', planStartSchema, { method: 'POST', body }),
-  });
-}
-
-/** Plan progress, polled while the crew is still writing. */
-export function usePlan(id: string) {
-  return useQuery({
-    queryKey: queryKeys.plan(id),
-    queryFn: ({ signal }) => request(`/api/session/${encodeURIComponent(id)}/plan`, planStatusSchema, { signal }),
-    refetchInterval: (query) => {
-      const status = query.state.data?.status;
-      return status === 'complete' || status === 'failed' ? false : 1500;
+    queryKey: [...queryKeys.catalogue, live.dataUpdatedAt],
+    queryFn: () => {
+      const entries = live.data ?? [];
+      const tiers = bundled.tiers.map((t) => {
+        const price = shotPrice(
+          entries.find((e) => e.id === t.model),
+          { seconds: 1, resolution: t.resolution, ratio: '16:9', audio: t.audio },
+        );
+        return price ? { ...t, usd_per_second: Math.round(price * 10_000) / 10_000, price_is_live: true } : t;
+      });
+      return { ...bundled, tiers };
     },
+    placeholderData: bundled,
+    staleTime: Infinity,
   });
+}
+
+export function useFilms() {
+  return useQuery({ queryKey: queryKeys.films, queryFn: listFilms });
+}
+
+export function useCreateFilm() {
+  return useMutation({ mutationFn: (film: NewFilm) => createFilm(film) });
 }

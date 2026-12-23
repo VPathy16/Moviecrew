@@ -1,0 +1,125 @@
+import type { Clip, Sequence } from '../api/schema.ts';
+
+/**
+ * Timeline edits, run on the phone. The same commands and rules as the
+ * studio's moviecrew/sequence.py, for the primary storyline the app edits:
+ * a gapless row of clips, time in whole frames at a rational rate. Pure, so
+ * every rule is tested in node (sequence.test.ts). A command that breaks a
+ * rule throws an EditError whose message is fit to show.
+ */
+
+export class EditError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'EditError';
+  }
+}
+
+export type Command =
+  | { op: 'insert_clip'; clip: Clip; index: number }
+  | { op: 'remove_clip'; clip_id: string }
+  | { op: 'move_clip'; clip_id: string; index: number }
+  | { op: 'trim_clip'; clip_id: string; source_in: number; source_out: number }
+  | { op: 'set_canvas'; aspect_ratio: string; fit: string; resolution: string };
+
+/** Media lengths in frames, so a trim never reaches past the end of a video. */
+export type MediaFrames = Readonly<Record<string, number | undefined>>;
+
+export const RATE = { num: 24, den: 1 } as const;
+export const RATIOS = ['16:9', '9:16', '1:1', '4:3', '3:4', '21:9'] as const;
+export const RESOLUTIONS = ['480p', '720p', '1080p'] as const;
+
+export function emptySequence(aspect_ratio = '16:9', resolution = '720p'): Sequence {
+  return { version: 2, rate: { ...RATE }, canvas: { aspect_ratio, fit: 'cover', resolution }, primary: [], lanes: [] };
+}
+
+export function newClip(id: string, media_id: string, source_in: number, source_out: number, story_shot = ''): Clip {
+  return { id, takes: [{ media_id, source_in, source_out }], active: 0, mute: false, gain_db: 0, story_shot };
+}
+
+function indexOf(seq: Sequence, clipId: string) {
+  const index = seq.primary.findIndex((c) => c.id === clipId);
+  if (index < 0) throw new EditError('That clip is no longer on the timeline.');
+  return index;
+}
+
+function checkClip(clip: Clip, media: MediaFrames) {
+  for (const take of clip.takes) {
+    if (!Number.isInteger(take.source_in) || !Number.isInteger(take.source_out)) throw new EditError('Clip times must be whole frames.');
+    if (take.source_in < 0 || take.source_out <= take.source_in) throw new EditError('A clip needs at least one frame.');
+    const length = media[take.media_id];
+    if (length !== undefined && take.source_out > length) throw new EditError('That runs past the end of the video.');
+  }
+  if (clip.active < 0 || clip.active >= clip.takes.length) throw new EditError('That take does not exist.');
+}
+
+export function apply(seq: Sequence, command: Command, media: MediaFrames = {}): Sequence {
+  const primary = [...seq.primary];
+  switch (command.op) {
+    case 'insert_clip': {
+      if (primary.some((c) => c.id === command.clip.id)) throw new EditError('That clip is already on the timeline.');
+      checkClip(command.clip, media);
+      const at = Math.max(0, Math.min(primary.length, command.index));
+      primary.splice(at, 0, command.clip);
+      return { ...seq, primary };
+    }
+    case 'remove_clip': {
+      primary.splice(indexOf(seq, command.clip_id), 1);
+      return { ...seq, primary };
+    }
+    case 'move_clip': {
+      const from = indexOf(seq, command.clip_id);
+      const to = Math.max(0, Math.min(primary.length - 1, command.index));
+      const [clip] = primary.splice(from, 1);
+      primary.splice(to, 0, clip!);
+      return { ...seq, primary };
+    }
+    case 'trim_clip': {
+      const index = indexOf(seq, command.clip_id);
+      const clip = primary[index]!;
+      const takes = clip.takes.map((t, i) => (i === clip.active ? { ...t, source_in: command.source_in, source_out: command.source_out } : t));
+      const next = { ...clip, takes };
+      checkClip(next, media);
+      primary[index] = next;
+      return { ...seq, primary };
+    }
+    case 'set_canvas': {
+      if (!(RATIOS as readonly string[]).includes(command.aspect_ratio)) throw new EditError(`${command.aspect_ratio} is not a supported shape.`);
+      if (!(RESOLUTIONS as readonly string[]).includes(command.resolution)) throw new EditError(`${command.resolution} is not a supported size.`);
+      if (command.fit !== 'cover' && command.fit !== 'contain') throw new EditError('Fit must be cover or contain.');
+      return { ...seq, canvas: { aspect_ratio: command.aspect_ratio, fit: command.fit, resolution: command.resolution } };
+    }
+  }
+}
+
+export function applyAll(seq: Sequence, commands: readonly Command[], media: MediaFrames = {}): Sequence {
+  return commands.reduce((s, c) => apply(s, c, media), seq);
+}
+
+export type Placement = { mode: 'append' | 'after' | 'before'; clip_id: string };
+
+/**
+ * Commands that put a finished video on the timeline. An extension shares
+ * its joining frame with the clip it grew from, so that frame is dropped:
+ * the head of an "after" video, the tail of a "before" one. A first clip
+ * sets the canvas to the video's shape. A missing target appends.
+ */
+export function placementCommands(seq: Sequence, place: Placement, clip: Clip, canvas?: { aspect_ratio: string; resolution: string }): Command[] {
+  const commands: Command[] = [];
+  if (!seq.primary.length && canvas) {
+    commands.push({ op: 'set_canvas', aspect_ratio: canvas.aspect_ratio, fit: 'cover', resolution: canvas.resolution });
+  }
+  const target = seq.primary.findIndex((c) => c.id === place.clip_id);
+  const take = clip.takes[0]!;
+  const room = take.source_out - take.source_in > 1;
+  if (place.mode === 'after' && target >= 0) {
+    const placed = room ? { ...clip, takes: [{ ...take, source_in: take.source_in + 1 }] } : clip;
+    commands.push({ op: 'insert_clip', clip: placed, index: target + 1 });
+  } else if (place.mode === 'before' && target >= 0) {
+    const placed = room ? { ...clip, takes: [{ ...take, source_out: take.source_out - 1 }] } : clip;
+    commands.push({ op: 'insert_clip', clip: placed, index: target });
+  } else {
+    commands.push({ op: 'insert_clip', clip, index: seq.primary.length });
+  }
+  return commands;
+}

@@ -1,4 +1,4 @@
-import type { Clip, FilmItem, ProjectDetail, Sequence } from '../api/schema.ts';
+import type { Clip, FilmItem, Sequence } from '../api/schema.ts';
 
 /**
  * Timeline arithmetic, kept pure so it is tested without React
@@ -58,28 +58,17 @@ export function span(clip: Clip, rate: Rate) {
   return { video_id: take.media_id, start: toSeconds(take.source_in, rate), end: toSeconds(take.source_out, rate) };
 }
 
-/** Planned shots in screening order, each with the prompt the crew wrote for it. */
-export function plannedShots(detail: ProjectDetail) {
-  const shots = detail.project.scenes.flatMap((scene) => scene.shots);
-  const plan = detail.project.render_plan;
-  const byId = new Map(shots.map((shot) => [shot.id, shot]));
-  const order = (plan?.order ?? []).filter((id) => byId.has(id));
-  const ids = order.length ? order : shots.map((shot) => shot.id);
-  const prompts = new Map((plan?.intents ?? []).map((intent) => [intent.shot_id, intent.description]));
-  return ids.map((id) => ({ id, prompt: (prompts.get(id) || byId.get(id)?.description || '').trim() }));
-}
-
 const RUNNING = new Set(['queued', 'submitting', 'running', 'waiting', 'uncertain']);
 
 export type Job = { item: FilmItem; state: 'running' | 'failed' };
 
 /**
- * Generations the app asked the server to place that are not on the
+ * Generations waiting to be placed that are not on the
  * timeline yet: still running, or failed and not yet dismissed.
  */
 export function pendingJobs(items: readonly FilmItem[], dismissed: ReadonlySet<string>): Job[] {
   return items
-    .filter((item) => item.kind === 'video' && item.place && !item.placed_clip_id && !dismissed.has(item.id))
+    .filter((item) => item.kind === 'video' && item.place && !item.placed_clip_id && !item.dismissed && !dismissed.has(item.id))
     .flatMap((item): Job[] => {
       if (RUNNING.has(item.status)) return [{ item, state: 'running' }];
       if (item.status === 'failed' || item.place_error) return [{ item, state: 'failed' }];

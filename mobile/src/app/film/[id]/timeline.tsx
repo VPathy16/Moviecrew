@@ -8,7 +8,6 @@ import {
   Pause,
   Play,
   Scissors,
-  Share,
   Sparkles,
   Trash2,
   Undo2,
@@ -18,8 +17,7 @@ import { useMemo, useState } from 'react';
 import { ActivityIndicator, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { ApiError, ConflictError } from '@/api/client';
-import { useEdit, useFilmItems, useProject, useSequence, useUndo } from '@/api/timeline';
+import { useEdit, useFilm, useFilmItems, useSequence, useUndo } from '@/api/timeline';
 import { Button } from '@/components/Button';
 import { IconButton } from '@/components/IconButton';
 import { Text } from '@/components/Text';
@@ -27,7 +25,8 @@ import { ClipStrip } from '@/components/timeline/ClipStrip';
 import { Preview } from '@/components/timeline/Preview';
 import { ToolButton } from '@/components/timeline/ToolButton';
 import { color, gutter, radius, space } from '@/design/tokens';
-import { clipStarts, pendingJobs, plannedShots, timecode, toSeconds } from '@/lib/timeline';
+import { dismissJob } from '@/local/jobs';
+import { clipStarts, pendingJobs, timecode, toSeconds } from '@/lib/timeline';
 
 const PX_PER_SECOND = 56;
 
@@ -36,7 +35,7 @@ export default function Timeline() {
   const insets = useSafeAreaInsets();
   const sequence = useSequence(id);
   const items = useFilmItems(id);
-  const project = useProject(id);
+  const film = useFilm(id);
   const edit = useEdit(id);
   const undo = useUndo(id);
 
@@ -60,10 +59,10 @@ export default function Timeline() {
   const run = (commands: Parameters<typeof edit.mutate>[0]['commands'], label: string, after?: () => void) => {
     setNotice(null);
     edit.mutate(
-      { commands, label },
+      { commands, label, base: sequence.data },
       {
         onSuccess: after,
-        onError: (e) => setNotice(e instanceof ConflictError ? e.message : e instanceof ApiError ? e.message : 'Couldn’t save that change.'),
+        onError: (e) => setNotice(e.message || 'Couldn’t save that change.'),
       },
     );
   };
@@ -82,14 +81,12 @@ export default function Timeline() {
     );
   }
 
-  const firstShot = project.data ? plannedShots(project.data)[0] : undefined;
-
   return (
     <View style={[styles.root, { paddingTop: insets.top + space.sm }]}>
       <View style={styles.header}>
         <IconButton icon={ChevronLeft} label="Back" onPress={() => router.back()} />
         <Text variant="headline" numberOfLines={1} style={styles.title}>
-          {project.data?.project.title || 'Timeline'}
+          {film.data?.title || 'Timeline'}
         </Text>
         <IconButton
           icon={Undo2}
@@ -97,18 +94,10 @@ export default function Timeline() {
           disabled={(sequence.data?.revision ?? 0) < 2 || undo.isPending}
           onPress={() => undo.mutate(undefined, { onError: () => setNotice('Nothing to undo.') })}
         />
-        <IconButton
-          icon={Share}
-          label="Export film"
-          variant="accent"
-          disabled={!primary.length}
-          onPress={() => router.push({ pathname: '/film/[id]/export', params: { id } })}
-        />
       </View>
 
       <View style={styles.stage}>
         <Preview
-          film={id}
           sequence={seq}
           frame={frame}
           playing={playing}
@@ -138,7 +127,7 @@ export default function Timeline() {
 
       {primary.length || jobs.length ? (
         <ClipStrip
-          film={id}
+          rate={rate}
           primary={primary}
           jobs={jobs}
           pxPerFrame={(PX_PER_SECOND * rate.den) / rate.num}
@@ -158,7 +147,7 @@ export default function Timeline() {
             Opening shot
           </Text>
           <Text variant="body" tone="secondary" numberOfLines={4}>
-            {firstShot?.prompt || 'Describe the first moment of your film.'}
+            {film.data?.logline || 'Describe the first moment of your film.'}
           </Text>
           <Button title="Generate opening shot" icon={Sparkles} onPress={() => openGenerate('first')} />
         </View>
@@ -174,7 +163,10 @@ export default function Timeline() {
             variant="plain"
             label="Dismiss"
             onPress={() => {
-              if (!notice && failed) setDismissed(new Set([...dismissed, failed.item.id]));
+              if (!notice && failed) {
+                setDismissed(new Set([...dismissed, failed.item.id]));
+                void dismissJob(id, failed.item.id);
+              }
               setNotice(null);
             }}
           />
