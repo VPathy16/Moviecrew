@@ -1,7 +1,7 @@
 import { AppState } from 'react-native';
 
 import type { FilmItem } from '@/api/schema';
-import { newClip, type Placement } from '@/lib/sequence';
+import { canvasResolution, newClip, type Placement } from '@/lib/sequence';
 import { toFrames } from '@/lib/timeline';
 import type { VideoJobRequest } from '@/lib/videoJobs';
 import { downloadHeaders, pollVideo, submitVideo } from '@/providers/openrouter';
@@ -112,7 +112,7 @@ async function finish(film: string, job: Job, url: string, cost: number | null) 
     film,
     newClip(clipId, job.id, 0, frames, job.request.shot_id ?? ''),
     job.request.place,
-    { aspect_ratio: job.request.aspect_ratio, resolution: job.request.resolution },
+    { aspect_ratio: job.request.aspect_ratio, resolution: canvasResolution(job.request.resolution) },
     { [job.id]: { frames, duration_s: seconds } },
   );
   await saveJob(film, { ...job, status: 'complete', placed_clip_id: clipId, duration_s: seconds, cost });

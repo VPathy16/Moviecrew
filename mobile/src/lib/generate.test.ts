@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { capableModels, defaultDuration, defaultModel, durationsFor, orderModels, pickRatio, pickResolution } from './generate.ts';
+import { capableModels, defaultDuration, defaultModel, durationsFor, orderModels, pickRatio, pickResolution, sortResolutions } from './generate.ts';
 
 const model = (id: string, extra: object = {}) => ({
   id, name: id, duration_max: 10, durations: [], ratios: ['16:9', '9:16'], resolutions: ['480p', '720p', '1080p'], audio: false,
@@ -46,4 +46,8 @@ test('the film’s model leads the list, then the tiers, then the rest by name',
   const m = (id: string, name: string) => ({ id, name }) as never;
   const ordered = orderModels([m('z', 'Zeta'), m('a', 'Alpha'), m('t2', 'Tier two'), m('t1', 'Tier one')], ['t1', 't2']);
   assert.deepEqual(ordered.map((x: { id: string }) => x.id), ['t1', 't2', 'a', 'z']);
+});
+
+test('resolutions run from least to most sharp', () => {
+  assert.deepEqual(sortResolutions(['1080p', '4K', '480p', '720p', '1080p']), ['480p', '720p', '1080p', '4K']);
 });

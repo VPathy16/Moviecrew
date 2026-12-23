@@ -29,6 +29,13 @@ export const RATE = { num: 24, den: 1 } as const;
 export const RATIOS = ['16:9', '9:16', '1:1', '4:3', '3:4', '21:9'] as const;
 export const RESOLUTIONS = ['480p', '720p', '1080p'] as const;
 
+/** The timeline size for a shot's resolution: anything sharper than 1080p edits on a 1080p canvas. */
+export function canvasResolution(resolution: string) {
+  if ((RESOLUTIONS as readonly string[]).includes(resolution)) return resolution;
+  const lines = /4k/i.test(resolution) ? 2160 : Number.parseInt(resolution, 10);
+  return Number.isFinite(lines) && lines < 720 ? '480p' : '1080p';
+}
+
 export function emptySequence(aspect_ratio = '16:9', resolution = '720p'): Sequence {
   return { version: 2, rate: { ...RATE }, canvas: { aspect_ratio, fit: 'cover', resolution }, primary: [], lanes: [] };
 }

@@ -42,6 +42,12 @@ export function pickResolution(model: VideoModel, preferred?: string) {
   return model.resolutions.includes('720p') ? '720p' : (model.resolutions[0] ?? '720p');
 }
 
+/** Sharpness order, lowest first: 480p, 720p, 1080p, 1440p, then 4K. */
+export function sortResolutions(resolutions: readonly string[]) {
+  const lines = (r: string) => (/^(4k|2160p)$/i.test(r) ? 2160 : Number.parseInt(r, 10) || 0);
+  return [...new Set(resolutions)].sort((a, b) => lines(a) - lines(b));
+}
+
 export function pickRatio(model: VideoModel, wanted: string) {
   return model.ratios.includes(wanted) ? wanted : null;
 }

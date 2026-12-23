@@ -19,7 +19,8 @@ import { color, font, gutter, radius, space } from '@/design/tokens';
 import type { ShotRequest } from '@/local/jobs';
 import { openRouterKey } from '@/local/keys';
 import { asDataUrl, grabFrame, mediaUri, saveDataUrl } from '@/local/media';
-import { capableModels, defaultDuration, defaultModel, durationsFor, orderModels, pickRatio, pickResolution, type GenerateMode } from '@/lib/generate';
+import { capableModels, defaultDuration, defaultModel, durationsFor, orderModels, pickRatio, pickResolution, sortResolutions, type GenerateMode } from '@/lib/generate';
+import { useDrafts } from '@/state/drafts';
 import { usd } from '@/lib/pricing';
 import { activeTake, toSeconds } from '@/lib/timeline';
 import { shotPrice } from '@/lib/videoModels';
@@ -54,7 +55,13 @@ export default function Generate() {
   const [edgeError, setEdgeError] = useState<string | null>(null);
   const [lead, setLead] = useState<string | null>(null);
   const [drawing, setDrawing] = useState(false);
-  const [draft, setPrompt] = useState<string | null>(null);
+  // What the person types is kept until the shot starts, even if they close the sheet.
+  const draftKey = `shot:${id}:${mode}:${clipId ?? ''}`;
+  const draft = useDrafts((d) => d.texts[draftKey]) ?? null;
+  const setDraft = useDrafts((d) => d.set);
+  const clearDraft = useDrafts((d) => d.clear);
+  const setPrompt = (text: string) => setDraft(draftKey, text);
+  const [resolutionChoice, setResolution] = useState<string | null>(null);
   const [modelId, setModelId] = useState<string | null>(null);
   const [secondsChoice, setSeconds] = useState<number | null>(null);
   const [audioChoice, setAudio] = useState<boolean | null>(null);
@@ -94,9 +101,14 @@ export default function Generate() {
 
   const wantedRatio = state?.sequence.primary.length ? state.sequence.canvas.aspect_ratio : (film.data?.aspect_ratio ?? '16:9');
   const ratio = model ? pickRatio(model, wantedRatio) : null;
-  const resolution = model ? pickResolution(model, state?.sequence.primary.length ? state.sequence.canvas.resolution : tier?.resolution) : '720p';
+  const resolutions = model ? sortResolutions(model.resolutions) : [];
+  const resolution = model
+    ? resolutionChoice && model.resolutions.includes(resolutionChoice)
+      ? resolutionChoice
+      : pickResolution(model, state?.sequence.primary.length ? state.sequence.canvas.resolution : tier?.resolution)
+    : '720p';
 
-  const request: ShotRequest | null = useMemo(() => {
+  const request: ShotRequest | null = (() => {
     if (!model || !seconds || !ratio || !prompt.trim()) return null;
     const common = { id: requestId, prompt: prompt.trim(), model: model.id, duration_s: seconds, aspect_ratio: ratio, resolution, audio };
     if (mode === 'first') return { ...common, place: { mode: 'append', clip_id: '' } };
@@ -107,7 +119,7 @@ export default function Generate() {
     }
     if (!lead) return null;
     return { ...common, first_frame: lead, last_frame: edge, place: { mode: 'before', clip_id: clipId } };
-  }, [audio, clipId, edge, lead, mode, model, prompt, ratio, requestId, resolution, seconds]);
+  })();
 
   // Price before anything is paid, from OpenRouter's published rates.
   const entry = models.data?.entries.find((e) => e.id === model?.id);
@@ -131,7 +143,10 @@ export default function Generate() {
     if (!request) return;
     setError(null);
     start.mutate(request, {
-      onSuccess: () => router.back(),
+      onSuccess: () => {
+        clearDraft(draftKey);
+        router.back();
+      },
       onError: (e) => setError(e.message || 'Couldn’t start this shot.'),
     });
   };
@@ -197,6 +212,11 @@ export default function Generate() {
                 onChange={setSeconds}
               />
             </Field>
+            {resolutions.length > 1 ? (
+              <Field label="Resolution">
+                <ChoiceRow label="Resolution" options={resolutions.map((r) => ({ value: r, label: r }))} value={resolution} onChange={setResolution} />
+              </Field>
+            ) : null}
             {model.audio && !model.audio_always ? (
               <View style={styles.switchRow}>
                 <View style={{ flex: 1 }}>

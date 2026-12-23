@@ -15,6 +15,8 @@ import { timelineKeys } from '@/api/timeline';
 import { onFilmChange } from '@/local/films';
 import { startRunner } from '@/local/jobs';
 import { loadKeys, useKeys } from '@/local/keys';
+import { loadDrafts } from '@/state/drafts';
+import { loadNewFilm } from '@/state/newFilm';
 
 void SplashScreen.preventAutoHideAsync();
 
@@ -45,6 +47,8 @@ export default function RootLayout() {
   const keysLoaded = useKeys((s) => s.loaded);
   useEffect(() => {
     void loadKeys();
+    void loadDrafts();
+    void loadNewFilm();
   }, []);
   useEffect(() => bridge(queryClient), [queryClient]);
   // Shots started before the app last closed are collected once the keys are in.

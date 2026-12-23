@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { apply, applyAll, EditError, emptySequence, newClip, placementCommands } from './sequence.ts';
+import { apply, applyAll, canvasResolution, EditError, emptySequence, newClip, placementCommands } from './sequence.ts';
 
 const three = () =>
   applyAll(emptySequence(), [
@@ -54,4 +54,11 @@ test('the first clip sets the canvas to its shape', () => {
   const placed = applyAll(s, placementCommands(s, { mode: 'append', clip_id: '' }, newClip('n', 'm', 0, 24), { aspect_ratio: '9:16', resolution: '1080p' }));
   assert.equal(placed.canvas.aspect_ratio, '9:16');
   assert.equal(placed.primary.length, 1);
+});
+
+test('shots sharper than 1080p edit on a 1080p canvas', () => {
+  assert.equal(canvasResolution('720p'), '720p');
+  assert.equal(canvasResolution('4K'), '1080p');
+  assert.equal(canvasResolution('1440p'), '1080p');
+  assert.equal(canvasResolution('360p'), '480p');
 });
