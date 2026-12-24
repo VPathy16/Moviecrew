@@ -15,6 +15,8 @@ export const color = {
   hairline: 'rgba(255,255,255,0.08)',
   hairlineStrong: 'rgba(255,255,255,0.16)',
   scrim: 'rgba(11,11,13,0.72)',
+  /** Bars that float over scrolling content; Android draws no blur behind them. */
+  bar: 'rgba(11,11,13,0.95)',
 
   text: '#F4F4F6',
   textSecondary: '#A3A3AD',

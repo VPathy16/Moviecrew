@@ -124,7 +124,7 @@ const spoken = (language: string) => (language === SILENT ? 'There is no dialogu
 const LISTED = { person: 'characters', place: 'locations', object: 'objects' };
 
 const castLines = (cast: readonly Given[]) =>
-  cast.length ? ['Already cast:', ...cast.map((c) => `- in ${LISTED[c.kind]}: ${c.ref}: ${c.name}. ${c.look || 'No description.'}`)] : [];
+  cast.length ? ['Already cast:', ...cast.map((c) => `- in ${LISTED[c.kind]}: ${c.ref}: ${c.name || 'No name yet, choose one'}. ${c.look || 'No description.'}`)] : [];
 
 export function outlineRequest(film: FilmBrief) {
   const user = [

@@ -95,7 +95,7 @@ const styles = StyleSheet.create({
     bottom: 0,
     paddingHorizontal: gutter,
     paddingTop: space.lg,
-    backgroundColor: color.scrim,
+    backgroundColor: color.bar,
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: color.hairline,
   },

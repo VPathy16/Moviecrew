@@ -64,7 +64,7 @@ export function ItemEditor({ item, style }: { item: LibraryItem; style?: string 
         <Action icon={Images} label="Gallery" busy={busy === 'gallery'} disabled={!idle} onPress={() => void bring('gallery')} />
         <Action
           icon={Paintbrush}
-          label={`${item.picture ? 'Redraw' : 'Draw'} · ${usd(PICTURE_USD)}`}
+          label={`Draw · ${usd(PICTURE_USD)}`}
           hint={item.picture ? 'Draws a new picture from this one and the words below' : 'Draws a picture from the words below'}
           disabled={!idle || !known}
           onPress={() => {

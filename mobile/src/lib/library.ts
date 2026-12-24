@@ -28,8 +28,8 @@ export const KINDS: { value: Kind; label: string; one: string }[] = [
   { value: 'object', label: 'Objects', one: 'an object' },
 ];
 
-/** The word for an entry nobody has named yet. */
-export const nameOf = (item: Pick<LibraryItem, 'name' | 'kind'>) => item.name.trim() || `Unnamed ${item.kind}`;
+/** The entry's name on screen. */
+export const nameOf = (item: Pick<LibraryItem, 'name'>) => item.name.trim() || 'No name';
 
 /* ---- drawing one ----------------------------------------------------------- */
 
@@ -68,7 +68,7 @@ export function drawPrompt(item: Pick<LibraryItem, 'kind' | 'name' | 'look'>, { 
 /** Which library entry plays each part: the story's own id for the part, then the entry's id. */
 export type Cast = Record<string, string>;
 
-/** An entry as Claude and the video prompt know it. */
+/** An entry as Claude and the video prompt know it. The name is empty until someone chooses one. */
 export type Given = { ref: string; kind: Kind; name: string; look: string };
 
 /** A short plain id from a name, such as "tea_stall", that no other part uses. */
@@ -96,7 +96,7 @@ export function castItems(cast: Cast | undefined, library: readonly LibraryItem[
 }
 
 export const givenFrom = (cast: Cast | undefined, library: readonly LibraryItem[]): Given[] =>
-  castItems(cast, library).map(({ ref, item }) => ({ ref, kind: item.kind, name: nameOf(item), look: item.look.trim() }));
+  castItems(cast, library).map(({ ref, item }) => ({ ref, kind: item.kind, name: item.name.trim(), look: item.look.trim() }));
 
 /* ---- sending pictures with a shot --------------------------------------------- */
 
@@ -138,8 +138,8 @@ export function named<T extends Pick<LibraryItem, 'name'>>(words: string, items:
 /** Tells the model which picture is whom. The pictures go in the same order. */
 export function withReferences(prompt: string, pictures: readonly { name: string; kind: Kind }[]) {
   if (!pictures.length) return prompt;
-  const what = { person: '', place: 'the place, ', object: 'the object ' };
-  const list = pictures.map((p, i) => `image ${i + 1} is ${what[p.kind]}${p.name.trim()}`).join('; ');
+  const what = { person: '', place: 'the place, ', object: 'the object, ' };
+  const list = pictures.map((p, i) => `image ${i + 1} is ${what[p.kind]}${p.name.trim() || `the ${p.kind} it shows`}`).join('; ');
   const people = pictures.some((p) => p.kind === 'person');
   return [
     prompt,

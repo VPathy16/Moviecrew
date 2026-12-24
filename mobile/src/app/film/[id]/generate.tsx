@@ -136,7 +136,7 @@ export default function Generate() {
   // A part may have another name in this film than in the library.
   const partName = (item: LibraryItem) => {
     const ref = cast.find((c) => c.item.id === item.id)?.ref;
-    return (story.data && storyParts(story.data).find((p) => p.ref === ref)?.name) || nameOf(item);
+    return (story.data && storyParts(story.data).find((p) => p.ref === ref)?.name) || item.name.trim();
   };
   const toggleCast = (item: LibraryItem) => {
     if (chosenIds.includes(item.id)) setCastChoice(chosenIds.filter((x) => x !== item.id));
@@ -257,6 +257,19 @@ export default function Generate() {
           </View>
         ) : null}
 
+        {job === 'first' && (offered.length || uncast.length) ? (
+          <Field label="Keep to these pictures" aside={chosen.length ? `${chosen.length} of ${MAX_REFERENCES}` : undefined}>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.cast} keyboardShouldPersistTaps="handled">
+              {uncast.map((p) => (
+                <LibraryTile key={p.ref} kind={p.kind} name={p.name} item={null} hint="Add a picture" onPress={() => openPart(p)} />
+              ))}
+              {offered.map((x) => (
+                <LibraryTile key={x.id} kind={x.kind} name={partName(x) || nameOf(x)} item={x} selected={chosenIds.includes(x.id)} disabled={!chosenIds.includes(x.id) && chosen.length >= MAX_REFERENCES} onPress={() => toggleCast(x)} />
+              ))}
+            </ScrollView>
+          </Field>
+        ) : null}
+
         <Field label="What happens">
           <TextInput
             value={prompt}
@@ -270,19 +283,6 @@ export default function Generate() {
             style={styles.input}
           />
         </Field>
-
-        {job === 'first' && (offered.length || uncast.length) ? (
-          <Field label="Keep to these pictures" aside={chosen.length ? `${chosen.length} of ${MAX_REFERENCES}` : undefined}>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.cast} keyboardShouldPersistTaps="handled">
-              {uncast.map((p) => (
-                <LibraryTile key={p.ref} kind={p.kind} name={p.name} item={null} hint="Add a picture" onPress={() => openPart(p)} />
-              ))}
-              {offered.map((x) => (
-                <LibraryTile key={x.id} kind={x.kind} name={partName(x)} item={x} selected={chosenIds.includes(x.id)} disabled={!chosenIds.includes(x.id) && chosen.length >= MAX_REFERENCES} onPress={() => toggleCast(x)} />
-              ))}
-            </ScrollView>
-          </Field>
-        ) : null}
 
         {noModels ? (
           <Text variant="body" tone="secondary">

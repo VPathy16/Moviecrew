@@ -19,7 +19,7 @@ test('an entry removed from the library leaves its part uncast', () => {
   const cast = { meera: 'a', stall: 'gone' };
   assert.deepEqual(castItems(cast, [item('a', 'Meera')]).map((x) => x.ref), ['meera']);
   assert.deepEqual(castItems(undefined, []), []);
-  assert.deepEqual(givenFrom({ x: 'a' }, [item('a', ' ', { look: ' tall ' })]), [{ ref: 'x', kind: 'person', name: 'Unnamed person', look: 'tall' }]);
+  assert.deepEqual(givenFrom({ x: 'a' }, [item('a', ' ', { look: ' tall ' })]), [{ ref: 'x', kind: 'person', name: '', look: 'tall' }]);
 });
 
 test('names are found as whole words in any script', () => {
