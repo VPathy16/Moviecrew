@@ -4,8 +4,10 @@ import type { z } from 'zod';
 import { create } from 'zustand';
 
 import type { Catalogue } from '@/api/schema';
-import { outlineRequest, outlineSchema, shotListSchema, shotsRequest, storyFrom, withShot, withShots, type FilmBrief, type Story } from '@/lib/story';
+import { givenFrom } from '@/lib/library';
+import { outlineRequest, outlineSchema, shotListSchema, shotsRequest, storyFrom, upToDate, withShot, withShots, type FilmBrief, type Story } from '@/lib/story';
 import { askClaude, type Ask } from '@/providers/anthropic';
+import { useLibrary } from '@/state/library';
 
 import { getFilm, notify, serial, updateFilm, type Film } from './films';
 import { useKeys } from './keys';
@@ -29,7 +31,10 @@ const docKey = (film: string) => `story-${film}`;
 const AWAKE = 'story';
 let abort: AbortController | null = null;
 
-export const getStory = (film: string) => readDoc<Story>(docKey(film));
+export async function getStory(film: string) {
+  const story = await readDoc<Story>(docKey(film));
+  return story && upToDate(story);
+}
 
 function change(film: string, edit: (story: Story | null) => Story) {
   return serial(docKey(film), async () => {
@@ -46,7 +51,7 @@ export function briefOf(film: Film, catalogue: Catalogue): FilmBrief {
   const format = catalogue.formats.find((f) => f.id === film.format);
   const director = catalogue.director_styles.find((d) => d.id === film.director);
   if (!genre || !format || !director) throw new Error('This film’s genre, format or director is no longer in the app.');
-  return { logline: film.logline, language: film.language, minutes: film.minutes, aspect_ratio: film.aspect_ratio, genre, format, director };
+  return { logline: film.logline, language: film.language, minutes: film.minutes, aspect_ratio: film.aspect_ratio, genre, format, director, cast: givenFrom(film.cast, useLibrary.getState().items) };
 }
 
 async function run(film: string, work: (key: string, signal: AbortSignal) => Promise<void>) {

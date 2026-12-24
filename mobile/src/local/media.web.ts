@@ -99,14 +99,14 @@ export async function uploadVideo(): Promise<number> {
   throw new Error('Sending a recording works in the phone app.');
 }
 
-const people = new Map<string, string>();
+const pictures = new Map<string, string>();
 
-export const personUri = (id: string) => people.get(id) ?? '';
+export const pictureUri = (id: string) => pictures.get(id) ?? '';
 
-export async function keepPerson(id: string, uri: string) {
-  people.set(id, uri);
+export async function keepPicture(id: string, uri: string) {
+  pictures.set(id, uri);
 }
 
-export function removePerson(id: string) {
-  people.delete(id);
+export function removePicture(id: string) {
+  pictures.delete(id);
 }

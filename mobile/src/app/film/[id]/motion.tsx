@@ -22,8 +22,9 @@ import { TrimTrack } from '@/components/timeline/TrimTrack';
 import { color, font, gutter, radius, space } from '@/design/tokens';
 import type { ShotRequest } from '@/local/jobs';
 import { useKeys } from '@/local/keys';
-import { mediaUri, personUri } from '@/local/media';
-import { bringMovement, rescueMovement, shotLink, type From } from '@/local/motion';
+import { mediaUri, pictureUri } from '@/local/media';
+import { bringMovement, rescueMovement, shotLink } from '@/local/motion';
+import type { From } from '@/local/pick';
 import { useTile } from '@/local/useTile';
 import { pickRatio, pickResolution, sortResolutions } from '@/lib/generate';
 import { MOTION_MAX, MOTION_MIN, motionModels, motionPrompt, motionSeconds, takesInline } from '@/lib/motion';
@@ -31,6 +32,7 @@ import { usd } from '@/lib/pricing';
 import { activeTake, toFrames, toSeconds } from '@/lib/timeline';
 import type { Range } from '@/lib/trim';
 import { shotPrice } from '@/lib/videoModels';
+import { useLibrary } from '@/state/library';
 import { changeSetup, MOVEMENT_RATE, setupOf, useMotion, type Movement } from '@/state/motion';
 
 /** Copy a movement: a video shows it, a photo shows who performs it, and the new shot lands on the timeline. */
@@ -43,6 +45,7 @@ export default function Motion() {
   const catalogue = useCatalogue().data;
   const start = useStartShot(id);
   const { movement, performer, words } = useMotion((s) => setupOf(s, id));
+  const picture = useLibrary((s) => s.items.find((x) => x.id === performer)?.picture);
 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -87,7 +90,7 @@ export default function Motion() {
   const cost = model && length && ratio ? shotPrice(entry, { seconds: length, resolution, ratio, audio, inputSeconds: seconds }) : null;
 
   const request: ShotRequest | null =
-    model && length && ratio && movement && performer
+    model && length && ratio && movement && picture
       ? {
           id: requestId,
           prompt: motionPrompt(words),
@@ -96,7 +99,7 @@ export default function Motion() {
           aspect_ratio: ratio,
           resolution,
           audio,
-          reference: personUri(performer),
+          reference: pictureUri(picture),
           motion: hosted
             ? { url: hosted }
             : {

@@ -8,6 +8,7 @@ export default function NewFilmLayout() {
       <Stack.Screen name="index" />
       <Stack.Screen name="format" />
       <Stack.Screen name="director" />
+      <Stack.Screen name="cast" />
       <Stack.Screen name="story" />
       <Stack.Screen name="review" />
     </Stack>

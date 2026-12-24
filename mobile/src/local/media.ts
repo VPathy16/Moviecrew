@@ -13,7 +13,7 @@ import { exportFilm, frameAt } from '../../modules/film-video';
  */
 
 const videos = new Directory(Paths.document, 'moviecrew', 'media');
-const people = new Directory(Paths.document, 'moviecrew', 'people');
+const pictures = new Directory(Paths.document, 'moviecrew', 'people');
 const frames = new Directory(Paths.cache, 'moviecrew-frames');
 
 const ensure = (dir: Directory) => {
@@ -63,22 +63,22 @@ export function uploadVideo(mediaId: string, part: Part | null, url: string) {
   return part ? withMovement(mediaId, part, send) : send(new File(videos, `${mediaId}.mp4`));
 }
 
-const PERSON_SIDE = 1280;
+const PICTURE_SIDE = 1280;
 
-export const personUri = (id: string) => new File(people, `${id}.jpg`).uri;
+export const pictureUri = (id: string) => new File(pictures, `${id}.jpg`).uri;
 
-/** Keep a photo of a performer, upright and small enough to send. */
-export async function keepPerson(id: string, uri: string) {
-  ensure(people);
+/** Keep a library picture, upright and small enough to send. */
+export async function keepPicture(id: string, uri: string) {
+  ensure(pictures);
   const photo = await ImageManipulator.manipulate(uri).renderAsync();
-  const side = photo.width >= photo.height ? { width: PERSON_SIDE } : { height: PERSON_SIDE };
-  const small = Math.max(photo.width, photo.height) > PERSON_SIDE ? await ImageManipulator.manipulate(photo).resize(side).renderAsync() : photo;
+  const side = photo.width >= photo.height ? { width: PICTURE_SIDE } : { height: PICTURE_SIDE };
+  const small = Math.max(photo.width, photo.height) > PICTURE_SIDE ? await ImageManipulator.manipulate(photo).resize(side).renderAsync() : photo;
   const saved = await small.saveAsync({ format: SaveFormat.JPEG, compress: 0.9 });
-  await new File(saved.uri).move(new File(people, `${id}.jpg`));
+  await new File(saved.uri).move(new File(pictures, `${id}.jpg`));
 }
 
-export function removePerson(id: string) {
-  const file = new File(people, `${id}.jpg`);
+export function removePicture(id: string) {
+  const file = new File(pictures, `${id}.jpg`);
   if (file.exists) file.delete();
 }
 

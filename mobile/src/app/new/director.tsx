@@ -64,7 +64,7 @@ export default function DirectorStep() {
       subtitle="A director style sets the look and pacing, and the quality tier you pay for."
       onClose={closeNewFilm}
       footer={
-        <Button title="Continue" trailingIcon={ArrowRight} disabled={!director} onPress={() => router.push('/new/story')} />
+        <Button title="Continue" trailingIcon={ArrowRight} disabled={!director} onPress={() => router.push('/new/cast')} />
       }
     >
       <View style={styles.sections} accessibilityRole="radiogroup">

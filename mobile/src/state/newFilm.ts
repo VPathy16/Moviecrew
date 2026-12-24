@@ -7,6 +7,8 @@ type NewFilm = {
   genre: string | null;
   format: string | null;
   director: string | null;
+  /** Library entries the story is written around. */
+  cast: string[];
   logline: string;
   minutes: number;
   language: string;
@@ -14,7 +16,7 @@ type NewFilm = {
   reset: () => void;
 };
 
-const empty = { genre: null, format: null, director: null, logline: '', minutes: 2, language: 'English' };
+const empty = { genre: null, format: null, director: null, cast: [] as string[], logline: '', minutes: 2, language: 'English' };
 
 export const useNewFilm = create<NewFilm>((set) => ({
   ...empty,

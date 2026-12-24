@@ -13,6 +13,8 @@ import { fetchJson, ProviderError } from './http';
 
 export const API = 'https://openrouter.ai/api/v1';
 export const IMAGE_MODEL = 'google/gemini-nano-banana-3';
+/** About what one 1K picture costs: $0.00003 for each of its 1,100 to 1,300 tokens. */
+export const PICTURE_USD = 0.04;
 
 const headers = (key: string) => ({
   Authorization: `Bearer ${key}`,
@@ -63,23 +65,21 @@ export async function videoLink(key: string, id: string) {
 /** Auth for downloading a finished video: OpenRouter's result URLs are unsigned. */
 export const downloadHeaders = (key: string, url: string) => (url.includes('openrouter.ai') ? { Authorization: `Bearer ${key}` } : undefined);
 
-/** One picture from words and a reference image, as a data: URL. */
-export async function drawPicture(key: string, prompt: string, reference: string, model = IMAGE_MODEL) {
-  const body = await fetchJson<{ choices?: { message?: { images?: { image_url?: { url?: string } }[]; content?: string } }[] }>(
-    `${API}/chat/completions`,
-    {
-      method: 'POST',
-      headers: headers(key),
-      timeoutMs: 180_000,
-      body: JSON.stringify({
-        model,
-        modalities: ['image', 'text'],
-        messages: [{ role: 'user', content: [{ type: 'text', text: prompt }, { type: 'image_url', image_url: { url: reference } }] }],
-      }),
-    },
-  );
-  const message = body.choices?.[0]?.message;
-  const url = message?.images?.[0]?.image_url?.url;
-  if (url) return url;
-  throw new ProviderError(message?.content ? `No picture came back: ${message.content.slice(0, 160)}` : 'No picture came back.', null);
+/** One picture from words and any reference images, as a data: URL. The studio's request (moviecrew/image_studio.py). */
+export async function drawPicture(key: string, prompt: string, references: readonly string[] = [], ratio?: string, model = IMAGE_MODEL) {
+  const body = await fetchJson<{ data?: { b64_json?: string; media_type?: string }[] }>(`${API}/images`, {
+    method: 'POST',
+    headers: headers(key),
+    timeoutMs: 180_000,
+    body: JSON.stringify({
+      model,
+      prompt,
+      resolution: '1K',
+      ...(ratio ? { aspect_ratio: ratio } : {}),
+      ...(references.length ? { input_references: references.map((url) => ({ type: 'image_url', image_url: { url } })) } : {}),
+    }),
+  });
+  const picture = body.data?.[0];
+  if (!picture?.b64_json) throw new ProviderError('No picture came back.', null);
+  return `data:${picture.media_type ?? (picture.b64_json.startsWith('/9j/') ? 'image/jpeg' : 'image/png')};base64,${picture.b64_json}`;
 }

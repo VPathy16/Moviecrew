@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
-  jsonSchema, landing, neighbour, outlineSchema, outlineRequest, plannedShots, shotListSchema, shotsRequest, startsFresh, storyFrom, videoPrompt, whereToMake,
+  dressed, jsonSchema, landing, neighbour, outlineSchema, outlineRequest, plannedShots, shotListSchema, shotsRequest, startsFresh, storyFrom, storyParts, upToDate, videoPrompt, whereToMake,
   withShot, withShots, type FilmBrief,
 } from './story.ts';
 
@@ -14,18 +14,19 @@ const ids = () => {
 const brief: FilmBrief = {
   logline: 'A tea seller finds a portal.', language: 'Tamil', minutes: 1, aspect_ratio: '16:9',
   genre: { label: 'Fantasy', writer: 'Wonder.' }, format: { id: 'short', label: 'Short film', tagline: 'A complete story' },
-  director: { label: 'Quiet Realism', look: 'Natural light.', pacing: 'Slow.' },
+  director: { label: 'Quiet Realism', look: 'Natural light.', pacing: 'Slow.' }, cast: [],
 };
 const outline = {
   title: ' The Portal ', look: 'Soft grain', characters: [{ id: 'meera', name: 'Meera', description: 'Sixty, green cotton sari' }],
   locations: [{ id: 'stall', name: 'Stall', description: 'A tin-roofed tea stall' }],
+  objects: [{ id: 'kettle', name: 'Kettle', description: 'A dented brass kettle' }],
   scenes: [
     { title: 'Rain', summary: 'Meera pours tea.', setting: 'Night, rain', location_id: 'stall', character_ids: ['meera', 'ghost'], seconds: 10.4 },
     { title: 'Light', summary: 'The wall opens.', setting: 'Night', location_id: 'stall', character_ids: ['meera'], seconds: 20 },
   ],
 };
 const shot = (summary: string, extra: object = {}) => ({
-  summary, prompt: `${summary} slowly`, character_ids: ['meera'], seconds: 6, line: '', speaker_id: '', sound: 'rain', continues: true, ending: 'Meera at the wall', ...extra,
+  summary, prompt: `${summary} slowly`, character_ids: ['meera'], object_ids: [] as string[], seconds: 6, line: '', speaker_id: '', sound: 'rain', continues: true, ending: 'Meera at the wall', ...extra,
 });
 const story = () => {
   const id = ids();
@@ -105,4 +106,24 @@ test('the video prompt stands on its own and quotes the line', () => {
   assert.match(videoPrompt(s, plannedShots(s)[0]!, 'Tamil'), /Nobody speaks\.$/);
   s = withShot(s, plannedShots(s)[1]!.shot.id, { line: '' });
   assert.match(videoPrompt(s, plannedShots(s)[1]!, 'Tamil'), /Nobody speaks\.$/);
+});
+
+test('the cast reaches Claude, and the library decides how they look', () => {
+  const cast = [{ ref: 'meera', kind: 'person' as const, name: 'Meera', look: '' }, { ref: 'kettle', kind: 'object' as const, name: 'Kettle', look: 'Blue enamel' }];
+  assert.match(outlineRequest({ ...brief, cast }).user, /Already cast:\n- in characters: meera: Meera\. No description\.\n- in objects: kettle: Kettle\. Blue enamel$/);
+  assert.ok(!outlineRequest(brief).user.includes('Already cast'));
+  let s = story();
+  s = { ...s, scenes: s.scenes.map((x) => ({ ...x, shots: x.shots!.map((y) => ({ ...y, object_ids: ['kettle'] })) })) };
+  const words = videoPrompt(dressed(s, cast), plannedShots(s)[0]!, 'Tamil');
+  assert.ok(!words.includes('sari'));
+  assert.match(words, /^Pours slowly\nKettle: Blue enamel\.\nA tin-roofed/);
+  assert.match(shotsRequest({ ...brief, cast }, s, s.scenes[0]!.id).user, /- kettle: Kettle\. Blue enamel/);
+});
+
+test('a planned shot names the parts it shows, and older stories still open', () => {
+  const s = story();
+  assert.deepEqual(storyParts(s, plannedShots(s)[0]!).map((p) => [p.ref, p.inShot]), [['meera', true], ['stall', true], ['kettle', false]]);
+  const { objects: _gone, ...old } = s;
+  assert.deepEqual(upToDate(old as typeof s).objects, []);
+  assert.deepEqual(upToDate(old as typeof s).scenes[0]!.shots![0]!.object_ids, []);
 });

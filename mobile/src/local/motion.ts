@@ -5,26 +5,14 @@ import { Image } from 'react-native';
 import { MOTION_MAX, MOTION_MIN, nearestRatio } from '@/lib/motion';
 import { toFrames } from '@/lib/timeline';
 import { videoLink } from '@/providers/openrouter';
-import { addPerformer, changeSetup, forgetPerformer, MOVEMENT_RATE, setupOf, useMotion } from '@/state/motion';
+import { changeSetup, MOVEMENT_RATE, setupOf, useMotion } from '@/state/motion';
 
 import { listJobs } from './jobs';
 import { openRouterKey } from './keys';
-import { grabFrame, importVideo, keepPerson, probeDuration, removeMedia, removePerson } from './media';
+import { grabFrame, importVideo, probeDuration, removeMedia } from './media';
+import { pick, type From } from './pick';
 
-/** Bringing movements and performers into the app from the camera and gallery. */
-
-export type From = 'camera' | 'gallery';
-
-async function pick(from: From, options: ImagePicker.ImagePickerOptions) {
-  if (from === 'camera' && !(await ImagePicker.requestCameraPermissionsAsync()).granted) {
-    throw new Error('Allow the camera for MovieCrew in your phone’s settings, then try again.');
-  }
-  const open = from === 'camera' ? ImagePicker.launchCameraAsync : ImagePicker.launchImageLibraryAsync;
-  const result = await open(options).catch(() => {
-    throw new Error(from === 'camera' ? 'Your camera didn’t open. Record it in your camera app, then choose it from the gallery.' : 'Your gallery didn’t open. Try again.');
-  });
-  return result.canceled ? null : (result.assets[0] ?? null);
-}
+/** Bringing movements into the app from the camera and gallery. */
 
 const pictureSize = (uri: string) =>
   new Promise<{ width: number; height: number }>((resolve, reject) => Image.getSize(uri, (width, height) => resolve({ width, height }), reject));
@@ -61,21 +49,6 @@ export async function rescueMovement(film: string) {
   const result = await ImagePicker.getPendingResultAsync().catch(() => null);
   const asset = result && 'assets' in result ? result.assets?.[0] : null;
   if (asset?.type === 'video') await adoptMovement(film, asset.uri);
-}
-
-/** Photograph or choose who performs it. */
-export async function bringPerformer(film: string, from: From) {
-  const asset = await pick(from, { mediaTypes: ['images'], quality: 1 });
-  if (!asset) return;
-  const id = Crypto.randomUUID();
-  await keepPerson(id, asset.uri);
-  addPerformer({ id, created: Date.now() });
-  changeSetup(film, { performer: id });
-}
-
-export function removePerformer(id: string) {
-  forgetPerformer(id);
-  removePerson(id);
 }
 
 /** A web address for a shot made in this film, while OpenRouter still holds it; null after that. */

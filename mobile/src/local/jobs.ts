@@ -1,6 +1,7 @@
 import { AppState } from 'react-native';
 
 import type { FilmItem } from '@/api/schema';
+import { withReferences, type Kind } from '@/lib/library';
 import { takesInline } from '@/lib/motion';
 import { canvasResolution, newClip, type Placement } from '@/lib/sequence';
 import { toFrames } from '@/lib/timeline';
@@ -35,6 +36,8 @@ export type ShotRequest = {
   first_frame?: string;
   last_frame?: string;
   reference?: string;
+  /** Library pictures to keep to, when no frame is pinned. */
+  cast?: { uri: string; name: string; kind: Kind }[];
   /** A video the model follows: already at a web address, or on the phone (all of it when `part` is null). */
   motion?: { url: string } | { media_id: string; part: { start: number; end: number; ratio: string } | null };
   task?: 'generate' | 'edit';
@@ -46,7 +49,7 @@ export type Job = FilmItem & {
   kind: 'video';
   status: 'submitting' | 'running' | 'complete' | 'failed';
   job_id?: string;
-  request: Omit<ShotRequest, 'first_frame' | 'last_frame' | 'reference' | 'motion'>;
+  request: Omit<ShotRequest, 'first_frame' | 'last_frame' | 'reference' | 'cast' | 'motion'>;
   cost?: number | null;
   /** The recording in the person's storage, deleted once the shot is done. */
   upload?: string;
@@ -74,7 +77,7 @@ export async function startShot(film: string, request: ShotRequest): Promise<Job
   const existing = (await listJobs(film)).find((j) => j.id === request.id);
   // A shot that was refused can be sent again; one that was accepted never is.
   if (existing && existing.status !== 'failed') return existing;
-  const { first_frame, last_frame, reference, motion, ...kept } = request;
+  const { first_frame, last_frame, reference, cast = [], motion, ...kept } = request;
   let job: Job = {
     id: request.id,
     kind: 'video',
@@ -92,14 +95,14 @@ export async function startShot(film: string, request: ShotRequest): Promise<Job
   try {
     const body: VideoJobRequest = {
       model: request.model,
-      prompt: request.prompt,
+      prompt: withReferences(request.prompt, cast),
       duration: request.duration_s,
       aspect_ratio: request.aspect_ratio,
       resolution: request.resolution,
       generate_audio: request.audio,
       first_frame: first_frame ? await asDataUrl(first_frame) : undefined,
       last_frame: last_frame ? await asDataUrl(last_frame) : undefined,
-      reference: reference ? await asDataUrl(reference) : undefined,
+      references: await Promise.all([...(reference ? [reference] : []), ...cast.map((c) => c.uri)].map(asDataUrl)),
       motion: motion && ('url' in motion ? motion.url : await sendMotion(motion, job.upload)),
       task: request.task,
     };

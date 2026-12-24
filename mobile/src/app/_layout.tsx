@@ -16,7 +16,8 @@ import { onFilmChange } from '@/local/films';
 import { startRunner } from '@/local/jobs';
 import { loadKeys, useKeys } from '@/local/keys';
 import { loadDrafts } from '@/state/drafts';
-import { loadMotion } from '@/state/motion';
+import { loadLibrary } from '@/state/library';
+import { earlierPerformers, loadMotion } from '@/state/motion';
 import { loadNewFilm } from '@/state/newFilm';
 
 void SplashScreen.preventAutoHideAsync();
@@ -51,7 +52,8 @@ export default function RootLayout() {
   useEffect(() => {
     void loadKeys();
     void loadDrafts();
-    void loadMotion();
+    // The library first: it takes over photos the motion setup used to keep.
+    void loadLibrary(earlierPerformers).then(loadMotion);
     void loadNewFilm();
   }, []);
   useEffect(() => bridge(queryClient), [queryClient]);
@@ -75,6 +77,11 @@ export default function RootLayout() {
             <Stack.Screen name="settings" options={{ presentation: 'modal', animation: 'slide_from_bottom' }} />
             <Stack.Screen name="new" options={{ presentation: 'fullScreenModal', animation: 'slide_from_bottom' }} />
             <Stack.Screen name="film/[id]" />
+            <Stack.Screen name="library" />
+            <Stack.Screen
+              name="library-item"
+              options={{ presentation: 'formSheet', sheetAllowedDetents: [0.92], sheetGrabberVisible: true, sheetCornerRadius: 24, contentStyle: { backgroundColor: color.bg } }}
+            />
           </Stack>
         </QueryClientProvider>
       </SafeAreaProvider>

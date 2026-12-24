@@ -8,8 +8,10 @@ import { IconButton } from '@/components/IconButton';
 import { StepScaffold } from '@/components/StepScaffold';
 import { Text } from '@/components/Text';
 import { color, radius, space } from '@/design/tokens';
+import { castFrom, nameOf } from '@/lib/library';
 import { closeNewFilm, STEP_COUNT, stepNumber } from '@/lib/newFilmFlow';
 import { filmCost, perSecond, rangeLabel, TAKES_PER_SECOND } from '@/lib/pricing';
+import { useLibrary } from '@/state/library';
 import { useNewFilm } from '@/state/newFilm';
 
 /** A working title: the logline's first clause, cut at a word near 40 characters. */
@@ -23,6 +25,8 @@ export default function ReviewStep() {
   const { data } = useCatalogue();
   const film = useNewFilm();
   const start = useCreateFilm();
+  const library = useLibrary((s) => s.items);
+  const cast = film.cast.flatMap((id) => library.find((x) => x.id === id) ?? []);
 
   const genre = data?.genres.find((g) => g.id === film.genre);
   const format = data?.formats.find((f) => f.id === film.format);
@@ -36,6 +40,7 @@ export default function ReviewStep() {
     { label: 'Genre', value: genre.label, edit: '/new' },
     { label: 'Format', value: `${format.label} · ${format.aspect_ratio}`, edit: '/new/format' },
     { label: 'Director', value: director.label, edit: '/new/director' },
+    { label: 'Cast', value: cast.map(nameOf).join(', ') || 'Invented with the story', edit: '/new/cast' },
     { label: 'Length', value: `${film.minutes} min · ${film.language}`, edit: '/new/story' },
   ];
 
@@ -51,6 +56,7 @@ export default function ReviewStep() {
         language: film.language,
         minutes: film.minutes,
         aspect_ratio: format.aspect_ratio,
+        cast: castFrom(cast),
       },
       {
         onSuccess: ({ id }) => {

@@ -13,16 +13,19 @@ import { timelineKeys, useFilm, useFilmItems, useStartShot, useStory, useVideoMo
 import { Button } from '@/components/Button';
 import { ChoiceRow } from '@/components/ChoiceRow';
 import { Field } from '@/components/Field';
+import { LibraryTile } from '@/components/LibraryTile';
 import { IconButton } from '@/components/IconButton';
 import { SheetHeader } from '@/components/SheetHeader';
 import { Text } from '@/components/Text';
 import { color, font, gutter, radius, space } from '@/design/tokens';
 import type { ShotRequest } from '@/local/jobs';
 import { openRouterKey } from '@/local/keys';
-import { asDataUrl, grabFrame, mediaUri, saveDataUrl } from '@/local/media';
+import { asDataUrl, grabFrame, mediaUri, pictureUri, saveDataUrl } from '@/local/media';
 import { capableModels, defaultDuration, defaultModel, durationsFor, orderModels, pickRatio, pickResolution, sortResolutions, type GenerateMode } from '@/lib/generate';
-import { neighbour, plannedShots, shotsInHand, startsFresh, videoPrompt } from '@/lib/story';
+import { castItems, givenFrom, MAX_REFERENCES, named, nameOf, takesReferences, type Kind, type LibraryItem } from '@/lib/library';
+import { dressed, neighbour, plannedShots, shotsInHand, startsFresh, storyParts, videoPrompt } from '@/lib/story';
 import { useDrafts } from '@/state/drafts';
+import { useLibrary } from '@/state/library';
 import { usd } from '@/lib/pricing';
 import { activeTake, toSeconds } from '@/lib/timeline';
 import { shotPrice } from '@/lib/videoModels';
@@ -51,6 +54,7 @@ export default function Generate() {
   const start = useStartShot(id);
   const story = useStory(id);
   const items = useFilmItems(id);
+  const library = useLibrary((s) => s.items);
 
   const state = client.getQueryData<SequenceState>(timelineKeys.sequence(id));
   const clip = state?.sequence.primary.find((c) => c.id === clipId);
@@ -80,6 +84,7 @@ export default function Generate() {
   const setDraft = useDrafts((d) => d.set);
   const clearDraft = useDrafts((d) => d.clear);
   const setPrompt = (text: string) => setDraft(draftKey, text);
+  const [castChoice, setCastChoice] = useState<string[] | null>(null);
   const [resolutionChoice, setResolution] = useState<string | null>(null);
   const [modelId, setModelId] = useState<string | null>(null);
   const [secondsChoice, setSeconds] = useState<number | null>(null);
@@ -107,7 +112,7 @@ export default function Generate() {
   // The story's words come first; once the person types, theirs win.
   const suggested = (() => {
     if (story.isPending) return '';
-    if (plan && story.data) return videoPrompt(story.data, plan, film.data?.language ?? 'English');
+    if (plan && story.data) return videoPrompt(dressed(story.data, givenFrom(film.data?.cast, library)), plan, film.data?.language ?? 'English');
     return mode === 'first' && !ownWords ? (film.data?.logline ?? '') : '';
   })();
   const prompt = draft ?? suggested;
@@ -116,9 +121,32 @@ export default function Generate() {
   const tier = catalogue.data?.tiers.find((t) => t.id === director?.tier);
   const tierModels = useMemo(() => catalogue.data?.tiers.map((t) => t.model), [catalogue.data]);
   const job = fresh ? 'first' : mode;
+
+  // Pictures go only with a shot that starts on a new one; a pinned frame already shows everyone.
+  const cast = castItems(film.data?.cast, library);
+  const uncast = plan && story.data ? storyParts(story.data, plan).filter((p) => p.inShot && !cast.some((c) => c.ref === p.ref)) : [];
+  const playing = (() => {
+    if (plan && story.data) return storyParts(story.data, plan).flatMap((p) => (p.inShot ? (cast.find((c) => c.ref === p.ref)?.item ?? []) : []));
+    return mode === 'first' && !ownWords ? cast.map((c) => c.item) : named(prompt, library);
+  })().filter((x) => x.picture);
+  const chosenIds = castChoice ?? [...new Set(playing.map((x) => x.id))].slice(0, MAX_REFERENCES);
+  // Who the shot shows comes first in the row, then the rest of the film's cast, then the rest of the library.
+  const offered = [...new Set([...playing, ...cast.map((c) => c.item), ...library])].filter((x) => x.picture);
+  const chosen = job === 'first' ? offered.filter((x) => chosenIds.includes(x.id)) : [];
+  // A part may have another name in this film than in the library.
+  const partName = (item: LibraryItem) => {
+    const ref = cast.find((c) => c.item.id === item.id)?.ref;
+    return (story.data && storyParts(story.data).find((p) => p.ref === ref)?.name) || nameOf(item);
+  };
+  const toggleCast = (item: LibraryItem) => {
+    if (chosenIds.includes(item.id)) setCastChoice(chosenIds.filter((x) => x !== item.id));
+    else if (chosen.length < MAX_REFERENCES) setCastChoice([...chosenIds, item.id]);
+    setSeconds(null);
+  };
+  const withPictures = chosen.length > 0;
   const choices = useMemo(
-    () => orderModels(capableModels(models.data?.models ?? [], job), [tier?.model, ...(tierModels ?? [])]),
-    [models.data, job, tier?.model, tierModels],
+    () => orderModels(capableModels(models.data?.models ?? [], job).filter((m) => !withPictures || takesReferences(m)), [tier?.model, ...(tierModels ?? [])]),
+    [models.data, job, withPictures, tier?.model, tierModels],
   );
   const model = choices.find((m) => m.id === modelId) ?? defaultModel(choices, tier?.model);
   const seconds = model ? (secondsChoice !== null && durationsFor(model).includes(secondsChoice) ? secondsChoice : defaultDuration(model, plan?.shot.seconds)) : null;
@@ -135,7 +163,7 @@ export default function Generate() {
 
   const request: ShotRequest | null = (() => {
     if (!model || !seconds || !ratio || !prompt.trim()) return null;
-    const common = { id: requestId, prompt: prompt.trim(), model: model.id, duration_s: seconds, aspect_ratio: ratio, resolution, audio, shot_id: plan?.shot.id };
+    const common = { id: requestId, prompt: prompt.trim(), model: model.id, duration_s: seconds, aspect_ratio: ratio, resolution, audio, shot_id: plan?.shot.id, cast: chosen.map((x) => ({ uri: pictureUri(x.picture!), name: partName(x), kind: x.kind })) };
     if (mode === 'first') return { ...common, place: { mode: 'append', clip_id: '' } };
     if (!clipId) return null;
     if (fresh) return { ...common, place: { mode: 'after', clip_id: clipId } };
@@ -152,12 +180,14 @@ export default function Generate() {
   const entry = models.data?.entries.find((e) => e.id === model?.id);
   const cost = request && model ? shotPrice(entry, { seconds: request.duration_s, resolution, ratio: request.aspect_ratio, audio }) : null;
 
+  const openPart = (p: { ref: string; kind: Kind }) => router.push({ pathname: '/film/[id]/cast', params: { id, part: p.ref } });
+
   const drawStart = async () => {
     if (!edge || !prompt.trim()) return;
     setDrawing(true);
     setError(null);
     try {
-      const picture = await drawPicture(openRouterKey(), leadInPrompt(prompt.trim()), await asDataUrl(edge));
+      const picture = await drawPicture(openRouterKey(), leadInPrompt(prompt.trim()), [await asDataUrl(edge)], wantedRatio);
       setLead(await saveDataUrl(`lead-${requestId}`, picture));
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Couldn’t draw the starting picture.');
@@ -241,6 +271,19 @@ export default function Generate() {
           />
         </Field>
 
+        {job === 'first' && (offered.length || uncast.length) ? (
+          <Field label="Keep to these pictures" aside={chosen.length ? `${chosen.length} of ${MAX_REFERENCES}` : undefined}>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.cast} keyboardShouldPersistTaps="handled">
+              {uncast.map((p) => (
+                <LibraryTile key={p.ref} kind={p.kind} name={p.name} item={null} hint="Add a picture" onPress={() => openPart(p)} />
+              ))}
+              {offered.map((x) => (
+                <LibraryTile key={x.id} kind={x.kind} name={partName(x)} item={x} selected={chosenIds.includes(x.id)} disabled={!chosenIds.includes(x.id) && chosen.length >= MAX_REFERENCES} onPress={() => toggleCast(x)} />
+              ))}
+            </ScrollView>
+          </Field>
+        ) : null}
+
         {noModels ? (
           <Text variant="body" tone="secondary">
             No video model on OpenRouter can make this kind of shot right now.
@@ -257,6 +300,11 @@ export default function Generate() {
                 setSeconds(null);
               }} />
             </Field>
+            {withPictures && tier && !takesReferences({ id: tier.model }) ? (
+              <Text variant="caption" tone="secondary">
+                Only models known to keep to pictures are listed. Unpick the pictures to use your director’s usual one.
+              </Text>
+            ) : null}
             <Field label="Length">
               <ChoiceRow
                 label="Length"
@@ -355,6 +403,7 @@ const styles = StyleSheet.create({
     borderRadius: radius.lg,
     backgroundColor: color.accentSoft,
   },
+  cast: { gap: space.md },
   frames: { flexDirection: 'row', gap: space.md },
   frameCard: { flex: 1, gap: space.xs },
   frameImage: {

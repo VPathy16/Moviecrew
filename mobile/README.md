@@ -34,14 +34,27 @@ not for the Play Store.
 
 | Path | What lives there |
 | --- | --- |
-| `src/app/` | Screens (Expo Router): `settings` (keys), `new/` (new-film flow), `film/[id]/` (timeline, story, generate, motion, swap, trim, export) |
+| `src/app/` | Screens (Expo Router): `settings` (keys), `library` (people, places and objects), `new/` (new-film flow), `film/[id]/` (timeline, story, cast, generate, motion, swap, trim, export) |
 | `src/design/tokens.ts` | Every colour, size, font and motion value. Screens use no literals |
 | `src/components/` | The design system: `IconButton`, `Button`, `SelectableCard`, `StepScaffold`, timeline parts |
 | `src/api/` | React Query hooks over the on-phone store, zod schemas, bundled catalogue snapshot |
-| `src/local/` | The on-phone store: films and timelines (`films.ts`), generation jobs and their runner (`jobs.ts`), video files and frame grabs (`media.ts`), finished films (`exports.ts`), the story and the run that writes it (`story.ts`), movements and performers from the camera and gallery (`motion.ts`), keys (`keys.ts`). `*.web.ts` are the browser versions |
+| `src/local/` | The on-phone store: films and timelines (`films.ts`), generation jobs and their runner (`jobs.ts`), video files and frame grabs (`media.ts`), finished films (`exports.ts`), the story and the run that writes it (`story.ts`), library entries and casting (`library.ts`), movements from the camera and gallery (`motion.ts`), keys (`keys.ts`). `*.web.ts` are the browser versions |
 | `modules/film-video/` | Our native module: exact frame stills and film export (Media3 on Android, AVFoundation on iOS) |
 | `src/providers/` | OpenRouter and Anthropic, called with the person's key. Anthropic is plain HTTP because its SDK doesn't support React Native |
-| `src/lib/` | Pure logic with node tests: timeline edits (`sequence.ts`, same rules as `moviecrew/sequence.py`), model choice and prices (`videoModels.ts`, `generate.ts`), OpenRouter shapes (`videoJobs.ts`), the crew's prompts and shot list (`story.ts`), Claude's streamed replies (`claudeStream.ts`), copying a movement and replacing a person (`motion.ts`) |
+| `src/lib/` | Pure logic with node tests: timeline edits (`sequence.ts`, same rules as `moviecrew/sequence.py`), model choice and prices (`videoModels.ts`, `generate.ts`), OpenRouter shapes (`videoJobs.ts`), the library, casting and reference pictures (`library.ts`), the crew's prompts and shot list (`story.ts`), Claude's streamed replies (`claudeStream.ts`), copying a movement and replacing a person (`motion.ts`) |
+
+## Keeping a cast the same
+
+The library holds people, places and objects for every film, each with a
+picture (a photo, or one drawn by Nano Banana 3) and a description. A film's
+`cast` maps the story's part ids to library entries. Claude is told who is
+already cast, and the library's description always wins over Claude's.
+
+A shot that starts on a new picture sends up to six library pictures as
+`input_references`, numbered in the prompt. A shot that continues a clip
+sends none, because OpenRouter ignores references once a frame is pinned.
+OpenRouter doesn't say which models keep to references, so the list in
+`src/lib/library.ts` is kept by hand, like the studio's.
 
 ## Videos sent to models
 

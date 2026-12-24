@@ -6,7 +6,7 @@ import type { Range } from '@/lib/trim';
 /**
  * What the person has set up on the Copy a movement sheet, kept for each
  * film so closing the sheet or the app loses nothing, and so one movement
- * can be tried with several performers. Performers are shared by all films.
+ * can be tried with several performers. A performer is a person in the library.
  */
 
 export type Movement =
@@ -17,14 +17,13 @@ export type Movement =
 
 export const MOVEMENT_RATE = { num: 24, den: 1 };
 
-export type Performer = { id: string; created: number };
 type Setup = { movement: Movement | null; performer: string | null; words: string };
-type MotionState = { setups: Record<string, Setup>; performers: Performer[] };
+type MotionState = { setups: Record<string, Setup> };
 
 const DOC = 'motion';
 const EMPTY: Setup = { movement: null, performer: null, words: '' };
 
-export const useMotion = create<MotionState>(() => ({ setups: {}, performers: [] }));
+export const useMotion = create<MotionState>(() => ({ setups: {} }));
 
 let timer: ReturnType<typeof setTimeout> | null = null;
 useMotion.subscribe((state) => {
@@ -38,18 +37,16 @@ export function changeSetup(film: string, patch: Partial<Setup>) {
   useMotion.setState((s) => ({ setups: { ...s.setups, [film]: { ...setupOf(s, film), ...patch } } }));
 }
 
-export function addPerformer(performer: Performer) {
-  useMotion.setState((s) => ({ performers: [performer, ...s.performers] }));
-}
-
 export function forgetPerformer(id: string) {
   useMotion.setState((s) => ({
-    performers: s.performers.filter((p) => p.id !== id),
     setups: Object.fromEntries(Object.entries(s.setups).map(([film, x]) => [film, x.performer === id ? { ...x, performer: null } : x])),
   }));
 }
 
 export async function loadMotion() {
   const saved = await readDoc<MotionState>(DOC);
-  if (saved) useMotion.setState((now) => ({ setups: { ...saved.setups, ...now.setups }, performers: [...now.performers, ...saved.performers] }));
+  if (saved) useMotion.setState((now) => ({ setups: { ...saved.setups, ...now.setups } }));
 }
+
+/** Photos of people from before the library, when they were kept here. */
+export const earlierPerformers = async () => (await readDoc<{ performers?: { id: string; created: number }[] }>(DOC))?.performers ?? [];

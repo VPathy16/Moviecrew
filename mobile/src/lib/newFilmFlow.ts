@@ -3,7 +3,7 @@ import { router } from 'expo-router';
 import { useNewFilm } from '@/state/newFilm';
 
 /** The new-film steps in order; screens read their number from here. */
-export const STEPS = ['genre', 'format', 'director', 'story', 'review'] as const;
+export const STEPS = ['genre', 'format', 'director', 'cast', 'story', 'review'] as const;
 export const STEP_COUNT = STEPS.length;
 
 export function stepNumber(step: (typeof STEPS)[number]) {

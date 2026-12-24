@@ -17,7 +17,7 @@ import { Text } from '@/components/Text';
 import { color, font, gutter, radius, space } from '@/design/tokens';
 import type { ShotRequest } from '@/local/jobs';
 import { useKeys } from '@/local/keys';
-import { personUri } from '@/local/media';
+import { pictureUri } from '@/local/media';
 import { shotLink } from '@/local/motion';
 import { useTile } from '@/local/useTile';
 import { pickResolution, sortResolutions } from '@/lib/generate';
@@ -26,6 +26,7 @@ import { usd } from '@/lib/pricing';
 import { activeTake } from '@/lib/timeline';
 import { shotPrice } from '@/lib/videoModels';
 import { useDrafts } from '@/state/drafts';
+import { useLibrary } from '@/state/library';
 import { setupOf, useMotion } from '@/state/motion';
 
 /** Put someone else in a shot. The result is a new take of the same clip, so the old one is a tap away. */
@@ -36,6 +37,7 @@ export default function Swap() {
   const models = useVideoModels();
   const start = useStartShot(id);
   const performer = useMotion((s) => setupOf(s, id).performer);
+  const picture = useLibrary((s) => s.items.find((x) => x.id === performer)?.picture);
 
   const draftKey = `swap:${id}:${clipId}`;
   const who = useDrafts((d) => d.texts[draftKey]) ?? '';
@@ -67,7 +69,7 @@ export default function Swap() {
   const cost = model && seconds ? shotPrice(entry, { seconds, resolution, ratio, audio: false, inputSeconds: seconds }) : null;
 
   const request: ShotRequest | null =
-    model && performer && media && (link.data || storage) && seconds
+    model && picture && media && (link.data || storage) && seconds
       ? {
           id: requestId,
           prompt: swapPrompt(who),
@@ -76,7 +78,7 @@ export default function Swap() {
           aspect_ratio: ratio,
           resolution,
           audio: model.audio,
-          reference: personUri(performer),
+          reference: pictureUri(picture),
           motion: link.data ? { url: link.data } : { media_id: media, part: null },
           task: 'edit',
           place: { mode: 'take', clip_id: clipId },

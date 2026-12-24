@@ -1,6 +1,7 @@
 import * as Crypto from 'expo-crypto';
 
 import type { Clip, Sequence, SequenceState } from '@/api/schema';
+import type { Cast } from '@/lib/library';
 import { applyAll, emptySequence, placementCommands, type Command, type Placement } from '@/lib/sequence';
 
 import { readDoc, removeDoc, writeDoc } from './store';
@@ -27,6 +28,8 @@ export type Film = {
   updated: number;
   /** The first clip's media, for the poster on the home screen. */
   cover: string | null;
+  /** Which library entries play the story's parts. */
+  cast?: Cast;
 };
 
 export type MediaInfo = { frames: number; duration_s: number };
@@ -106,6 +109,19 @@ export function updateFilm(id: string, patch: Partial<Omit<Film, 'id' | 'created
     await writeDoc(
       INDEX,
       films.map((f) => (f.id === id ? { ...f, ...patch, updated: Date.now() } : f)),
+    );
+    notify(id, 'films');
+  });
+}
+
+/** Cast library entries in the film's parts, or clear a part with null. */
+export function changeCast(id: string, patch: Record<string, string | null>) {
+  return serial(INDEX, async () => {
+    const films = (await readDoc<Film[]>(INDEX)) ?? [];
+    const cast = (old: Cast = {}): Cast => Object.fromEntries(Object.entries({ ...old, ...patch }).filter((e): e is [string, string] => e[1] !== null));
+    await writeDoc(
+      INDEX,
+      films.map((f) => (f.id === id ? { ...f, cast: cast(f.cast), updated: Date.now() } : f)),
     );
     notify(id, 'films');
   });

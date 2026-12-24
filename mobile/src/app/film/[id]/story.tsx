@@ -1,5 +1,5 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { Check, ChevronLeft, KeyRound, PenLine, RefreshCw, Sparkles, X } from 'lucide-react-native';
+import { Check, ChevronLeft, KeyRound, Paintbrush, PenLine, RefreshCw, Sparkles, X } from 'lucide-react-native';
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -8,13 +8,19 @@ import { useCatalogue } from '@/api/queries';
 import { useFilm, useFilmItems, useSequence, useStory } from '@/api/timeline';
 import { Button } from '@/components/Button';
 import { IconButton } from '@/components/IconButton';
+import { LibraryTile } from '@/components/LibraryTile';
 import { ScalePressable } from '@/components/Pressable';
 import { Text } from '@/components/Text';
 import { color, font, gutter, radius, space } from '@/design/tokens';
+import type { Film } from '@/local/films';
 import { useKeys } from '@/local/keys';
+import { drawParts } from '@/local/library';
 import { continueStory, editShot, rewriteScene, SCENES_AT_ONCE, stopWriting, useWriter, writeStory } from '@/local/story';
+import { castItems } from '@/lib/library';
 import { usd } from '@/lib/pricing';
-import { plannedShots, shotsInHand, whereToMake, type Scene, type Shot, type Story } from '@/lib/story';
+import { plannedShots, shotsInHand, storyParts, whereToMake, type Scene, type Shot, type Story } from '@/lib/story';
+import { PICTURE_USD } from '@/providers/openrouter';
+import { useLibrary } from '@/state/library';
 
 /** The film's scenes and shot list: Claude writes them, the person edits them, and any shot can be made from here. */
 export default function StoryScreen() {
@@ -120,6 +126,8 @@ export default function StoryScreen() {
               </Text>
             </View>
 
+            {film ? <Cast film={film} story={story} /> : null}
+
             {story.scenes.map((scene, i) => (
               <View key={scene.id} style={styles.scene}>
                 <View style={styles.sceneHead}>
@@ -169,9 +177,6 @@ export default function StoryScreen() {
                 onPress={() => film && catalogue && void continueStory(film, catalogue)}
               />
             ) : null}
-
-            {story.characters.length ? <Cast title="Cast" people={story.characters} /> : null}
-            {story.locations.length ? <Cast title="Locations" people={story.locations} /> : null}
 
             <Text variant="caption" tone="tertiary" style={styles.footnote}>
               Writing so far: about {usd(story.cost_usd)} on your Anthropic key
@@ -300,18 +305,45 @@ function Words({ label, value, placeholder, onSave }: { label: string; value: st
   );
 }
 
-function Cast({ title, people }: { title: string; people: Story['characters'] }) {
+/** Everyone and everything in the story. Tapping one gives it a picture; the button draws all that have none. */
+function Cast({ film, story }: { film: Film; story: Story }) {
+  const library = useLibrary((s) => s.items);
+  const drawing = useLibrary((s) => s.drawing);
+  const cast = castItems(film.cast, library);
+  const parts = storyParts(story).map((p) => ({ ...p, item: cast.find((c) => c.ref === p.ref)?.item ?? null }));
+  const missing = parts.filter((p) => !p.item && p.look.trim());
+  const failed = useLibrary((s) => parts.map((p) => p.item && s.failed[p.item.id]).find(Boolean));
+  const busy = parts.some((p) => p.item && drawing[p.item.id]);
+  if (!parts.length) return null;
+
   return (
     <View style={styles.scene}>
-      <Text variant="cardTitle">{title}</Text>
-      {people.map((p) => (
-        <View key={p.id} style={{ gap: space.xxs }}>
-          <Text variant="bodyStrong">{p.name}</Text>
-          <Text variant="caption" tone="secondary">
-            {p.description}
+      <Text variant="cardTitle">Cast and places</Text>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.bleed} contentContainerStyle={styles.cast}>
+        {parts.map((p) => (
+          <LibraryTile
+            key={p.ref}
+            kind={p.kind}
+            name={p.name}
+            item={p.item}
+            hint={p.item?.picture ? 'Opens the picture' : 'Add a picture'}
+            onPress={() => router.push({ pathname: '/film/[id]/cast', params: { id: film.id, part: p.ref } })}
+          />
+        ))}
+      </ScrollView>
+      {failed ? (
+        <Text variant="caption" tone="danger" accessibilityRole="alert">
+          {failed}
+        </Text>
+      ) : null}
+      {missing.length && !busy ? (
+        <>
+          <Button title={`Draw ${missing.length === 1 ? missing[0]!.name : `all ${missing.length}`} · ${usd(missing.length * PICTURE_USD)}`} icon={Paintbrush} variant="secondary" onPress={() => void drawParts(film.id, missing, story.look)} />
+          <Text variant="caption" tone="tertiary" style={styles.footnote}>
+            With a picture, they look the same in every new shot.
           </Text>
-        </View>
-      ))}
+        </>
+      ) : null}
     </View>
   );
 }
@@ -328,6 +360,8 @@ const styles = StyleSheet.create({
   problem: { padding: space.lg, borderRadius: radius.lg, backgroundColor: color.surface, gap: space.xs },
   writing: { flexDirection: 'row', alignItems: 'center', gap: space.md, padding: space.lg, borderRadius: radius.lg, backgroundColor: color.surface },
   scene: { gap: space.md },
+  bleed: { marginHorizontal: -gutter },
+  cast: { gap: space.md, paddingHorizontal: gutter },
   sceneHead: { flexDirection: 'row', alignItems: 'flex-end', gap: space.sm },
   shots: {
     backgroundColor: color.surface,

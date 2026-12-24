@@ -1,0 +1,95 @@
+import * as Crypto from 'expo-crypto';
+
+import { DRAWN_RATIO, drawPrompt, type Kind, type LibraryItem } from '@/lib/library';
+import { drawPicture } from '@/providers/openrouter';
+import { dropItem, findItem, markDrawing, putItem } from '@/state/library';
+import { forgetPerformer } from '@/state/motion';
+
+import { changeCast } from './films';
+import { openRouterKey } from './keys';
+import { asDataUrl, keepPicture, pictureUri, removePicture, saveDataUrl } from './media';
+import { pick, type From } from './pick';
+
+/** Adding, drawing and removing library entries, and casting them in films. Every change is kept at once. */
+
+export function addItem(kind: Kind, start: Partial<Pick<LibraryItem, 'name' | 'look'>> = {}) {
+  const item: LibraryItem = { id: Crypto.randomUUID(), kind, name: '', look: '', picture: null, drawn: false, ...start, created: Date.now() };
+  putItem(item);
+  return item;
+}
+
+export function changeItem(id: string, patch: Partial<Pick<LibraryItem, 'name' | 'look'>>) {
+  const item = findItem(id);
+  if (item) putItem({ ...item, ...patch });
+}
+
+/** Each picture is a new file, so no screen shows the old one from its cache. */
+async function setPicture(id: string, uri: string, drawn: boolean) {
+  const picture = Crypto.randomUUID();
+  await keepPicture(picture, uri);
+  const item = findItem(id);
+  if (!item) return removePicture(picture);
+  putItem({ ...item, picture, drawn });
+  if (item.picture) removePicture(item.picture);
+}
+
+/** Photograph it or choose a photo. False when the person backs out. */
+export async function photograph(id: string, from: From) {
+  const asset = await pick(from, { mediaTypes: ['images'], quality: 1 });
+  if (!asset) return false;
+  await setPicture(id, asset.uri, false);
+  markDrawing(id, false);
+  return true;
+}
+
+/** Draws the entry from its words, and from its picture when it has one. It carries on if the screen closes. */
+export async function draw(id: string, style?: string) {
+  const item = findItem(id);
+  if (!item) return;
+  markDrawing(id, true);
+  try {
+    const from = item.picture ? await asDataUrl(pictureUri(item.picture)) : null;
+    const picture = await drawPicture(openRouterKey(), drawPrompt(item, { from: from !== null, style }), from ? [from] : [], DRAWN_RATIO[item.kind]);
+    await setPicture(id, await saveDataUrl(`draw-${id}`, picture), true);
+    markDrawing(id, false);
+  } catch (e) {
+    markDrawing(id, false, e instanceof Error && e.message ? e.message : 'The picture couldn’t be drawn. Try again.');
+  }
+}
+
+export function removeItem(id: string) {
+  const picture = findItem(id)?.picture;
+  dropItem(id);
+  forgetPerformer(id);
+  if (picture) removePicture(picture);
+}
+
+/** A part of a film's story that has no library entry yet. */
+export type Part = { ref: string; kind: Kind; name: string; look: string };
+
+/** Adds the part to the library as Claude described it, and casts it. */
+export async function addPart(film: string, part: Part) {
+  const item = addItem(part.kind, { name: part.name, look: part.look });
+  await changeCast(film, { [part.ref]: item.id });
+  return item;
+}
+
+/** Adds and draws several parts, one after another. The first refusal stops the rest. */
+export async function drawParts(film: string, parts: readonly Part[], style?: string) {
+  const items: LibraryItem[] = [];
+  for (const part of parts) items.push(await addPart(film, part));
+  for (const [i, { id }] of items.entries()) {
+    items.slice(i).forEach((x) => markDrawing(x.id, true));
+    await draw(id, style);
+    if (!findItem(id)?.picture) {
+      items.slice(i + 1).forEach((x) => markDrawing(x.id, false));
+      return;
+    }
+  }
+}
+
+/** Forgets an entry that was opened and closed with nothing in it. */
+export function removeIfBlank(id: string) {
+  const item = findItem(id);
+  if (item && !item.picture && !item.name.trim() && !item.look.trim()) removeItem(id);
+}

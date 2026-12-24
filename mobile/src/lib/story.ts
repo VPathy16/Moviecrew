@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import type { Given } from './library.ts';
 import type { Placement } from './sequence.ts';
 
 /**
@@ -19,6 +20,7 @@ export const outlineSchema = z.object({
   look: z.string(),
   characters: z.array(person),
   locations: z.array(person),
+  objects: z.array(person),
   scenes: z.array(
     z.object({
       title: z.string(),
@@ -37,6 +39,7 @@ export const shotListSchema = z.object({
       summary: z.string(),
       prompt: z.string(),
       character_ids: z.array(z.string()),
+      object_ids: z.array(z.string()),
       seconds: z.number(),
       line: z.string(),
       speaker_id: z.string(),
@@ -71,6 +74,8 @@ export type FilmBrief = {
   genre: { label: string; writer: string };
   format: { id: string; label: string; tagline: string };
   director: { label: string; look: string; pacing: string };
+  /** People, places and objects from the library that play in this film. */
+  cast: readonly Given[];
 };
 
 const SILENT = 'No dialogue';
@@ -88,10 +93,12 @@ Write what a camera can see and hear.
 - Every scene changes the situation, and follows from the one before. Do not repeat an action in two scenes.
 - characters: everyone who appears on screen. description is what they look like, exact enough that two artists would draw the same person: age, build, face, hair, clothes and their colours, anything they always carry. Appearance only.
 - locations: description is what the place looks like, its layout, materials and light sources. Reuse a location when the story returns to it.
+- objects: only things the story turns on and returns to, such as a locket or a car, described as exactly as the characters. Usually none to three.
 - look: one or two sentences on the film's image, from the director's style: colour, contrast, lens and texture.
 - title: short and particular to this story.
 - seconds: how long the scene runs on screen. Together the scenes add up to the film's length.
 - ids are short lowercase words, such as "meera" or "tea_stall". Scenes refer to characters and locations by these ids.
+- When some characters, locations or objects are already cast, list them first with exactly the ids and names given, build the story around them, and copy their descriptions. Where one has no description, leave its description empty: its look comes from a photo you can't see, so don't guess it.
 
 Keep the cast and the number of places small enough for the length. Do not put real people, or characters from existing films, into the story.`;
 
@@ -104,8 +111,8 @@ How the shots are made: each is one video of a few seconds, made on its own from
 
 For each shot:
 - summary: under 12 words, for a list. What happens.
-- prompt: 45 to 80 words in English for the video model. Open with the physical action from start to finish, with small concrete movements of people and surroundings. Then framing and how the camera moves, then light. Name characters by name. Do not describe their faces or clothes, or the film's overall look: those are added for you. Do not mention other shots. Do not put spoken words in it.
-- character_ids: only those visible in this shot.
+- prompt: 45 to 80 words in English for the video model. Open with the physical action from start to finish, with small concrete movements of people and surroundings. Then framing and how the camera moves, then light. Name characters by name. Do not describe their faces or clothes, the listed objects, or the film's overall look: those are added for you. Do not mention other shots. Do not put spoken words in it.
+- character_ids: only those visible in this shot. object_ids: the listed objects visible in it.
 - line: the exact words spoken aloud in this shot, short enough to say within it, in the film's language and its own script. Empty when nobody speaks. speaker_id is who says it, or empty.
 - sound: the sounds heard in the place, in a few words.
 - ending: where the people and things are, and what they are doing, in the last picture.
@@ -113,6 +120,11 @@ For each shot:
 People, props and light carry over from one shot to the next unless something on screen changes them.`;
 
 const spoken = (language: string) => (language === SILENT ? 'There is no dialogue in this film. Nobody speaks.' : `Dialogue is in ${language}.`);
+
+const LISTED = { person: 'characters', place: 'locations', object: 'objects' };
+
+const castLines = (cast: readonly Given[]) =>
+  cast.length ? ['Already cast:', ...cast.map((c) => `- in ${LISTED[c.kind]}: ${c.ref}: ${c.name}. ${c.look || 'No description.'}`)] : [];
 
 export function outlineRequest(film: FilmBrief) {
   const user = [
@@ -123,11 +135,13 @@ export function outlineRequest(film: FilmBrief) {
     `Genre: ${film.genre.label}. ${film.genre.writer}`,
     `Director's style: ${film.director.label}. ${film.director.look} ${film.director.pacing}`,
     spoken(film.language),
+    ...castLines(film.cast),
   ].join('\n');
   return { system: OUTLINE_SYSTEM, user, schema: jsonSchema(outlineSchema) };
 }
 
-export function shotsRequest(film: FilmBrief, story: Story, sceneId: string) {
+export function shotsRequest(film: FilmBrief, plain: Story, sceneId: string) {
+  const story = dressed(plain, film.cast);
   const index = story.scenes.findIndex((s) => s.id === sceneId);
   const scene = story.scenes[index]!;
   const before = story.scenes[index - 1]?.shots?.at(-1);
@@ -138,6 +152,7 @@ export function shotsRequest(film: FilmBrief, story: Story, sceneId: string) {
     spoken(film.language),
     `Characters:\n${story.characters.map((c) => `- ${c.id}: ${c.name}. ${c.description}`).join('\n') || '- none'}`,
     `Locations:\n${story.locations.map((l) => `- ${l.id}: ${l.name}. ${l.description}`).join('\n') || '- none'}`,
+    ...(story.objects.length ? [`Objects:\n${story.objects.map((o) => `- ${o.id}: ${o.name}. ${o.description}`).join('\n')}`] : []),
     `The whole story:\n${story.scenes.map((s, i) => `${i + 1}. ${s.title}: ${s.summary}`).join('\n')}`,
     `Break down scene ${index + 1}, "${scene.title}".\nPlace: ${scene.location_id}. ${scene.setting}\n${scene.summary}`,
     ...(before ? [`The scene before it ended with: ${before.ending}`] : []),
@@ -170,6 +185,7 @@ export function storyFrom(outline: Outline, newId: () => string, cost_usd: numbe
 
 export function withShots(story: Story, sceneId: string, list: ShotList, format: string, newId: () => string, cost_usd: number): Story {
   const people = new Set(story.characters.map((c) => c.id));
+  const objects = new Set(story.objects.map((o) => o.id));
   const [min, max] = shotRange(format);
   const shots = list.shots
     .filter((s) => s.prompt.trim())
@@ -180,9 +196,26 @@ export function withShots(story: Story, sceneId: string, list: ShotList, format:
       line: tidy(s.line),
       seconds: Math.min(max, Math.max(min, Math.round(s.seconds) || min)),
       character_ids: s.character_ids.filter((c) => people.has(c)),
+      object_ids: s.object_ids.filter((o) => objects.has(o)),
     }));
   if (!shots.length) throw new Error('Claude sent back a scene with no shots. Try again.');
   return { ...story, scenes: story.scenes.map((s) => (s.id === sceneId ? { ...s, shots } : s)), cost_usd: story.cost_usd + cost_usd };
+}
+
+/** Stories written before app 1.5 have no objects. */
+export function upToDate(story: Story): Story {
+  if (story.objects) return story;
+  return { ...story, objects: [], scenes: story.scenes.map((s) => ({ ...s, shots: s.shots?.map((x) => ({ ...x, object_ids: [] })) ?? null })) };
+}
+
+/** The story with its cast parts looking as the library says, not as Claude imagined them. */
+export function dressed(story: Story, cast: readonly Given[]): Story {
+  const wear = <T extends { id: string; description: string }>(parts: readonly T[]) =>
+    parts.map((p) => {
+      const given = cast.find((c) => c.ref === p.id);
+      return given ? { ...p, description: given.look } : p;
+    });
+  return { ...story, characters: wear(story.characters), locations: wear(story.locations), objects: wear(story.objects) };
 }
 
 export function withShot(story: Story, shotId: string, patch: Partial<Pick<Shot, 'prompt' | 'line'>>): Story {
@@ -264,16 +297,27 @@ export function startsFresh(planned: readonly PlannedShot[], shotId: string, aft
   return !shot.continues || planned[at - 1]?.shot.id !== afterShot;
 }
 
+export type StoryPart = Given & { inShot: boolean };
+
+/** Everyone and everything in the story, in the order a shot's pictures are sent. `inShot` marks those a planned shot shows. */
+export function storyParts(story: Story, planned?: Pick<PlannedShot, 'shot' | 'scene'> | null): StoryPart[] {
+  const seen = new Set(planned ? [...planned.shot.character_ids, planned.scene.location_id, ...planned.shot.object_ids] : []);
+  const parts = (kind: Given['kind'], list: Story['characters']) =>
+    list.map((p) => ({ ref: p.id, kind, name: p.name, look: p.description, inShot: seen.has(p.id) }));
+  return [...parts('person', story.characters), ...parts('place', story.locations), ...parts('object', story.objects)];
+}
+
 /** Everything the video model needs to make a planned shot on its own. */
 export function videoPrompt(story: Story, { shot, scene }: Pick<PlannedShot, 'shot' | 'scene'>, language: string) {
   const people = story.characters.filter((c) => shot.character_ids.includes(c.id));
   const place = story.locations.find((l) => l.id === scene.location_id);
+  const objects = story.objects.filter((o) => shot.object_ids.includes(o.id));
   const speaker = story.characters.find((c) => c.id === shot.speaker_id);
   const sentence = (s: string) => (/[.!?…]$/.test(s.trim()) ? s.trim() : `${s.trim()}.`);
   return [
     shot.prompt,
-    ...people.map((c) => sentence(`${c.name}: ${c.description}`)),
-    [place ? sentence(place.description) : '', scene.setting.trim() ? sentence(scene.setting) : ''].filter(Boolean).join(' '),
+    ...[...people, ...objects].filter((p) => p.description.trim()).map((p) => sentence(`${p.name}: ${p.description}`)),
+    [place?.description.trim() ? sentence(place.description) : '', scene.setting.trim() ? sentence(scene.setting) : ''].filter(Boolean).join(' '),
     story.look.trim() ? sentence(story.look) : '',
     shot.line ? `${speaker?.name ?? 'A voice'} says in ${language}: “${shot.line}”` : '',
     shot.sound.trim() ? sentence(`Sound: ${shot.sound}`) : '',

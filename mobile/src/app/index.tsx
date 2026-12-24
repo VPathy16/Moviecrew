@@ -1,6 +1,6 @@
 import { Image } from 'expo-image';
 import { Redirect, router } from 'expo-router';
-import { Clapperboard, Plus, Settings2 } from 'lucide-react-native';
+import { Clapperboard, Plus, Settings2, UsersRound } from 'lucide-react-native';
 import { FlatList, StyleSheet, useWindowDimensions, View } from 'react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -56,6 +56,7 @@ export default function Home() {
           Your films
         </Text>
         <View style={styles.actions}>
+          <IconButton icon={UsersRound} label="Library of people, places and objects" onPress={() => router.push('/library')} />
           <IconButton icon={Settings2} label="Settings" onPress={() => router.push('/settings')} />
           {films.length > 0 ? <IconButton icon={Plus} label="New film" variant="accent" onPress={startNew} /> : null}
         </View>

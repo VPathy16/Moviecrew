@@ -1,58 +1,59 @@
-import { Image } from 'expo-image';
+import { router } from 'expo-router';
 import { Camera, Images, type LucideIcon } from 'lucide-react-native';
 import { useState } from 'react';
-import { ActivityIndicator, Alert, ScrollView, StyleSheet } from 'react-native';
+import { ActivityIndicator, ScrollView, StyleSheet } from 'react-native';
 
 import { color, radius, space } from '@/design/tokens';
-import { personUri } from '@/local/media';
-import { bringPerformer, removePerformer, type From } from '@/local/motion';
+import { addItem, photograph, removeItem } from '@/local/library';
+import type { From } from '@/local/pick';
+import { nameOf } from '@/lib/library';
+import { useLibrary } from '@/state/library';
 import { changeSetup, setupOf, useMotion } from '@/state/motion';
 
 import { Field } from './Field';
+import { ItemPicture } from './LibraryTile';
 import { ScalePressable } from './Pressable';
 
-/** Photos of people to put in a shot. They are kept for every film; hold one to remove it. */
+/** The library's people, to put one in a shot. A new photo joins the library. */
 export function PerformerPicker({ film, label, onError }: { film: string; label: string; onError: (message: string | null) => void }) {
   const chosen = useMotion((s) => setupOf(s, film).performer);
-  const performers = useMotion((s) => s.performers);
+  const library = useLibrary((s) => s.items);
+  const people = library.filter((x) => x.kind === 'person' && x.picture);
   const [busy, setBusy] = useState<From | null>(null);
 
   const bring = async (from: From) => {
     onError(null);
     setBusy(from);
+    const made = addItem('person');
     try {
-      await bringPerformer(film, from);
+      if (await photograph(made.id, from)) changeSetup(film, { performer: made.id });
+      else removeItem(made.id);
     } catch (e) {
+      removeItem(made.id);
       onError(e instanceof Error && e.message ? e.message : 'That photo couldn’t be opened. Try another one.');
     } finally {
       setBusy(null);
     }
   };
 
-  const askRemove = (id: string) =>
-    Alert.alert('Remove this photo?', 'Shots already made with it stay.', [
-      { text: 'Keep', style: 'cancel' },
-      { text: 'Remove', style: 'destructive', onPress: () => removePerformer(id) },
-    ]);
-
   return (
     <Field label={label}>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.row} accessibilityRole="radiogroup" accessibilityLabel={label}>
         <Add icon={Camera} label="Photograph someone" busy={busy === 'camera'} disabled={busy !== null} onPress={() => void bring('camera')} />
         <Add icon={Images} label="Choose a photo" busy={busy === 'gallery'} disabled={busy !== null} onPress={() => void bring('gallery')} />
-        {performers.map((p, i) => (
+        {people.map((p) => (
           <ScalePressable
             key={p.id}
             accessibilityRole="radio"
-            accessibilityLabel={`Person ${i + 1}`}
-            accessibilityHint="Hold to remove the photo"
+            accessibilityLabel={nameOf(p)}
+            accessibilityHint="Hold to edit or remove"
             accessibilityState={{ selected: chosen === p.id, checked: chosen === p.id }}
             haptic="selection"
             onPress={() => changeSetup(film, { performer: p.id })}
-            onLongPress={() => askRemove(p.id)}
+            onLongPress={() => router.push({ pathname: '/library-item', params: { id: p.id } })}
             style={[styles.tile, chosen === p.id && styles.chosen]}
           >
-            <Image source={{ uri: personUri(p.id) }} style={StyleSheet.absoluteFill} contentFit="cover" />
+            <ItemPicture item={p} />
           </ScalePressable>
         ))}
       </ScrollView>

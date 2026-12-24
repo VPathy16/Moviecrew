@@ -13,9 +13,9 @@ export type VideoJobRequest = {
   /** data: URLs of the frames to pin. */
   first_frame?: string;
   last_frame?: string;
-  /** data: URL of a picture to follow, for models that can't pin a frame. */
-  reference?: string;
-  /** https: or data: URL of a video whose movement is copied; goes with `reference`. */
+  /** data: URLs of pictures to follow: the cast, or a frame for models that can't pin one. */
+  references?: readonly string[];
+  /** https: or data: URL of a video whose movement is copied; goes with a reference. */
   motion?: string;
   /** Sent only to models that list tasks: without it some treat a video as one to edit. */
   task?: 'generate' | 'edit';
@@ -30,7 +30,7 @@ export function videoBody(r: VideoJobRequest) {
     ? []
     : [
         ...(r.motion ? [{ type: 'video_url', video_url: { url: r.motion } }] : []),
-        ...(r.reference ? [{ type: 'image_url', image_url: { url: r.reference } }] : []),
+        ...(r.references ?? []).map((url) => ({ type: 'image_url', image_url: { url } })),
       ];
   return {
     model: r.model,
@@ -49,11 +49,19 @@ export type JobState = { state: 'running' } | { state: 'done'; url: string; cost
 const DONE = new Set(['succeeded', 'success', 'completed', 'complete']);
 const FAILED = new Set(['failed', 'error', 'cancelled', 'canceled']);
 
+/** ByteDance's code for a picture it takes for a real person's face; no setting turns that off. */
+const REAL_FACE = /PrivacyInformation|may contain real person/i;
+
+function refusal(error: string | undefined) {
+  if (error && REAL_FACE.test(error)) return 'This model refuses pictures that look like a real person. Make the shot with Wan 3.0 or HappyWan instead.';
+  return error || 'The model could not make this shot.';
+}
+
 export function jobState(payload: Record<string, unknown>): JobState {
   const status = String(payload.status ?? '').toLowerCase();
   if (FAILED.has(status)) {
     const error = typeof payload.error === 'string' ? payload.error : (payload.error as { message?: string } | undefined)?.message;
-    return { state: 'failed', error: error || 'The model could not make this shot.' };
+    return { state: 'failed', error: refusal(error) };
   }
   if (!DONE.has(status)) return { state: 'running' };
   const unsigned = payload.unsigned_urls;
