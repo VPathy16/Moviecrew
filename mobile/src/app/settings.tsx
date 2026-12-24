@@ -133,8 +133,8 @@ export default function Settings() {
           {storageOpen ? (
             <>
               <Text variant="caption" tone="secondary">
-                Your own R2 bucket. If you have MovieCrew on a computer, the same four values are in its Settings. A video stays there only until its
-                shot is done.
+                Your own R2 bucket. MovieCrew on a computer can share it: its Settings show the address and bucket, but hide the keys, so make a
+                new token for this phone. A video stays there only until its shot is done.
               </Text>
               <PlainField label="S3 address" value={storage.endpoint} onChange={(endpoint) => setStorage({ ...storage, endpoint })} placeholder="https://….r2.cloudflarestorage.com" />
               <PlainField label="Bucket" value={storage.bucket} onChange={(bucket) => setStorage({ ...storage, bucket })} placeholder="moviecrew" />
