@@ -1,15 +1,17 @@
 import { AppState } from 'react-native';
 
 import type { FilmItem } from '@/api/schema';
+import { takesInline } from '@/lib/motion';
 import { canvasResolution, newClip, type Placement } from '@/lib/sequence';
 import { toFrames } from '@/lib/timeline';
 import { landing, plannedShots } from '@/lib/story';
 import type { VideoJobRequest } from '@/lib/videoJobs';
 import { downloadHeaders, pollVideo, submitVideo } from '@/providers/openrouter';
+import { modelLink, refuse, removeObject, uploadLink } from '@/providers/storage';
 
 import { getTimeline, listFilms, notify, placeClip, serial } from './films';
-import { openRouterKey } from './keys';
-import { asDataUrl, downloadVideo, movementDataUrl, probeDuration } from './media';
+import { openRouterKey, useKeys } from './keys';
+import { asDataUrl, downloadVideo, movementDataUrl, probeDuration, uploadVideo } from './media';
 import { readDoc, writeDoc } from './store';
 import { getStory } from './story';
 
@@ -33,8 +35,8 @@ export type ShotRequest = {
   first_frame?: string;
   last_frame?: string;
   reference?: string;
-  /** A movement to copy: already at a web address, or part of a video on the phone. */
-  motion?: { url: string } | { media_id: string; start: number; end: number; ratio: string };
+  /** A video the model follows: already at a web address, or on the phone (all of it when `part` is null). */
+  motion?: { url: string } | { media_id: string; part: { start: number; end: number; ratio: string } | null };
   task?: 'generate' | 'edit';
   place: Placement;
   shot_id?: string;
@@ -46,6 +48,8 @@ export type Job = FilmItem & {
   job_id?: string;
   request: Omit<ShotRequest, 'first_frame' | 'last_frame' | 'reference' | 'motion'>;
   cost?: number | null;
+  /** The recording in the person's storage, deleted once the shot is done. */
+  upload?: string;
 };
 
 const POLL_MS = 5000;
@@ -83,6 +87,7 @@ export async function startShot(film: string, request: ShotRequest): Promise<Job
     shot_id: request.shot_id ?? '',
     request: kept,
   };
+  if (motion && 'media_id' in motion && !takesInline(request.model)) job.upload = `phone/${request.id}.mp4`;
   await saveJob(film, job);
   try {
     const body: VideoJobRequest = {
@@ -95,17 +100,43 @@ export async function startShot(film: string, request: ShotRequest): Promise<Job
       first_frame: first_frame ? await asDataUrl(first_frame) : undefined,
       last_frame: last_frame ? await asDataUrl(last_frame) : undefined,
       reference: reference ? await asDataUrl(reference) : undefined,
-      motion: motion && ('url' in motion ? motion.url : await movementDataUrl(motion.media_id, motion.start, motion.end, motion.ratio)),
+      motion: motion && ('url' in motion ? motion.url : await sendMotion(motion, job.upload)),
       task: request.task,
     };
     job = { ...job, status: 'running', job_id: await submitVideo(key, body) };
   } catch (e) {
     job = { ...job, status: 'failed', error: e instanceof Error ? e.message : 'OpenRouter refused this shot.' };
   }
+  if (job.status === 'failed') job = await clearUpload(job);
   await saveJob(film, job);
   wake();
   if (job.status === 'failed') throw new Error(job.error ?? 'OpenRouter refused this shot.');
   return job;
+}
+
+/** The address of a video on the phone: a private link in the person's storage, or the video itself in the request. */
+async function sendMotion({ media_id, part }: { media_id: string; part: { start: number; end: number; ratio: string } | null }, object?: string) {
+  if (!object) {
+    if (!part) throw new Error('This model needs a trimmed video.');
+    return movementDataUrl(media_id, part);
+  }
+  const keys = useKeys.getState().storage;
+  if (!keys) throw new Error('Add your Cloudflare storage in Settings to use this model with videos on your phone.');
+  const status = await uploadVideo(media_id, part, uploadLink(keys, object));
+  if (status < 200 || status > 299) refuse(status);
+  return modelLink(keys, object);
+}
+
+/** Deletes the job's recording from storage. When that fails the job remembers it for the next launch. */
+async function clearUpload(job: Job): Promise<Job> {
+  const keys = useKeys.getState().storage;
+  if (!job.upload || !keys) return job;
+  try {
+    await removeObject(keys, job.upload);
+    return { ...job, upload: undefined };
+  } catch {
+    return job;
+  }
 }
 
 /** Collect a finished job: download, measure, place. Safe to run twice. */
@@ -124,7 +155,7 @@ async function finish(film: string, job: Job, url: string, cost: number | null) 
     { aspect_ratio: job.request.aspect_ratio, resolution: canvasResolution(job.request.resolution) },
     { [job.id]: { frames, duration_s: seconds } },
   );
-  await saveJob(film, { ...job, status: 'complete', placed_clip_id: clipId, duration_s: seconds, cost });
+  await saveJob(film, await clearUpload({ ...job, status: 'complete', placed_clip_id: clipId, duration_s: seconds, cost }));
 }
 
 async function check(film: string, job: Job) {
@@ -132,13 +163,13 @@ async function check(film: string, job: Job) {
   try {
     const result = await pollVideo(openRouterKey(), job.job_id);
     if (result.state === 'running') return;
-    if (result.state === 'failed') return saveJob(film, { ...job, status: 'failed', error: result.error });
+    if (result.state === 'failed') return await saveJob(film, await clearUpload({ ...job, status: 'failed', error: result.error }));
     await finish(film, job, result.url, result.cost);
   } catch (e) {
     // A dropped connection is retried on the next pass; a refused key or a lost job is reported.
     const status = (e as { status?: number | null }).status;
     if (status === 401 || status === 404) {
-      await saveJob(film, { ...job, status: 'failed', error: e instanceof Error ? e.message : 'This shot was lost.' });
+      await saveJob(film, await clearUpload({ ...job, status: 'failed', error: e instanceof Error ? e.message : 'This shot was lost.' }));
     }
   }
 }
@@ -175,8 +206,20 @@ export function wake() {
   schedule();
 }
 
+/** Recordings that couldn't be deleted when their shot finished. */
+async function clearLeftovers() {
+  for (const film of await listFilms()) {
+    for (const job of await listJobs(film.id)) {
+      if (!job.upload || job.status === 'running') continue;
+      const cleared = await clearUpload(job);
+      if (cleared !== job) await saveJob(film.id, cleared);
+    }
+  }
+}
+
 /** Called once at launch. Jobs started before the app closed are picked up here. */
 export function startRunner() {
+  void clearLeftovers();
   wake();
   const sub = AppState.addEventListener('change', (state) => {
     if (state === 'active') wake();

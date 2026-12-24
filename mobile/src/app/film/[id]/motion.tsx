@@ -21,11 +21,12 @@ import { Text } from '@/components/Text';
 import { TrimTrack } from '@/components/timeline/TrimTrack';
 import { color, font, gutter, radius, space } from '@/design/tokens';
 import type { ShotRequest } from '@/local/jobs';
+import { useKeys } from '@/local/keys';
 import { mediaUri, personUri } from '@/local/media';
 import { bringMovement, rescueMovement, shotLink, type From } from '@/local/motion';
 import { useTile } from '@/local/useTile';
 import { pickRatio, pickResolution, sortResolutions } from '@/lib/generate';
-import { MOTION_MAX, MOTION_MIN, motionModels, motionPrompt, motionSeconds } from '@/lib/motion';
+import { MOTION_MAX, MOTION_MIN, motionModels, motionPrompt, motionSeconds, takesInline } from '@/lib/motion';
 import { usd } from '@/lib/pricing';
 import { activeTake, toFrames, toSeconds } from '@/lib/timeline';
 import type { Range } from '@/lib/trim';
@@ -63,8 +64,10 @@ export default function Motion() {
   });
   const hosted = movement?.kind === 'shot' ? (link.data ?? null) : null;
 
+  const storage = useKeys((k) => k.storage !== null);
+
   const seconds = !movement ? 0 : movement.kind === 'shot' ? movement.seconds : toSeconds(movement.kept.end - movement.kept.start, MOVEMENT_RATE);
-  const choices = motionModels(models.data?.models ?? [], { hosted: hosted !== null, seconds });
+  const choices = motionModels(models.data?.models ?? [], { hosted: hosted !== null || storage, seconds });
   const model = choices.find((m) => m.id === modelChoice) ?? choices[0] ?? null;
 
   const canvas = state?.sequence.primary.length ? state.sequence.canvas : null;
@@ -98,14 +101,17 @@ export default function Motion() {
             ? { url: hosted }
             : {
                 media_id: movement.media_id,
-                start: movement.kind === 'video' ? toSeconds(movement.kept.start, MOVEMENT_RATE) : 0,
-                end: movement.kind === 'video' ? toSeconds(movement.kept.end, MOVEMENT_RATE) : movement.seconds,
-                ratio: movement.kind === 'video' ? movement.ratio : filmRatio,
+                part:
+                  movement.kind === 'video'
+                    ? { start: toSeconds(movement.kept.start, MOVEMENT_RATE), end: toSeconds(movement.kept.end, MOVEMENT_RATE), ratio: movement.ratio }
+                    : { start: 0, end: movement.seconds, ratio: filmRatio },
               },
           task: entry?.supported_tasks?.includes('generate') ? 'generate' : undefined,
           place: clip ? { mode: 'after', clip_id: clip } : { mode: 'append', clip_id: '' },
         }
       : null;
+
+  const uploads = request?.motion && 'media_id' in request.motion && !takesInline(request.model);
 
   const bring = async (from: From) => {
     setError(null);
@@ -222,7 +228,7 @@ export default function Motion() {
 
         <Button title={`Generate${cost != null ? ` · ${usd(cost)}` : ''}`} icon={Sparkles} loading={start.isPending} disabled={!request || busy} onPress={submit} />
         <Text variant="caption" tone="tertiary" style={styles.footnote}>
-          Your video and photo go to the model through your OpenRouter account. Only use people who have agreed to it.
+          {uploads ? 'Your video waits in your Cloudflare storage until the shot is done. ' : ''}Your video and photo go to the model through your OpenRouter account. Only use people who have agreed to it.
         </Text>
       </ScrollView>
     </View>

@@ -18,7 +18,7 @@ export const MOTION_MAX = 15;
 const FROM_ADDRESS = ['alibaba/wan-3.0', 'alibaba/happywan', 'alibaba/wan-3.0-prime', 'alibaba/happywan-prime'];
 const INLINE = ['google/gemini-omni-1.2-flash', 'google/gemini-omni-1.1-flash'];
 
-/** Models that can copy a movement of this length. A video that is only on the phone has no web address. */
+/** Models that can copy a movement of this length. `hosted`: the video has a web address, or storage that can give it one. */
 export function motionModels(models: readonly VideoModel[], { hosted, seconds }: { hosted: boolean; seconds: number }) {
   return (hosted ? [...FROM_ADDRESS, ...INLINE] : INLINE)
     .map((id) => models.find((m) => m.id === id))
@@ -36,6 +36,9 @@ export function swapPrompt(who: string) {
     'Keep the movement, timing, pose, the camera move, the place, the lighting and everyone else exactly as they are.'
   );
 }
+
+/** Models that take a recording inside the request; the rest fetch it from an address. */
+export const takesInline = (model: string) => INLINE.includes(model);
 
 /** The new shot runs as long as the movement, in whole seconds; null when the model can't. */
 export function motionSeconds(model: VideoModel, seconds: number) {

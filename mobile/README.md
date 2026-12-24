@@ -46,10 +46,19 @@ not for the Play Store.
 ## Videos sent to models
 
 OpenRouter takes a video inside the request only for the Gemini Omni models;
-every other model needs a public web address. So a movement filmed on the
-phone goes to Gemini Omni as a small silent 720p MP4, while a shot made in the
-app goes to any model through OpenRouter's own signed link, for as long as
-OpenRouter keeps its copy. `src/lib/motion.ts` decides which models are offered.
+every other model needs a public web address. So:
+
+- A shot made in the app goes to any model through OpenRouter's own signed
+  link, for as long as OpenRouter keeps its copy.
+- With Cloudflare R2 keys in Settings (the studio's `MOVIECREW_S3_*` values),
+  a recording or an older shot is uploaded to that bucket under `phone/`. The
+  model gets a private link that lasts an hour, and the file is deleted when
+  the shot is done. `src/lib/storage.ts` signs the links.
+- Without those keys a recording goes only to Gemini Omni, inside the request.
+
+The R2 keys are the person's own, kept like the other keys. Never build a
+bucket's keys into the app: anyone with the APK could read them.
+`src/lib/motion.ts` decides which models are offered.
 
 ## Rules
 

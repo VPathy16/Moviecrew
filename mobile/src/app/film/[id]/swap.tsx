@@ -16,6 +16,7 @@ import { SheetHeader } from '@/components/SheetHeader';
 import { Text } from '@/components/Text';
 import { color, font, gutter, radius, space } from '@/design/tokens';
 import type { ShotRequest } from '@/local/jobs';
+import { useKeys } from '@/local/keys';
 import { personUri } from '@/local/media';
 import { shotLink } from '@/local/motion';
 import { useTile } from '@/local/useTile';
@@ -52,6 +53,8 @@ export default function Swap() {
   const still = useTile(media, 0);
   const link = useQuery({ queryKey: ['shot-link', media], queryFn: () => shotLink(id, media!), enabled: media !== null, staleTime: 5 * 60_000 });
 
+  const storage = useKeys((k) => k.storage !== null);
+
   const choices = swapModels(models.data?.models ?? []);
   const model = choices.find((m) => m.id === modelChoice) ?? choices[0] ?? null;
   const resolution = model
@@ -64,7 +67,7 @@ export default function Swap() {
   const cost = model && seconds ? shotPrice(entry, { seconds, resolution, ratio, audio: false, inputSeconds: seconds }) : null;
 
   const request: ShotRequest | null =
-    model && performer && link.data && seconds
+    model && performer && media && (link.data || storage) && seconds
       ? {
           id: requestId,
           prompt: swapPrompt(who),
@@ -74,7 +77,7 @@ export default function Swap() {
           resolution,
           audio: model.audio,
           reference: personUri(performer),
-          motion: { url: link.data },
+          motion: link.data ? { url: link.data } : { media_id: media, part: null },
           task: 'edit',
           place: { mode: 'take', clip_id: clipId },
         }
@@ -86,7 +89,7 @@ export default function Swap() {
     start.mutate(request, { onSuccess: () => router.back(), onError: (e) => setError(e.message || 'Couldn’t start this shot.') });
   };
 
-  const gone = link.isSuccess && link.data === null;
+  const gone = link.isSuccess && link.data === null && !storage;
 
   return (
     <View style={styles.root}>
@@ -98,9 +101,9 @@ export default function Swap() {
           <ActivityIndicator color={color.accent} />
         ) : gone ? (
           <Text variant="body" tone="secondary">
-            OpenRouter no longer keeps a copy of this shot, and the models that replace people need one. This works on shots you made recently.
+            OpenRouter no longer keeps a copy of this shot, and the models that replace people need one. This works on shots you made recently, or on any shot once you add Cloudflare storage in Settings.
           </Text>
-        ) : link.isError || models.isError ? (
+        ) : (link.isError && !storage) || models.isError ? (
           <Text variant="body" tone="secondary">
             Couldn’t reach OpenRouter. Check your connection.
           </Text>
@@ -137,7 +140,7 @@ export default function Swap() {
             </Field>
             <Button title={`Replace${cost != null ? ` · ${usd(cost)}` : ''}`} icon={Sparkles} loading={start.isPending} disabled={!request} onPress={submit} />
             <Text variant="caption" tone="tertiary" style={styles.footnote}>
-              Your photo goes to the model through your OpenRouter account. Only use people who have agreed to it.
+              {request?.motion && 'media_id' in request.motion ? 'The shot waits in your Cloudflare storage until this is done. ' : ''}Your photo goes to the model through your OpenRouter account. Only use people who have agreed to it.
             </Text>
           </>
         )}

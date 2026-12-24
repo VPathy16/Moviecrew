@@ -95,6 +95,10 @@ export async function movementDataUrl(): Promise<string> {
   throw new Error('Sending a recording works in the phone app.');
 }
 
+export async function uploadVideo(): Promise<number> {
+  throw new Error('Sending a recording works in the phone app.');
+}
+
 const people = new Map<string, string>();
 
 export const personUri = (id: string) => people.get(id) ?? '';

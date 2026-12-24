@@ -1,5 +1,6 @@
+import * as Crypto from 'expo-crypto';
 import { router } from 'expo-router';
-import { Eye, EyeOff, KeyRound, X } from 'lucide-react-native';
+import { ChevronDown, ChevronUp, Cloud, Eye, EyeOff, KeyRound, X } from 'lucide-react-native';
 import { useState } from 'react';
 import { KeyboardAvoidingView, Linking, Platform, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -12,10 +13,12 @@ import { Text } from '@/components/Text';
 import { color, font, gutter, radius, space } from '@/design/tokens';
 import { saveKeys, useKeys } from '@/local/keys';
 import { usd } from '@/lib/pricing';
+import { readStorageForm, type StorageForm } from '@/lib/storage';
 import { checkKey as checkAnthropic } from '@/providers/anthropic';
 import { checkKey as checkOpenRouter } from '@/providers/openrouter';
+import { checkStorage } from '@/providers/storage';
 
-type Problem = { field: 'openrouter' | 'anthropic'; message: string };
+type Problem = { field: 'openrouter' | 'anthropic' | 'storage'; message: string };
 
 /**
  * The person's own provider keys. Shown on first launch and from the home
@@ -27,6 +30,8 @@ export default function Settings() {
   const saved = useKeys();
   const [openrouter, setOpenrouter] = useState(saved.openrouter ?? '');
   const [anthropic, setAnthropic] = useState(saved.anthropic ?? '');
+  const [storage, setStorage] = useState<StorageForm>(saved.storage ?? { endpoint: '', bucket: '', accessKey: '', secretKey: '' });
+  const [storageOpen, setStorageOpen] = useState(saved.storage !== null);
   const [checking, setChecking] = useState(false);
   const [problem, setProblem] = useState<Problem | null>(null);
   const [credit, setCredit] = useState<number | null>(null);
@@ -46,8 +51,15 @@ export default function Settings() {
           throw { field: 'anthropic', message: e.message } satisfies Problem;
         });
       }
+      const bucket = await (async () => {
+        const keys = readStorageForm(storage);
+        if (keys) await checkStorage(keys, `phone/check-${Crypto.randomUUID()}.txt`);
+        return keys;
+      })().catch((e: Error) => {
+        throw { field: 'storage', message: e.message } satisfies Problem;
+      });
       setCredit(remaining);
-      await saveKeys({ openrouter: or, anthropic: an });
+      await saveKeys({ openrouter: or, anthropic: an, storage: bucket });
       if (router.canGoBack()) router.back();
       else router.replace('/');
     } catch (e) {
@@ -101,6 +113,45 @@ export default function Settings() {
           url="https://console.anthropic.com/settings/keys"
         />
 
+        <View style={{ gap: space.lg }}>
+          <ScalePressable
+            accessibilityRole="button"
+            accessibilityLabel="Cloudflare storage, optional"
+            accessibilityState={{ expanded: storageOpen }}
+            onPress={() => setStorageOpen((o) => !o)}
+            style={styles.storage}
+          >
+            <Cloud size={22} color={color.accent} strokeWidth={2} />
+            <View style={{ flex: 1, gap: space.xxs }}>
+              <Text variant="headline">Cloudflare storage</Text>
+              <Text variant="caption" tone="secondary">
+                {saved.storage ? `Using ${saved.storage.bucket}.` : 'Optional.'} Lets Wan and HappyWan use videos you filmed.
+              </Text>
+            </View>
+            {storageOpen ? <ChevronUp size={20} color={color.textTertiary} /> : <ChevronDown size={20} color={color.textTertiary} />}
+          </ScalePressable>
+          {storageOpen ? (
+            <>
+              <Text variant="caption" tone="secondary">
+                Your own R2 bucket. If you have MovieCrew on a computer, the same four values are in its Settings. A video stays there only until its
+                shot is done.
+              </Text>
+              <PlainField label="S3 address" value={storage.endpoint} onChange={(endpoint) => setStorage({ ...storage, endpoint })} placeholder="https://….r2.cloudflarestorage.com" />
+              <PlainField label="Bucket" value={storage.bucket} onChange={(bucket) => setStorage({ ...storage, bucket })} placeholder="moviecrew" />
+              <PlainField label="Access key ID" value={storage.accessKey} onChange={(accessKey) => setStorage({ ...storage, accessKey })} placeholder="32 letters and numbers" />
+              <KeyField
+                label="Secret access key"
+                value={storage.secretKey}
+                onChange={(secretKey) => setStorage({ ...storage, secretKey })}
+                placeholder="64 letters and numbers"
+                error={problem?.field === 'storage' ? problem.message : null}
+                help="dash.cloudflare.com"
+                url="https://dash.cloudflare.com/?to=/:account/r2/api-tokens"
+              />
+            </>
+          ) : null}
+        </View>
+
         {credit !== null ? (
           <Text variant="caption" tone="secondary">
             {usd(credit)} of OpenRouter credit left.
@@ -113,9 +164,27 @@ export default function Settings() {
   );
 }
 
+function PlainField(p: { label: string; value: string; onChange: (v: string) => void; placeholder: string }) {
+  return (
+    <Field label={p.label}>
+      <TextInput
+        value={p.value}
+        onChangeText={p.onChange}
+        placeholder={p.placeholder}
+        placeholderTextColor={color.textTertiary}
+        selectionColor={color.accent}
+        autoCapitalize="none"
+        autoCorrect={false}
+        accessibilityLabel={p.label}
+        style={[styles.input, { marginVertical: -space.xs }]}
+      />
+    </Field>
+  );
+}
+
 function KeyField(p: {
   label: string;
-  aside: string;
+  aside?: string;
   value: string;
   onChange: (v: string) => void;
   placeholder: string;
@@ -166,6 +235,16 @@ const styles = StyleSheet.create({
   body: { paddingHorizontal: gutter, gap: space.xxl },
   top: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   badge: { width: 48, height: 48, borderRadius: radius.md, backgroundColor: color.accentSoft, alignItems: 'center', justifyContent: 'center' },
+  storage: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.md,
+    padding: space.lg,
+    borderRadius: radius.lg,
+    backgroundColor: color.surface,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: color.hairline,
+  },
   row: { flexDirection: 'row', alignItems: 'center', gap: space.sm, marginVertical: -space.sm },
   input: { color: color.text, fontFamily: font.regular, fontSize: 17, lineHeight: 22, padding: 0, minHeight: 28 },
   problem: { padding: space.md, borderRadius: radius.md, backgroundColor: 'rgba(255,90,95,0.10)' },
