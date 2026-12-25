@@ -9,38 +9,50 @@ import { Text } from './Text';
 type Props = {
   title: string;
   onPress: () => void;
-  variant?: 'primary' | 'secondary';
+  /** Primary is the one thing a screen is for. The others sit beside or under it. */
+  variant?: 'primary' | 'secondary' | 'cream' | 'red';
   icon?: LucideIcon;
-  /** Shown on the right, for a step forward. */
-  trailingIcon?: LucideIcon;
+  /** What it costs, or how much of it, said quietly after the title. */
+  detail?: string;
   loading?: boolean;
   disabled?: boolean;
   accessibilityHint?: string;
 };
 
-export function Button({ title, onPress, variant = 'primary', icon: Icon, trailingIcon: Trailing, loading, disabled, accessibilityHint }: Props) {
+const LOOK = {
+  primary: { fill: color.marigold, ink: color.ink },
+  secondary: { fill: color.surfaceRaised, ink: color.cream },
+  cream: { fill: color.cream, ink: color.ink },
+  red: { fill: color.vermilion, ink: color.cream },
+} as const;
+
+export function Button({ title, onPress, variant = 'primary', icon: Icon, detail, loading, disabled, accessibilityHint }: Props) {
   const primary = variant === 'primary';
-  const ink = primary ? color.textOnAccent : color.text;
+  const { fill, ink } = LOOK[variant];
   return (
     <ScalePressable
       accessibilityRole="button"
-      accessibilityLabel={title}
+      accessibilityLabel={detail ? `${title}, ${detail}` : title}
       accessibilityHint={accessibilityHint}
       accessibilityState={{ disabled: disabled || loading, busy: loading }}
       haptic={primary ? 'medium' : 'light'}
       onPress={onPress}
       disabled={disabled || loading}
-      style={[styles.base, primary ? styles.primary : styles.secondary]}
+      style={[styles.base, { backgroundColor: fill }, primary && styles.primary]}
     >
       {loading ? (
         <ActivityIndicator color={ink} />
       ) : (
         <View style={styles.row}>
-          {Icon ? <Icon size={18} strokeWidth={2.2} color={ink} /> : null}
-          <Text variant="headline" style={{ color: ink }}>
+          {Icon ? <Icon size={primary ? 22 : 20} strokeWidth={2.4} color={ink} /> : null}
+          <Text variant={primary ? 'button' : 'headline'} numberOfLines={1} style={[{ color: ink }, styles.title]}>
             {title}
           </Text>
-          {Trailing ? <Trailing size={18} strokeWidth={2.2} color={ink} /> : null}
+          {detail ? (
+            <Text variant="label" numberOfLines={1} style={{ color: ink }}>
+              {detail}
+            </Text>
+          ) : null}
         </View>
       )}
     </ScalePressable>
@@ -48,8 +60,8 @@ export function Button({ title, onPress, variant = 'primary', icon: Icon, traili
 }
 
 const styles = StyleSheet.create({
-  base: { height: 54, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center', paddingHorizontal: space.xxl },
-  primary: { backgroundColor: color.accent },
-  secondary: { backgroundColor: color.surfaceRaised, borderWidth: StyleSheet.hairlineWidth, borderColor: color.hairlineStrong },
-  row: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
+  base: { minHeight: 54, borderRadius: radius.lg, alignItems: 'center', justifyContent: 'center', paddingHorizontal: space.lg },
+  primary: { minHeight: 62 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 10, maxWidth: '100%' },
+  title: { flexShrink: 1 },
 });

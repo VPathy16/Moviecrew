@@ -113,6 +113,25 @@ class FilmVideoTest {
     assertTrue(Color.red(frame.getPixel(frame.width / 4, frame.height / 2)) != Color.red(frame.getPixel(frame.width * 3 / 4, frame.height / 2)))
   }
 
+  /** A red figure on green, with one half-green pixel column at its edge. */
+  @Test
+  fun cutsAFigureOffItsGround() {
+    val picture = Bitmap.createBitmap(100, 60, Bitmap.Config.ARGB_8888)
+    for (x in 0 until 100) for (y in 0 until 60) {
+      picture.setPixel(x, y, if (y < 20 || x < 40) Color.rgb(20, 230, 30) else if (x == 40) Color.rgb(110, 180, 60) else Color.rgb(200, 40, 40))
+    }
+    val input = File(context.cacheDir, "figure.png").also { file -> file.outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) } }
+    val output = File(context.cacheDir, "cut/figure.png")
+    assertTrue(CutOut.cut(input, output, green = true))
+    val cut = android.graphics.BitmapFactory.decodeFile(output.path)
+    assertEquals(0, Color.alpha(cut.getPixel(10, 10)))
+    assertEquals(Color.rgb(200, 40, 40), cut.getPixel(70, 40))
+    val edge = cut.getPixel(40, 40)
+    assertTrue("edge alpha ${Color.alpha(edge)}", Color.alpha(edge) in 1..254)
+    assertTrue(Color.green(edge) <= Color.red(edge) + 2)
+    assertFalse(CutOut.cut(input, output, green = false))
+  }
+
   @Test
   fun cancellingLeavesNoFile() {
     val spec = spec("cancelled.mp4", ExportClip(asset("red-then-blue.mp4"), 0, null, mute = false))

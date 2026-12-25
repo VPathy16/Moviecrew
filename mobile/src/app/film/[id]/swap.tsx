@@ -128,11 +128,11 @@ export default function Swap() {
               />
             </Field>
             {choices.length > 1 ? (
-              <Field label="Model">
+              <Field label="Model" bare>
                 <ChoiceRow label="Model" options={choices.map((m) => ({ value: m.id, label: m.name }))} value={model.id} onChange={setModel} />
               </Field>
             ) : null}
-            <Field label="Resolution">
+            <Field label="Resolution" bare>
               <ChoiceRow
                 label="Resolution"
                 options={sortResolutions(model.resolutions).map((r) => ({ value: r, label: r }))}
@@ -140,7 +140,7 @@ export default function Swap() {
                 onChange={setResolution}
               />
             </Field>
-            <Button title={`Replace${cost != null ? ` · ${usd(cost)}` : ''}`} icon={Sparkles} loading={start.isPending} disabled={!request} onPress={submit} />
+            <Button title="Replace" detail={cost != null ? usd(cost) : undefined} icon={Sparkles} loading={start.isPending} disabled={!request} onPress={submit} />
             <Text variant="caption" tone="tertiary" style={styles.footnote}>
               {request?.motion && 'media_id' in request.motion ? 'The shot waits in your Cloudflare storage until this is done. ' : ''}Your photo goes to the model through your OpenRouter account. Only use people who have agreed to it.
             </Text>

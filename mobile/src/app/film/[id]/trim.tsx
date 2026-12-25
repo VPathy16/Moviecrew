@@ -101,7 +101,7 @@ export default function Trim() {
       <View style={styles.preview}>
         <VideoView player={player} style={StyleSheet.absoluteFill} contentFit="contain" nativeControls={false} />
         <View style={styles.badge}>
-          <Text variant="label" caps>
+          <Text variant="label">
             {focus === 'start' ? 'First frame' : 'Last frame'}
           </Text>
         </View>
@@ -144,7 +144,7 @@ export default function Trim() {
 function Readout({ label, value, strong }: { label: string; value: string; strong?: boolean }) {
   return (
     <View style={styles.readoutCell}>
-      <Text variant="label" tone="tertiary" caps>
+      <Text variant="label" tone="tertiary">
         {label}
       </Text>
       <Text variant="numeric" tone={strong ? 'accent' : undefined}>

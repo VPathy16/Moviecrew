@@ -4,6 +4,8 @@
  * visits), and stills come from a <video> drawn onto a canvas.
  */
 
+import type { Ground } from '@/lib/board';
+
 const KEY = 'moviecrew:media';
 const uris: Record<string, string> = JSON.parse(globalThis.localStorage?.getItem(KEY) ?? '{}');
 const tiles = new Map<string, Promise<string>>();
@@ -109,4 +111,40 @@ export async function keepPicture(id: string, uri: string) {
 
 export function removePicture(id: string) {
   pictures.delete(id);
+}
+
+export const posterUri = pictureUri;
+export const removePoster = removePicture;
+
+/** The same cut the phones make in modules/film-video (CutOut.kt, CutOut.swift). */
+export async function keepPoster(id: string, uri: string, ground: Ground) {
+  const image = new Image();
+  image.src = uri;
+  await image.decode();
+  const canvas = document.createElement('canvas');
+  canvas.width = image.naturalWidth;
+  canvas.height = image.naturalHeight;
+  const context = canvas.getContext('2d')!;
+  context.drawImage(image, 0, 0);
+  const picture = context.getImageData(0, 0, canvas.width, canvas.height);
+  const { data, width } = picture;
+  const excess = (i: number) => (ground === 'green' ? data[i + 1]! - Math.max(data[i]!, data[i + 2]!) : Math.min(data[i]!, data[i + 2]!) - data[i + 1]!);
+  const corner = Math.min(excess((4 * width + 4) * 4), excess((4 * width + width - 5) * 4));
+  if (corner < 70) return false;
+  const low = corner * 0.15;
+  const high = corner * 0.6;
+  for (let i = 0; i < data.length; i += 4) {
+    const over = excess(i);
+    if (over <= low) continue;
+    const solid = Math.max(0, 1 - (over - low) / (high - low));
+    if (ground === 'green') data[i + 1]! -= over;
+    else {
+      data[i]! -= over;
+      data[i + 2]! -= over;
+    }
+    data[i + 3] = Math.round(solid * 255);
+  }
+  context.putImageData(picture, 0, 0);
+  pictures.set(id, canvas.toDataURL('image/png'));
+  return true;
 }

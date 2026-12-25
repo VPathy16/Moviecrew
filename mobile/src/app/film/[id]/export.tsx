@@ -45,7 +45,7 @@ export default function Export() {
 
   return (
     <View style={styles.root}>
-      <SheetHeader title="Export" subtitle={plan && canvas ? `${canvas.aspect_ratio} · ${timecode(plan.seconds)}` : undefined} />
+      <SheetHeader title="Save or share" subtitle={plan && canvas ? `${canvas.aspect_ratio} · ${timecode(plan.seconds)}` : undefined} />
       <ScrollView contentContainerStyle={[styles.body, { paddingBottom: insets.bottom + space.xxl }]}>
         {latest && !mine ? (
           <Field label="Latest export">
@@ -57,14 +57,15 @@ export default function Export() {
           <Progress fraction={mine.fraction} />
         ) : (
           <>
-            <Field label="Resolution">
+            <Field label="Resolution" bare>
               <ChoiceRow label="Resolution" options={SIZES} value={resolution} onChange={setSize} />
             </Field>
-            <Field label="Quality">
+            <Field label="Quality" bare>
               <ChoiceRow label="Quality" options={QUALITY} value={quality} onChange={setQuality} />
             </Field>
             <Button
-              title={plan ? `Export · about ${fileSize(plan.bytes)}` : 'Export'}
+              title="Save the film"
+              detail={plan ? `about ${fileSize(plan.bytes)}` : undefined}
               icon={Clapperboard}
               disabled={!plan?.clips.length || running !== null}
               onPress={() => state && void startExport(id, film.data?.title ?? '', state, { resolution, quality })}

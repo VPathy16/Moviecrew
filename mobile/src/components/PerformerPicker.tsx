@@ -37,7 +37,7 @@ export function PerformerPicker({ film, label, onError }: { film: string; label:
   };
 
   return (
-    <Field label={label}>
+    <Field label={label} bare>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.row} accessibilityRole="radiogroup" accessibilityLabel={label}>
         <Add icon={Camera} label="Photograph someone" busy={busy === 'camera'} disabled={busy !== null} onPress={() => void bring('camera')} />
         <Add icon={Images} label="Choose a photo" busy={busy === 'gallery'} disabled={busy !== null} onPress={() => void bring('gallery')} />
@@ -73,5 +73,5 @@ const styles = StyleSheet.create({
   row: { gap: space.sm },
   tile: { width: 72, height: 96, borderRadius: radius.md, overflow: 'hidden', backgroundColor: color.surfaceRaised, borderWidth: 2, borderColor: 'transparent' },
   chosen: { borderColor: color.accent },
-  add: { alignItems: 'center', justifyContent: 'center', borderWidth: StyleSheet.hairlineWidth, borderColor: color.hairlineStrong },
+  add: { alignItems: 'center', justifyContent: 'center' },
 });

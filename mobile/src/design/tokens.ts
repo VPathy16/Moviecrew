@@ -2,35 +2,54 @@
  * Design tokens. Every colour, size and duration in the app comes from here,
  * so a screen never carries a literal value of its own.
  *
- * The look is a dark screening room: near-black surfaces, hairline borders,
- * MovieCrew coral as the one accent, an editorial serif for titles and Inter
- * for everything you operate.
+ * The look is a painted film poster: flat blocks of marigold, vermilion,
+ * teal and violet on warm black, cream ink, tall Anton capitals for
+ * anything that is announced and Archivo for anything you read or operate.
  */
 
 export const color = {
-  bg: '#0B0B0D',
-  surface: '#141417',
-  surfaceRaised: '#1C1C21',
-  surfacePressed: '#24242A',
-  hairline: 'rgba(255,255,255,0.08)',
-  hairlineStrong: 'rgba(255,255,255,0.16)',
-  scrim: 'rgba(11,11,13,0.72)',
-  /** Bars that float over scrolling content; Android draws no blur behind them. */
-  bar: 'rgba(11,11,13,0.95)',
+  // The poster inks. A screen or card is filled with one of them, flat.
+  marigold: '#F6B500',
+  vermilion: '#D2271A',
+  teal: '#0C4A4C',
+  violet: '#5B3DB6',
+  ink: '#14110C',
+  cream: '#FFF6E0',
 
-  text: '#F4F4F6',
-  textSecondary: '#A3A3AD',
-  textTertiary: '#6E6E78',
-  textOnAccent: '#1A0B06',
+  bg: '#14110C',
+  surface: '#221D15',
+  surfaceRaised: '#30291E',
+  surfacePressed: '#3E3628',
+  hairline: 'rgba(255,246,224,0.10)',
+  hairlineStrong: 'rgba(255,246,224,0.24)',
+  scrim: 'rgba(20,17,12,0.72)',
+  /** Bars that float over scrolling content. */
+  bar: 'rgba(20,17,12,0.96)',
+  /** Lines and shades drawn on a coloured block. */
+  onBlock: 'rgba(20,17,12,0.22)',
 
-  accent: '#F27656',
-  accentPressed: '#E0613F',
-  accentSoft: 'rgba(242,118,86,0.14)',
+  text: '#FFF6E0',
+  textSecondary: '#CFC4AA',
+  textTertiary: '#A99E85',
+  textOnAccent: '#14110C',
 
-  success: '#4ED48A',
+  accent: '#F6B500',
+  accentSoft: 'rgba(246,181,0,0.16)',
+
+  success: '#5FCF97',
   warning: '#FFC53D',
-  danger: '#FF5A5F',
+  danger: '#FF7A66',
+  dangerSoft: 'rgba(210,39,26,0.22)',
 } as const;
+
+/** Block colours in the order scenes and films take them, each with an ink that reads on it. */
+export const blocks = [
+  { fill: color.teal, ink: color.cream, sun: color.marigold },
+  { fill: color.violet, ink: color.cream, sun: color.vermilion },
+  { fill: color.vermilion, ink: color.cream, sun: color.marigold },
+  { fill: color.marigold, ink: color.ink, sun: color.vermilion },
+] as const;
+export type Block = (typeof blocks)[number];
 
 export const space = {
   xxs: 2,
@@ -45,7 +64,7 @@ export const space = {
 } as const;
 
 /** Horizontal page margin: one value, so every screen's edges line up. */
-export const gutter = space.xl;
+export const gutter = space.lg;
 
 export const radius = {
   sm: 8,
@@ -56,23 +75,26 @@ export const radius = {
 } as const;
 
 export const font = {
-  display: 'InstrumentSerif_400Regular',
-  displayItalic: 'InstrumentSerif_400Regular_Italic',
-  regular: 'Inter_400Regular',
-  medium: 'Inter_500Medium',
-  semibold: 'Inter_600SemiBold',
+  display: 'Anton_400Regular',
+  /** Tamil capitals do not exist and Anton has no Tamil, so Tamil titles take Catamaran at its heaviest. */
+  displayTamil: 'Catamaran_900Black',
+  regular: 'Archivo_400Regular',
+  medium: 'Archivo_500Medium',
+  semibold: 'Archivo_600SemiBold',
+  bold: 'Archivo_700Bold',
 } as const;
 
 export const type = {
-  hero: { fontFamily: font.display, fontSize: 40, lineHeight: 44, letterSpacing: -0.4 },
-  title: { fontFamily: font.display, fontSize: 30, lineHeight: 34, letterSpacing: -0.2 },
-  cardTitle: { fontFamily: font.display, fontSize: 24, lineHeight: 28 },
-  headline: { fontFamily: font.semibold, fontSize: 17, lineHeight: 22, letterSpacing: -0.2 },
-  body: { fontFamily: font.regular, fontSize: 15, lineHeight: 21 },
-  bodyStrong: { fontFamily: font.medium, fontSize: 15, lineHeight: 21 },
-  caption: { fontFamily: font.regular, fontSize: 13, lineHeight: 18 },
-  label: { fontFamily: font.medium, fontSize: 12, lineHeight: 16, letterSpacing: 0.6 },
-  numeric: { fontFamily: font.semibold, fontSize: 15, lineHeight: 20, fontVariant: ['tabular-nums'] as const },
+  hero: { fontFamily: font.display, fontSize: 44, lineHeight: 52 },
+  title: { fontFamily: font.display, fontSize: 32, lineHeight: 39 },
+  cardTitle: { fontFamily: font.display, fontSize: 23, lineHeight: 29 },
+  button: { fontFamily: font.display, fontSize: 22, lineHeight: 28 },
+  headline: { fontFamily: font.bold, fontSize: 17, lineHeight: 22 },
+  body: { fontFamily: font.regular, fontSize: 16, lineHeight: 22 },
+  bodyStrong: { fontFamily: font.semibold, fontSize: 16, lineHeight: 21 },
+  caption: { fontFamily: font.medium, fontSize: 13, lineHeight: 18 },
+  label: { fontFamily: font.bold, fontSize: 14, lineHeight: 18 },
+  numeric: { fontFamily: font.bold, fontSize: 15, lineHeight: 20, fontVariant: ['tabular-nums'] as const },
 } as const;
 
 export const motion = {

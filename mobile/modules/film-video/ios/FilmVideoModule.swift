@@ -47,6 +47,10 @@ public class FilmVideoModule: Module {
       return file.absoluteString
     }
 
+    AsyncFunction("cutOut") { (uri: URL, output: URL, ground: String) throws -> Bool in
+      try CutOut.cut(input: uri, output: output, green: ground == "green")
+    }
+
     AsyncFunction("exportFilm") { (request: ExportRecord) async throws -> String in
       let spec = ExportSpec(
         clips: request.clips.map { ExportClip(url: $0.uri, start: $0.start, end: $0.end, mute: $0.mute) },

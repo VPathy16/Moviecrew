@@ -5,21 +5,19 @@ import { color, radius, space } from '@/design/tokens';
 
 import { Text } from './Text';
 
-/** A labelled group on a surface card. */
-export function Field({ label, aside, children }: { label: string; aside?: string; children: ReactNode }) {
+/** A labelled group. `bare` leaves out the card, for rows of choices that bring their own shapes. */
+export function Field({ label, aside, bare, children }: { label: string; aside?: string; bare?: boolean; children: ReactNode }) {
   return (
     <View style={styles.field}>
       <View style={styles.head}>
-        <Text variant="label" tone="tertiary" caps>
-          {label}
-        </Text>
+        <Text variant="label">{label}</Text>
         {aside ? (
-          <Text variant="caption" tone="tertiary">
+          <Text variant="caption" tone="secondary">
             {aside}
           </Text>
         ) : null}
       </View>
-      <View style={styles.card}>{children}</View>
+      {bare ? children : <View style={styles.card}>{children}</View>}
     </View>
   );
 }
@@ -27,11 +25,5 @@ export function Field({ label, aside, children }: { label: string; aside?: strin
 const styles = StyleSheet.create({
   field: { gap: space.sm },
   head: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline' },
-  card: {
-    backgroundColor: color.surface,
-    borderRadius: radius.lg,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: color.hairline,
-    padding: space.lg,
-  },
+  card: { backgroundColor: color.surface, borderRadius: radius.lg, padding: space.lg },
 });

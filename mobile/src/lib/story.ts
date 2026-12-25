@@ -61,7 +61,8 @@ export function jsonSchema(schema: z.ZodType) {
 
 /* ---- what the film keeps --------------------------------------------------- */
 
-export type Shot = ShotList['shots'][number] & { id: string };
+/** `still` is the picture its video starts from, once drawn. */
+export type Shot = ShotList['shots'][number] & { id: string; still?: string };
 /** `shots` is null until the scene has been written. */
 export type Scene = Outline['scenes'][number] & { id: string; shots: Shot[] | null };
 export type Story = Omit<Outline, 'scenes'> & { scenes: Scene[]; cost_usd: number };
@@ -218,7 +219,7 @@ export function dressed(story: Story, cast: readonly Given[]): Story {
   return { ...story, characters: wear(story.characters), locations: wear(story.locations), objects: wear(story.objects) };
 }
 
-export function withShot(story: Story, shotId: string, patch: Partial<Pick<Shot, 'prompt' | 'line'>>): Story {
+export function withShot(story: Story, shotId: string, patch: Partial<Pick<Shot, 'prompt' | 'line' | 'still'>>): Story {
   return {
     ...story,
     scenes: story.scenes.map((s) => ({ ...s, shots: s.shots?.map((x) => (x.id === shotId ? { ...x, ...patch } : x)) ?? null })),
@@ -243,7 +244,7 @@ export function neighbour(planned: readonly PlannedShot[], shotId: string | unde
 
 /** Planned shots that are on the timeline or being made right now. */
 export function shotsInHand(clips: readonly { story_shot: string }[], jobs: readonly { shot_id?: string | null; status: string }[]): Set<string> {
-  const making = jobs.filter((j) => j.status === 'submitting' || j.status === 'running').map((j) => j.shot_id ?? '');
+  const making = jobs.filter((j) => j.status === 'queued' || j.status === 'submitting' || j.status === 'running').map((j) => j.shot_id ?? '');
   return new Set([...clips.map((c) => c.story_shot), ...making].filter(Boolean));
 }
 

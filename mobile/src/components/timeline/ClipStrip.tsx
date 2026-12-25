@@ -1,9 +1,9 @@
-import { AlertCircle, ArrowLeftToLine, ArrowRightToLine } from 'lucide-react-native';
+import { AlertCircle, Plus } from 'lucide-react-native';
 import { useEffect, useMemo, useRef } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, useWindowDimensions, View, type ScrollViewInstance } from 'react-native';
+import { ActivityIndicator, ScrollView, StyleSheet, useWindowDimensions, View, type ScrollViewInstance } from 'react-native';
 
 import type { Clip } from '@/api/schema';
-import { color, radius, space } from '@/design/tokens';
+import { color, radius, space, type Block } from '@/design/tokens';
 import { activeTake, frameAtX, layoutStrip, toSeconds, xAtFrame, type Job, type Rate } from '@/lib/timeline';
 
 import { Filmstrip } from './Filmstrip';
@@ -11,9 +11,12 @@ import { Filmstrip } from './Filmstrip';
 import { ScalePressable } from '../Pressable';
 import { Text } from '../Text';
 
-export const STRIP_HEIGHT = 64;
-const JOB_WIDTH = 96;
-const GAP = 2;
+const FILM_HEIGHT = 72;
+/** The coloured foot of a clip, which names it. */
+const NAME_HEIGHT = 28;
+const STRIP_HEIGHT = FILM_HEIGHT + NAME_HEIGHT;
+const JOB_WIDTH = 104;
+const GAP = 5;
 const ADD_SIZE = 48;
 
 type Props = {
@@ -22,9 +25,12 @@ type Props = {
   jobs: readonly Job[];
   pxPerFrame: number;
   frame: number;
-  selected: string | null;
+  /** The clip the tools work on: the one under the playhead. */
+  current: string | null;
+  /** What a clip shows, and its scene's colour. */
+  about: (clip: Clip, index: number) => { name: string; block: Block };
   onScrub: (frame: number) => void;
-  onSelect: (clipId: string | null) => void;
+  onSelect: (clipId: string) => void;
   onExtend: (mode: 'before' | 'after') => void;
   onJob: (job: Job) => void;
 };
@@ -34,7 +40,7 @@ type Props = {
  * the strip scrubs; while the film plays, the strip moves under the
  * playhead. Pending generations show where they will land.
  */
-export function ClipStrip({ rate, primary, jobs, pxPerFrame, frame, selected, onScrub, onSelect, onExtend, onJob }: Props) {
+export function ClipStrip({ rate, primary, jobs, pxPerFrame, frame, current, about, onScrub, onSelect, onExtend, onJob }: Props) {
   const { width: screen } = useWindowDimensions();
   const scroll = useRef<ScrollViewInstance>(null);
   const dragging = useRef(false);
@@ -68,7 +74,7 @@ export function ClipStrip({ rate, primary, jobs, pxPerFrame, frame, selected, on
         }}
         accessibilityLabel="Timeline. Drag to move through the film."
       >
-        <Pressable style={{ width, height: STRIP_HEIGHT }} onPress={() => onSelect(null)} accessible={false}>
+        <View style={{ width, height: STRIP_HEIGHT }}>
           {primary.length ? (
             <>
               <AddTile side="before" style={{ left: -ADD_SIZE - space.sm }} onPress={() => onExtend('before')} />
@@ -81,27 +87,32 @@ export function ClipStrip({ rate, primary, jobs, pxPerFrame, frame, selected, on
                 key={s.clip.id}
                 haptic="selection"
                 pressScale={0.98}
-                onPress={() => onSelect(s.clip.id === selected ? null : s.clip.id)}
+                onPress={() => onSelect(s.clip.id)}
                 accessibilityRole="button"
-                accessibilityLabel={`Clip ${s.index + 1}`}
-                accessibilityState={{ selected: s.clip.id === selected }}
-                style={[styles.clip, { left: s.x, width: Math.max(4, s.width) }]}
+                accessibilityLabel={`Clip ${s.index + 1}, ${about(s.clip, s.index).name}`}
+                accessibilityState={{ selected: s.clip.id === current }}
+                style={[styles.clip, { left: s.x, width: Math.max(4, s.width), backgroundColor: about(s.clip, s.index).block.fill }]}
               >
                 <Filmstrip
                   mediaId={activeTake(s.clip).media_id}
                   from={toSeconds(activeTake(s.clip).source_in, rate)}
                   to={toSeconds(activeTake(s.clip).source_out, rate)}
                   width={Math.max(4, s.width)}
-                  height={STRIP_HEIGHT}
+                  height={FILM_HEIGHT}
                 />
-                {s.clip.id === selected ? <View style={styles.selected} pointerEvents="none" /> : null}
+                <View style={styles.name}>
+                  <Text variant="label" numberOfLines={1} maxFontSizeMultiplier={1.1} style={{ color: about(s.clip, s.index).block.ink }}>
+                    {about(s.clip, s.index).name}
+                  </Text>
+                </View>
+                {s.clip.id === current ? <View style={styles.selected} pointerEvents="none" /> : null}
               </ScalePressable>
             ) : (
               <ScalePressable
                 key={s.job.item.id}
                 onPress={() => onJob(s.job)}
                 accessibilityRole="button"
-                accessibilityLabel={s.job.state === 'failed' ? 'Generation failed. Open for details.' : 'Generating a shot'}
+                accessibilityLabel={s.job.state === 'failed' ? 'A shot failed. Opens the reason.' : JOB_WORDS[s.job.item.status] ?? 'Being made'}
                 style={[styles.job, s.job.state === 'failed' && styles.jobFailed, { left: s.x, width: s.width }]}
               >
                 {s.job.state === 'failed' ? (
@@ -110,62 +121,60 @@ export function ClipStrip({ rate, primary, jobs, pxPerFrame, frame, selected, on
                   <ActivityIndicator size="small" color={color.accent} />
                 )}
                 <Text variant="caption" tone={s.job.state === 'failed' ? 'secondary' : 'accent'}>
-                  {s.job.state === 'failed' ? 'Failed' : 'Generating'}
+                  {s.job.state === 'failed' ? 'Failed' : (JOB_WORDS[s.job.item.status] ?? 'Filming')}
                 </Text>
               </ScalePressable>
             ),
           )}
-        </Pressable>
+        </View>
       </ScrollView>
-      <View pointerEvents="none" style={[styles.playhead, { left: half - 1 }]} />
+      <View pointerEvents="none" style={[styles.playhead, { left: half - 2.5 }]} />
     </View>
   );
 }
 
+/** Waiting its turn on the phone, or with OpenRouter. */
+const JOB_WORDS: Record<string, string> = { queued: 'Waiting', submitting: 'Sending' };
+
 function AddTile({ side, style, onPress }: { side: 'before' | 'after'; style: object; onPress: () => void }) {
-  const Icon = side === 'before' ? ArrowLeftToLine : ArrowRightToLine;
   return (
     <ScalePressable
       onPress={onPress}
       haptic="medium"
       accessibilityRole="button"
-      accessibilityLabel={side === 'before' ? 'Extend the start of the film' : 'Extend the end of the film'}
+      accessibilityLabel={side === 'before' ? 'Add a shot at the start' : 'Add a shot at the end'}
       style={[styles.add, style]}
     >
-      <Icon size={20} color={color.accent} strokeWidth={2.2} />
+      <Plus size={24} color={color.textOnAccent} strokeWidth={2.8} />
     </ScalePressable>
   );
 }
 
 const styles = StyleSheet.create({
+  name: { height: NAME_HEIGHT, justifyContent: 'center', paddingHorizontal: space.sm },
   wrap: { height: STRIP_HEIGHT + space.xl, justifyContent: 'center' },
-  clip: { position: 'absolute', top: 0, height: STRIP_HEIGHT, borderRadius: radius.sm, overflow: 'hidden', backgroundColor: color.surfaceRaised },
-  selected: { ...StyleSheet.absoluteFill, borderRadius: radius.sm, borderWidth: 2.5, borderColor: color.accent },
+  clip: { position: 'absolute', top: 0, height: STRIP_HEIGHT, borderRadius: 14, overflow: 'hidden' },
+  selected: { ...StyleSheet.absoluteFill, borderRadius: 14, borderWidth: 4, borderColor: color.cream },
   job: {
     position: 'absolute',
     top: 0,
     height: STRIP_HEIGHT,
-    borderRadius: radius.sm,
-    borderWidth: 1.5,
-    borderStyle: 'dashed',
-    borderColor: color.accent,
-    backgroundColor: color.accentSoft,
+    borderRadius: 14,
+    backgroundColor: color.ink,
     alignItems: 'center',
     justifyContent: 'center',
     gap: space.xs,
   },
-  jobFailed: { borderColor: color.danger, backgroundColor: 'rgba(255,90,95,0.10)' },
+  jobFailed: { borderWidth: 2, borderColor: color.danger },
   add: {
     position: 'absolute',
     top: (STRIP_HEIGHT - ADD_SIZE) / 2,
     width: ADD_SIZE,
     height: ADD_SIZE,
     borderRadius: radius.md,
-    borderWidth: 1.5,
-    borderStyle: 'dashed',
-    borderColor: color.hairlineStrong,
+    backgroundColor: color.accent,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  playhead: { position: 'absolute', top: 0, bottom: 0, width: 2, borderRadius: 1, backgroundColor: color.text },
+  playhead: { position: 'absolute', top: 0, bottom: 0, width: 5, borderRadius: 3, backgroundColor: color.cream, borderWidth: 1, borderColor: color.ink },
 });

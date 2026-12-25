@@ -2,7 +2,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import * as Crypto from 'expo-crypto';
 import { Image } from 'expo-image';
 import { router, useLocalSearchParams } from 'expo-router';
-import { ArrowRight, Paintbrush, Sparkles, X } from 'lucide-react-native';
+import { ChevronDown, ChevronUp, Clapperboard, Paintbrush, X } from 'lucide-react-native';
 import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, ScrollView, StyleSheet, Switch, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -16,6 +16,7 @@ import { Field } from '@/components/Field';
 import { LibraryTile } from '@/components/LibraryTile';
 import { IconButton } from '@/components/IconButton';
 import { SheetHeader } from '@/components/SheetHeader';
+import { ScalePressable } from '@/components/Pressable';
 import { Text } from '@/components/Text';
 import { color, font, gutter, radius, space } from '@/design/tokens';
 import type { ShotRequest } from '@/local/jobs';
@@ -29,12 +30,17 @@ import { useLibrary } from '@/state/library';
 import { usd } from '@/lib/pricing';
 import { activeTake, toSeconds } from '@/lib/timeline';
 import { shotPrice } from '@/lib/videoModels';
-import { drawPicture } from '@/providers/openrouter';
+import { drawPicture, PICTURE_USD } from '@/providers/openrouter';
 
-const COPY: Record<GenerateMode, { title: string; subtitle: string }> = {
-  first: { title: 'Opening shot', subtitle: 'Describe the first moment of your film. Edit the words before you generate.' },
-  after: { title: 'Extend after', subtitle: 'Starts on this clip’s last frame and carries the story on.' },
-  before: { title: 'Extend before', subtitle: 'Ends on this clip’s first frame. Draw where it starts, then generate.' },
+type Mode = GenerateMode | 'again';
+/** The picture a shot starts from: the clip's edge, the planned shot's still, or none. */
+type Begin = 'edge' | 'still' | 'new';
+
+const COPY: Record<Mode, { title: string; subtitle: string }> = {
+  first: { title: 'Opening shot', subtitle: 'The first moment of your film.' },
+  after: { title: 'Next shot', subtitle: 'Comes after this clip.' },
+  before: { title: 'Shot before', subtitle: 'Ends on this clip’s first frame. Draw where it starts, then make it.' },
+  again: { title: 'Try again', subtitle: 'Makes another take. You keep both and can switch between them.' },
 };
 
 /** The studio's prompt for Extend before's starting picture (moviecrew/portal/film_enhance.py). */
@@ -44,8 +50,8 @@ const leadInPrompt = (prompt: string) =>
   'only the action and positions differ, so a short video can move from this picture to the reference image.';
 
 export default function Generate() {
-  const { id, mode: rawMode, clip: clipId, shot: shotId } = useLocalSearchParams<{ id: string; mode: GenerateMode; clip?: string; shot?: string }>();
-  const mode: GenerateMode = rawMode === 'before' || rawMode === 'after' ? rawMode : 'first';
+  const { id, mode: rawMode, clip: clipId, shot: shotId } = useLocalSearchParams<{ id: string; mode: Mode; clip?: string; shot?: string }>();
+  const mode: Mode = rawMode === 'before' || rawMode === 'after' || rawMode === 'again' ? rawMode : 'first';
   const insets = useSafeAreaInsets();
   const client = useQueryClient();
   const film = useFilm(id);
@@ -64,19 +70,26 @@ export default function Generate() {
   const [lead, setLead] = useState<string | null>(null);
   const [drawing, setDrawing] = useState(false);
   const [ownWords, setOwnWords] = useState(false);
-  const [freshChoice, setFresh] = useState<boolean | null>(null);
+  const [beginChoice, setBegin] = useState<Begin | null>(null);
+  const [more, setMore] = useState(false);
 
   // The story's shot for this place: the one asked for, else the next one not made yet.
   const planned = plannedShots(story.data);
   const made = shotsInHand(state?.sequence.primary ?? [], items.data ?? []);
-  const next = shotId
-    ? planned.find((p) => p.shot.id === shotId)
+  const wanted = mode === 'again' ? clip?.story_shot : shotId;
+  const next = wanted
+    ? planned.find((p) => p.shot.id === wanted)
     : mode === 'first'
       ? planned.find((p) => !made.has(p.shot.id))
-      : neighbour(planned, clip?.story_shot, mode, made);
+      : mode === 'again'
+        ? null
+        : neighbour(planned, clip?.story_shot, mode, made);
   const plan = ownWords ? null : (next ?? null);
-  // A cut starts on a new picture; anything else carries on from the clip's last frame.
-  const fresh = mode === 'after' && (freshChoice ?? (plan ? startsFresh(planned, plan.shot.id, clip?.story_shot) : false));
+  const still = plan?.shot.still;
+  // A cut starts on its own picture; anything else carries on from the clip's edge.
+  const begins: Begin[] = mode === 'before' ? ['edge'] : [...(mode === 'first' ? [] : ['edge' as const]), ...(still ? ['still' as const] : []), 'new'];
+  const usual: Begin = still && (mode !== 'after' || startsFresh(planned, plan!.shot.id, clip?.story_shot)) ? 'still' : mode === 'first' || (mode === 'after' && plan && startsFresh(planned, plan.shot.id, clip?.story_shot)) ? 'new' : 'edge';
+  const begin = beginChoice && begins.includes(beginChoice) ? beginChoice : usual;
 
   // What the person types is kept until the shot starts, even if they close the sheet.
   const draftKey = `shot:${id}:${mode}:${clipId ?? ''}${plan ? `:${plan.shot.id}` : ''}`;
@@ -97,7 +110,7 @@ export default function Generate() {
   useEffect(() => {
     if (mode === 'first' || !clip || !state) return;
     const take = activeTake(clip);
-    const frame = mode === 'after' ? take.source_out - 1 : take.source_in;
+    const frame = mode === 'after' ? Math.max(take.source_in, take.source_out - 1) : take.source_in;
     let alive = true;
     grabFrame(mediaUri(take.media_id), toSeconds(frame, state.sequence.rate))
       .then((uri) => alive && setEdge(uri))
@@ -112,6 +125,11 @@ export default function Generate() {
   // The story's words come first; once the person types, theirs win.
   const suggested = (() => {
     if (story.isPending) return '';
+    // Another take starts from the words the last one was made with.
+    if (mode === 'again' && clip && !items.isPending) {
+      const said = items.data?.find((j) => j.id === activeTake(clip).media_id)?.prompt;
+      if (said) return said;
+    }
     if (plan && story.data) return videoPrompt(dressed(story.data, givenFrom(film.data?.cast, library)), plan, film.data?.language ?? 'English');
     return mode === 'first' && !ownWords ? (film.data?.logline ?? '') : '';
   })();
@@ -120,7 +138,7 @@ export default function Generate() {
   const director = catalogue.data?.director_styles.find((d) => d.id === film.data?.director);
   const tier = catalogue.data?.tiers.find((t) => t.id === director?.tier);
   const tierModels = useMemo(() => catalogue.data?.tiers.map((t) => t.model), [catalogue.data]);
-  const job = fresh ? 'first' : mode;
+  const job: GenerateMode = begin === 'new' ? 'first' : mode === 'before' ? 'before' : 'after';
 
   // Pictures go only with a shot that starts on a new one; a pinned frame already shows everyone.
   const cast = castItems(film.data?.cast, library);
@@ -164,16 +182,16 @@ export default function Generate() {
   const request: ShotRequest | null = (() => {
     if (!model || !seconds || !ratio || !prompt.trim()) return null;
     const common = { id: requestId, prompt: prompt.trim(), model: model.id, duration_s: seconds, aspect_ratio: ratio, resolution, audio, shot_id: plan?.shot.id, cast: chosen.map((x) => ({ uri: pictureUri(x.picture!), name: partName(x), kind: x.kind })) };
-    if (mode === 'first') return { ...common, place: { mode: 'append', clip_id: '' } };
-    if (!clipId) return null;
-    if (fresh) return { ...common, place: { mode: 'after', clip_id: clipId } };
-    if (!edge) return null;
-    if (mode === 'after') {
-      const pinned = model.frame_positions.includes('first_frame');
-      return { ...common, ...(pinned ? { first_frame: edge } : { reference: edge }), place: { mode: 'after', clip_id: clipId } };
+    if (mode !== 'first' && !clipId) return null;
+    if (mode !== 'before') {
+      const place: ShotRequest['place'] = mode === 'first' ? { mode: 'append', clip_id: '' } : { mode: mode === 'again' ? 'take' : 'after', clip_id: clipId! };
+      if (begin === 'new') return { ...common, place };
+      const from = begin === 'still' ? pictureUri(still!) : edge;
+      if (!from) return null;
+      return { ...common, ...(model.frame_positions.includes('first_frame') ? { first_frame: from } : { reference: from }), place };
     }
-    if (!lead) return null;
-    return { ...common, first_frame: lead, last_frame: edge, place: { mode: 'before', clip_id: clipId } };
+    if (!lead || !edge) return null;
+    return { ...common, first_frame: lead, last_frame: edge, place: { mode: 'before', clip_id: clipId! } };
   })();
 
   // Price before anything is paid, from OpenRouter's published rates.
@@ -208,18 +226,19 @@ export default function Generate() {
     });
   };
 
-  const price = cost != null ? ` · ${usd(cost)}` : '';
   const noModels = models.data && !choices.length;
-  const copy = mode === 'after' && fresh ? { title: 'Next shot', subtitle: 'Cuts to a new picture after this clip.' } : mode === 'first' && plan && plan !== planned[0] ? { title: 'New shot', subtitle: 'Edit the words before you generate.' } : COPY[mode];
+  const copy = mode === 'first' && plan && plan !== planned[0] ? { title: 'New shot', subtitle: 'It takes its place in the story when it’s done.' } : COPY[mode];
+  const beginWords: Record<Begin, string> = { edge: mode === 'again' ? 'Same first frame' : 'Last frame', still: 'Its picture', new: 'Only the words' };
+  const starts = begin === 'still' ? pictureUri(still!) : edge;
 
   return (
     <View style={{ flex: 1 }}>
       <SheetHeader title={copy.title} subtitle={copy.subtitle} />
       <ScrollView contentContainerStyle={[styles.body, { paddingBottom: insets.bottom + space.xxl }]} keyboardShouldPersistTaps="handled">
-        {plan ? (
+        {plan && mode !== 'again' ? (
           <View style={styles.plan}>
             <View style={{ flex: 1, gap: space.xxs }}>
-              <Text variant="label" tone="accent" caps>
+              <Text variant="label" tone="accent">
                 Scene {plan.sceneNumber} · Shot {plan.number}
               </Text>
               <Text variant="bodyStrong">{plan.shot.summary}</Text>
@@ -228,37 +247,21 @@ export default function Generate() {
           </View>
         ) : null}
 
-        {mode === 'after' ? (
-          <Field label="Begins on">
-            <ChoiceRow
-              label="Begins on"
-              options={[
-                { value: 'last', label: 'Last frame' },
-                { value: 'new', label: 'New picture' },
-              ]}
-              value={fresh ? 'new' : 'last'}
-              onChange={(v) => setFresh(v === 'new')}
-            />
+        {begins.length > 1 ? (
+          <Field label="Begins on" bare>
+            <ChoiceRow label="Begins on" options={begins.map((b) => ({ value: b, label: beginWords[b] }))} value={begin} onChange={setBegin} />
           </Field>
         ) : null}
 
-        {mode !== 'first' && !fresh ? (
+        {begin !== 'new' ? (
           <View style={styles.frames}>
-            {mode === 'before' ? (
-              <FrameCard label="Starts on" uri={lead} busy={drawing} placeholder="Not drawn yet" />
-            ) : null}
-            <FrameCard
-              label={mode === 'after' ? 'Starts on' : 'Ends on'}
-              uri={edge}
-              busy={!edge && !edgeError}
-              placeholder={edgeError ?? ''}
-            />
-            {mode === 'after' ? <FrameCard label="Then" placeholder="Your new shot" /> : null}
+            {mode === 'before' ? <FrameCard label="Starts on" uri={lead} busy={drawing} placeholder="Not drawn yet" ratio={wantedRatio} /> : null}
+            <FrameCard label={mode === 'before' ? 'Ends on' : 'Starts on'} uri={starts} busy={!starts && !edgeError} placeholder={edgeError ?? ''} ratio={wantedRatio} />
           </View>
         ) : null}
 
         {job === 'first' && (offered.length || uncast.length) ? (
-          <Field label="Keep to these pictures" aside={chosen.length ? `${chosen.length} of ${MAX_REFERENCES}` : undefined}>
+          <Field label="Keep to these pictures" bare aside={chosen.length ? `${chosen.length} of ${MAX_REFERENCES}` : undefined}>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.cast} keyboardShouldPersistTaps="handled">
               {uncast.map((p) => (
                 <LibraryTile key={p.ref} kind={p.kind} name={p.name} item={null} hint="Add a picture" onPress={() => openPart(p)} />
@@ -294,7 +297,24 @@ export default function Generate() {
           </Text>
         ) : model ? (
           <>
-            <Field label="Model">
+            <ScalePressable
+              accessibilityRole="button"
+              accessibilityLabel="Model, length and sound"
+              accessibilityState={{ expanded: more }}
+              onPress={() => setMore(!more)}
+              style={styles.more}
+            >
+              <View style={{ flex: 1, gap: space.xxs }}>
+                <Text variant="headline">{model.name}</Text>
+                <Text variant="caption" tone="secondary">
+                  {[seconds ? `${seconds} seconds` : '', resolution, audio ? 'with sound' : 'silent'].filter(Boolean).join(', ')}
+                </Text>
+              </View>
+              {more ? <ChevronUp size={22} color={color.text} /> : <ChevronDown size={22} color={color.text} />}
+            </ScalePressable>
+            {more ? (
+              <>
+            <Field label="Model" bare>
               <ChoiceRow label="Model" options={choices.map((m) => ({ value: m.id, label: m.name }))} value={model.id} onChange={(v) => {
                 setModelId(v);
                 setSeconds(null);
@@ -305,7 +325,7 @@ export default function Generate() {
                 Only models known to keep to pictures are listed. Unpick the pictures to use your director’s usual one.
               </Text>
             ) : null}
-            <Field label="Length">
+            <Field label="Length" bare>
               <ChoiceRow
                 label="Length"
                 options={durationsFor(model).map((d) => ({ value: d, label: `${d}s` }))}
@@ -314,7 +334,7 @@ export default function Generate() {
               />
             </Field>
             {resolutions.length > 1 ? (
-              <Field label="Resolution">
+              <Field label="Resolution" bare>
                 <ChoiceRow label="Resolution" options={resolutions.map((r) => ({ value: r, label: r }))} value={resolution} onChange={setResolution} />
               </Field>
             ) : null}
@@ -328,6 +348,8 @@ export default function Generate() {
                 </View>
                 <Switch value={audio} onValueChange={setAudio} accessibilityLabel="Sound" trackColor={{ true: color.accent, false: color.surfacePressed }} />
               </View>
+            ) : null}
+              </>
             ) : null}
             {!ratio ? (
               <Text variant="caption" style={{ color: color.warning }}>
@@ -348,6 +370,7 @@ export default function Generate() {
         {mode === 'before' && !lead ? (
           <Button
             title="Draw the starting picture"
+            detail={usd(PICTURE_USD)}
             icon={Paintbrush}
             variant="secondary"
             loading={drawing}
@@ -357,25 +380,26 @@ export default function Generate() {
           />
         ) : null}
         <Button
-          title={`Generate${price}`}
-          icon={Sparkles}
-          trailingIcon={mode === 'first' ? undefined : ArrowRight}
+          title={mode === 'again' ? 'Make another take' : 'Make this shot'}
+          detail={cost != null ? usd(cost) : undefined}
+          icon={Clapperboard}
           loading={start.isPending}
           disabled={!request}
           onPress={submit}
         />
         <Text variant="caption" tone="tertiary" style={styles.footnote}>
-          It lands on the timeline when it’s ready, even if you close the app.
+          It lands on the timeline when it’s done, or when you next open the app.
         </Text>
       </ScrollView>
     </View>
   );
 }
 
-function FrameCard({ label, uri, busy, placeholder }: { label: string; uri?: string | null; busy?: boolean; placeholder?: string }) {
+function FrameCard({ label, uri, busy, placeholder, ratio }: { label: string; uri?: string | null; busy?: boolean; placeholder?: string; ratio: string }) {
+  const [w = 16, h = 9] = ratio.split(':').map(Number);
   return (
-    <View style={styles.frameCard}>
-      <View style={styles.frameImage}>
+    <View style={w < h ? styles.uprightCard : styles.frameCard}>
+      <View style={[styles.frameImage, { aspectRatio: w / h }]}>
         {uri ? (
           <Image source={{ uri }} style={StyleSheet.absoluteFill} contentFit="cover" transition={150} />
         ) : busy ? (
@@ -406,13 +430,12 @@ const styles = StyleSheet.create({
   cast: { gap: space.md },
   frames: { flexDirection: 'row', gap: space.md },
   frameCard: { flex: 1, gap: space.xs },
+  uprightCard: { width: 130, gap: space.xs },
+  more: { flexDirection: 'row', alignItems: 'center', gap: space.md, padding: space.lg, borderRadius: radius.lg, backgroundColor: color.surface },
   frameImage: {
-    aspectRatio: 16 / 9,
     borderRadius: radius.md,
     overflow: 'hidden',
     backgroundColor: color.surfaceRaised,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: color.hairline,
     alignItems: 'center',
     justifyContent: 'center',
   },

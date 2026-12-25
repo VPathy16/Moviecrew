@@ -1,24 +1,22 @@
 import { router } from 'expo-router';
-import { ArrowRight } from 'lucide-react-native';
-import { StyleSheet, View } from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { Button } from '@/components/Button';
 import { AddTile, LibraryTile } from '@/components/LibraryTile';
-import { StepScaffold } from '@/components/StepScaffold';
+import { SheetHeader } from '@/components/SheetHeader';
 import { Text } from '@/components/Text';
-import { space } from '@/design/tokens';
+import { gutter, space } from '@/design/tokens';
 import { addItem } from '@/local/library';
 import { KINDS, nameOf, type Kind } from '@/lib/library';
-import { closeNewFilm, STEP_COUNT, stepNumber } from '@/lib/newFilmFlow';
 import { useLibrary } from '@/state/library';
 import { useNewFilm } from '@/state/newFilm';
 
-/** Optional: people, places and objects from the library that the story must use. */
-export default function CastStep() {
+/** People, places and objects from the library that the new film's story must use. */
+export default function NewCast() {
+  const insets = useSafeAreaInsets();
   const items = useLibrary((s) => s.items);
   const cast = useNewFilm((s) => s.cast);
   const set = useNewFilm((s) => s.set);
-  const chosen = cast.filter((id) => items.some((x) => x.id === id)).length;
 
   const toggle = (id: string) => set({ cast: cast.includes(id) ? cast.filter((x) => x !== id) : [...cast, id] });
   const add = (kind: Kind) => {
@@ -28,19 +26,12 @@ export default function CastStep() {
   };
 
   return (
-    <StepScaffold
-      step={stepNumber('cast')}
-      steps={STEP_COUNT}
-      eyebrow="Cast"
-      title="Who and what is in it?"
-      subtitle="Pick from your library and the story is written around them. Or skip this and let Claude invent the cast."
-      onClose={closeNewFilm}
-      footer={<Button title={chosen ? `Continue with ${chosen}` : 'Skip'} trailingIcon={ArrowRight} onPress={() => router.push('/new/story')} />}
-    >
-      <View style={styles.sections}>
+    <View style={{ flex: 1 }}>
+      <SheetHeader title="Who is in it?" subtitle="The story is written around the ones you pick. Pick nobody and the crew invents them." />
+      <ScrollView contentContainerStyle={[styles.body, { paddingBottom: insets.bottom + space.xxl }]}>
         {KINDS.map(({ value: kind, label, one }) => (
           <View key={kind} style={styles.section}>
-            <Text variant="label" tone="tertiary" caps accessibilityRole="header">
+            <Text variant="label" accessibilityRole="header">
               {label}
             </Text>
             <View style={styles.grid}>
@@ -62,13 +53,13 @@ export default function CastStep() {
             </View>
           </View>
         ))}
-      </View>
-    </StepScaffold>
+      </ScrollView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  sections: { gap: space.xxxl },
+  body: { paddingHorizontal: gutter, gap: space.xxl },
   section: { gap: space.md },
-  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: space.lg },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: space.md },
 });

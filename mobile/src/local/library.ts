@@ -1,8 +1,9 @@
 import * as Crypto from 'expo-crypto';
 
 import { DRAWN_RATIO, drawPrompt, type Kind, type LibraryItem } from '@/lib/library';
+import { together } from '@/lib/together';
 import { drawPicture } from '@/providers/openrouter';
-import { dropItem, findItem, markDrawing, putItem } from '@/state/library';
+import { dropItem, findItem, markDrawing, putItem, useLibrary } from '@/state/library';
 import { forgetPerformer } from '@/state/motion';
 
 import { changeCast } from './films';
@@ -74,18 +75,17 @@ export async function addPart(film: string, part: Part) {
   return item;
 }
 
-/** Adds and draws several parts, one after another. The first refusal stops the rest. */
-export async function drawParts(film: string, parts: readonly Part[], style?: string) {
+/** Adds and draws several parts, a few at a time. The first refusal stops the rest, and its reason comes back. */
+export async function drawParts(film: string, parts: readonly Part[], style?: string, stopped: () => boolean = () => false): Promise<string | null> {
   const items: LibraryItem[] = [];
   for (const part of parts) items.push(await addPart(film, part));
-  for (const [i, { id }] of items.entries()) {
-    items.slice(i).forEach((x) => markDrawing(x.id, true));
+  let failed: string | null = null;
+  await together(items, async ({ id }) => {
+    if (failed || stopped()) return;
     await draw(id, style);
-    if (!findItem(id)?.picture) {
-      items.slice(i + 1).forEach((x) => markDrawing(x.id, false));
-      return;
-    }
-  }
+    failed ??= useLibrary.getState().failed[id] ?? null;
+  });
+  return failed;
 }
 
 /** Forgets an entry that was opened and closed with nothing in it. */

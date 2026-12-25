@@ -3,7 +3,9 @@ import * as Crypto from 'expo-crypto';
 import type { Clip, Sequence, SequenceState } from '@/api/schema';
 import type { Cast } from '@/lib/library';
 import { applyAll, emptySequence, placementCommands, type Command, type Placement } from '@/lib/sequence';
+import { plannedShots, type Story } from '@/lib/story';
 
+import { removeMedia, removePicture, removePoster } from './media';
 import { readDoc, removeDoc, writeDoc } from './store';
 
 /**
@@ -30,6 +32,8 @@ export type Film = {
   cover: string | null;
   /** Which library entries play the story's parts. */
   cast?: Cast;
+  /** The leads cut out for the poster: a picture on the phone, null when it couldn't be made, absent when it was never tried. */
+  poster?: string | null;
 };
 
 export type MediaInfo = { frames: number; duration_s: number };
@@ -89,7 +93,7 @@ export async function getFilm(id: string) {
   return film;
 }
 
-export type NewFilm = Omit<Film, 'id' | 'created' | 'updated' | 'cover'>;
+export type NewFilm = Omit<Film, 'id' | 'created' | 'updated' | 'cover' | 'poster'>;
 
 export function createFilm(input: NewFilm) {
   return serial(INDEX, async () => {
@@ -129,7 +133,13 @@ export function changeCast(id: string, patch: Record<string, string | null>) {
 
 export function deleteFilm(id: string) {
   return serial(INDEX, async () => {
-    await writeDoc(INDEX, ((await readDoc<Film[]>(INDEX)) ?? []).filter((f) => f.id !== id));
+    const films = (await readDoc<Film[]>(INDEX)) ?? [];
+    await writeDoc(INDEX, films.filter((f) => f.id !== id));
+    // Its own pictures and videos go too. People and places stay in the library.
+    const poster = films.find((f) => f.id === id)?.poster;
+    if (poster) removePoster(poster);
+    for (const { shot } of plannedShots(await readDoc<Story>(`story-${id}`))) if (shot.still) removePicture(shot.still);
+    Object.keys((await readTimeline(id)).media).forEach(removeMedia);
     await removeDoc(timelineKey(id));
     await removeDoc(`jobs-${id}`);
     await removeDoc(`story-${id}`);

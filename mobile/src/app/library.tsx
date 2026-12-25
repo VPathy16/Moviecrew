@@ -35,7 +35,7 @@ export default function Library() {
     <View style={[styles.root, { paddingTop: insets.top + space.sm }]}>
       <View style={styles.header}>
         <IconButton icon={ChevronLeft} label="Back" onPress={() => router.back()} />
-        <Text variant="headline" accessibilityRole="header" style={styles.title}>
+        <Text variant="cardTitle" accessibilityRole="header" style={styles.title}>
           Library
         </Text>
         <IconButton icon={Plus} label={`Add ${one}`} variant="accent" onPress={add} />

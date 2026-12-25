@@ -18,6 +18,7 @@ declare class FilmVideoModule extends NativeModule<{ onExportProgress: (event: {
   frameAt(uri: string, seconds: number, maxSide: number | null, quality: number): Promise<string>;
   exportFilm(request: ExportRequest): Promise<string>;
   cancelExport(): Promise<void>;
+  cutOut(uri: string, output: string, ground: string): Promise<boolean>;
   saveToGallery(uri: string, name: string): Promise<void>;
 }
 
@@ -41,6 +42,9 @@ export async function exportFilm(request: ExportRequest, onProgress: (fraction: 
     subscription.remove();
   }
 }
+
+/** Makes a picture's flat green or magenta ground see-through and writes a PNG. False when there is no such ground. */
+export const cutOut = (uri: string, output: string, ground: 'green' | 'magenta') => native.cutOut(uri, output, ground);
 
 export const cancelExport = () => native.cancelExport();
 

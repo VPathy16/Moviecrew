@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import type { Sequence } from '@/api/schema';
-import { color, radius } from '@/design/tokens';
+import { color } from '@/design/tokens';
 import { mediaUri } from '@/local/media';
 import { activeTake, clipStarts, locate, toFrames, toSeconds } from '@/lib/timeline';
 
@@ -43,7 +43,7 @@ export function Preview({ sequence, frame, playing, onFrame, onEnded }: Props) {
 
   // Load and seek when the playhead lands somewhere this player is not.
   useEffect(() => {
-    if (playing && Math.abs(frame - reported.current) <= 2) return;
+    if (playing && loaded.current && Math.abs(frame - reported.current) <= 2) return;
     const at = locate(primary, Math.min(frame, Math.max(0, total - 1)));
     if (!at) return;
     const mediaId = activeTake(at.clip).media_id;
@@ -116,7 +116,7 @@ export function Preview({ sequence, frame, playing, onFrame, onEnded }: Props) {
           <VideoView player={player} style={StyleSheet.absoluteFill} contentFit="contain" nativeControls={false} />
         ) : (
           <View style={styles.empty}>
-            <Text variant="caption" tone="tertiary">
+            <Text variant="caption" tone="secondary">
               Your film plays here
             </Text>
           </View>
@@ -130,7 +130,6 @@ const styles = StyleSheet.create({
   area: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   frame: {
     backgroundColor: '#000',
-    borderRadius: radius.md,
     overflow: 'hidden',
     alignSelf: 'center',
   },
@@ -138,8 +137,6 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: color.hairline,
-    borderRadius: radius.md,
+    backgroundColor: color.ink,
   },
 });

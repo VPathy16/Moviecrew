@@ -1,8 +1,11 @@
 import type { CatalogueEntry } from '@/lib/videoModels';
 
+import { chatStream, replyJson } from '@/lib/claudeStream';
 import { jobState, videoBody, type VideoJobRequest } from '@/lib/videoJobs';
 
-import { fetchJson, ProviderError } from './http';
+import type { Answer, Ask } from './claude';
+import { fetchJson, ProviderError, reasonOf } from './http';
+import { DECLINED, DROPPED, INCOMPLETE, streamReply } from './stream';
 
 /**
  * OpenRouter, called straight from the phone with the person's own key:
@@ -82,4 +85,47 @@ export async function drawPicture(key: string, prompt: string, references: reado
   const picture = body.data?.[0];
   if (!picture?.b64_json) throw new ProviderError('No picture came back.', null);
   return `data:${picture.media_type ?? (picture.b64_json.startsWith('/9j/') ? 'image/jpeg' : 'image/png')};base64,${picture.b64_json}`;
+}
+
+const WRITER = 'anthropic/claude-opus-5.6';
+
+function writingRefusal(status: number, body: unknown) {
+  if (status === 401) return 'OpenRouter refused the key. Check it in Settings.';
+  if (status === 402) return 'Your OpenRouter account is out of credit. Top it up and try again.';
+  if (status === 429 || status >= 500) return 'Claude is busy right now. Try again in a minute.';
+  return reasonOf(body) ?? `OpenRouter refused the request (${status}).`;
+}
+
+/** Claude, through the person's OpenRouter account. */
+export async function askOpenRouter(key: string, { system, user, schema, signal }: Ask): Promise<Answer> {
+  const stream = chatStream();
+  await streamReply(
+    {
+      url: `${API}/chat/completions`,
+      headers: headers(key),
+      body: {
+        model: WRITER,
+        max_tokens: 64_000,
+        stream: true,
+        usage: { include: true },
+        reasoning: { effort: 'medium' },
+        response_format: { type: 'json_schema', json_schema: { name: 'answer', strict: true, schema } },
+        provider: { require_parameters: true },
+        messages: [
+          { role: 'system', content: system },
+          { role: 'user', content: user },
+        ],
+      },
+      signal,
+      refusal: writingRefusal,
+    },
+    stream.push,
+  );
+  const reply = stream.result();
+  if (reply.error) throw new ProviderError(`Claude stopped: ${reply.error}`, null);
+  if (!reply.finished) throw new ProviderError(DROPPED, null);
+  if (reply.stopReason === 'content_filter') throw new ProviderError(DECLINED, null);
+  const json = reply.stopReason === 'stop' ? replyJson([reply.text]) : undefined;
+  if (json === undefined) throw new ProviderError(INCOMPLETE, null);
+  return { json, usd: reply.cost ?? 0 };
 }

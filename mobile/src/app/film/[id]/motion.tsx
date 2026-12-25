@@ -158,7 +158,7 @@ export default function Motion() {
           </View>
         )}
         {!movement && shots.length ? (
-          <Field label="Or a shot from this film">
+          <Field label="Or a shot from this film" bare>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.tiles}>
               {shots.map((s, i) => (
                 <ShotTile key={s.media_id} number={i + 1} media={s.media_id} onPress={() => changeSetup(id, { movement: { kind: 'shot', ...s } })} />
@@ -199,10 +199,10 @@ export default function Motion() {
             </Text>
           ) : model ? (
             <>
-              <Field label="Model">
+              <Field label="Model" bare>
                 <ChoiceRow label="Model" options={choices.map((m) => ({ value: m.id, label: m.name }))} value={model.id} onChange={setModel} />
               </Field>
-              <Field label="Resolution">
+              <Field label="Resolution" bare>
                 <ChoiceRow
                   label="Resolution"
                   options={sortResolutions(model.resolutions).map((r) => ({ value: r, label: r }))}
@@ -229,7 +229,7 @@ export default function Motion() {
           </Text>
         ) : null}
 
-        <Button title={`Generate${cost != null ? ` · ${usd(cost)}` : ''}`} icon={Sparkles} loading={start.isPending} disabled={!request || busy} onPress={submit} />
+        <Button title="Make this shot" detail={cost != null ? usd(cost) : undefined} icon={Sparkles} loading={start.isPending} disabled={!request || busy} onPress={submit} />
         <Text variant="caption" tone="tertiary" style={styles.footnote}>
           {uploads ? 'Your video waits in your Cloudflare storage until the shot is done. ' : ''}Your video and photo go to the model through your OpenRouter account. Only use people who have agreed to it.
         </Text>
@@ -326,8 +326,6 @@ const styles = StyleSheet.create({
     gap: space.xs,
     borderRadius: radius.lg,
     backgroundColor: color.surface,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: color.hairline,
   },
   sourceIcon: {
     width: 48,

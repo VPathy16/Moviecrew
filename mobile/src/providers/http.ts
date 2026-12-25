@@ -40,12 +40,13 @@ export async function fetchJson<T>(url: string, init: RequestInit & { timeoutMs?
   const body: unknown = await response.json().catch(() => null);
   if (!response.ok) {
     const reason = reasonOf(body);
+    // Status codes everyone can act on get plain words; the rest say what the provider said.
     const message =
       response.status === 401 ? 'The key was refused. Check it in Settings.'
-      : response.status === 402 ? 'Your account is out of credit. Top it up and try again.'
-      : response.status === 429 ? 'Too many requests at once. Wait a moment and try again.'
+      : response.status === 402 ? 'Your OpenRouter account is out of credit. Top it up and try again.'
+      : response.status === 429 && !reason ? 'Too many requests at once. Wait a moment and try again.'
       : reason ?? `The request failed (${response.status}).`;
-    throw new ProviderError(reason && response.status !== 401 ? reason : message, response.status);
+    throw new ProviderError(message, response.status);
   }
   return body as T;
 }

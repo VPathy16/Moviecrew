@@ -2,9 +2,10 @@ import { Directory, File, Paths } from 'expo-file-system';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import { createVideoPlayer } from 'expo-video';
 
+import type { Ground } from '@/lib/board';
 import { motionFrame } from '@/lib/motion';
 
-import { exportFilm, frameAt } from '../../modules/film-video';
+import { cutOut, exportFilm, frameAt } from '../../modules/film-video';
 
 /**
  * Video and picture files on the phone: finished shots downloaded into the
@@ -79,6 +80,19 @@ export async function keepPicture(id: string, uri: string) {
 
 export function removePicture(id: string) {
   const file = new File(pictures, `${id}.jpg`);
+  if (file.exists) file.delete();
+}
+
+export const posterUri = (id: string) => new File(pictures, `${id}.png`).uri;
+
+/** Cuts the figures off a picture's flat ground and keeps them. False when the ground wasn't flat enough to tell. */
+export async function keepPoster(id: string, uri: string, ground: Ground) {
+  ensure(pictures);
+  return cutOut(uri, posterUri(id), ground);
+}
+
+export function removePoster(id: string) {
+  const file = new File(pictures, `${id}.png`);
   if (file.exists) file.delete();
 }
 

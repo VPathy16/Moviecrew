@@ -105,7 +105,7 @@ const styles = StyleSheet.create({
     borderWidth: 2,
     borderColor: 'transparent',
   },
-  empty: { borderWidth: StyleSheet.hairlineWidth, borderColor: color.hairlineStrong },
+  empty: {  },
   selected: { borderWidth: 2, borderColor: color.accent },
   busy: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center', backgroundColor: color.scrim },
   check: {

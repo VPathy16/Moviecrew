@@ -61,6 +61,43 @@ export function claudeStream() {
   };
 }
 
+/** The same for OpenRouter's chat stream, which carries Claude's words in `choices` and the bill in `usage`. */
+export function chatStream() {
+  type Chunk = {
+    choices?: { delta?: { content?: string | null }; finish_reason?: string | null }[];
+    usage?: { cost?: number | null } | null;
+    error?: { message?: string };
+  };
+  let pending = '';
+  let finished = false;
+  const reply = { text: '', stopReason: null as string | null, cost: null as number | null, error: null as string | null };
+  return {
+    push(chunk: string) {
+      pending += chunk;
+      const lines = pending.split(/\r?\n/);
+      pending = lines.pop() ?? '';
+      for (const line of lines) {
+        if (!line.startsWith('data:')) continue;
+        const data = line.slice(5).trim();
+        if (data === '[DONE]') {
+          finished = true;
+          continue;
+        }
+        try {
+          const part = JSON.parse(data) as Chunk;
+          reply.text += part.choices?.[0]?.delta?.content ?? '';
+          reply.stopReason = part.choices?.[0]?.finish_reason ?? reply.stopReason;
+          reply.cost = part.usage?.cost ?? reply.cost;
+          if (part.error) reply.error = part.error.message ?? 'Claude stopped with an error.';
+        } catch {
+          // A line that isn't JSON carries nothing we use.
+        }
+      }
+    },
+    result: () => ({ ...reply, finished }),
+  };
+}
+
 /** The JSON in a reply: its last text, or all of it joined when a second model carried on part-way. */
 export function replyJson(texts: readonly string[]): unknown {
   for (const candidate of [texts.at(-1) ?? '', texts.join('')]) {

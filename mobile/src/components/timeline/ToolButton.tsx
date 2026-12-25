@@ -10,7 +10,7 @@ type Props = { icon: LucideIcon; label: string; onPress: () => void; tone?: 'def
 
 /** An editing tool: icon over a short label, as in a phone editor's toolbar. */
 export function ToolButton({ icon: Icon, label, onPress, tone = 'default', disabled }: Props) {
-  const ink = tone === 'danger' ? color.danger : tone === 'accent' ? color.accent : color.text;
+  const ink = tone === 'danger' ? color.danger : tone === 'accent' ? color.textOnAccent : color.text;
   return (
     <ScalePressable
       accessibilityRole="button"
@@ -21,9 +21,9 @@ export function ToolButton({ icon: Icon, label, onPress, tone = 'default', disab
       style={styles.tool}
     >
       <View style={[styles.icon, tone === 'accent' && styles.iconAccent]}>
-        <Icon size={20} strokeWidth={2} color={ink} />
+        <Icon size={22} strokeWidth={2.2} color={ink} />
       </View>
-      <Text variant="caption" numberOfLines={1} style={{ color: tone === 'danger' ? color.danger : color.textSecondary }}>
+      <Text variant="caption" numberOfLines={1} style={{ color: color.text }}>
         {label}
       </Text>
     </ScalePressable>
@@ -31,16 +31,14 @@ export function ToolButton({ icon: Icon, label, onPress, tone = 'default', disab
 }
 
 const styles = StyleSheet.create({
-  tool: { alignItems: 'center', gap: space.xs, minWidth: 60 },
+  tool: { alignItems: 'center', gap: space.xs, minWidth: 64 },
   icon: {
-    width: 44,
-    height: 44,
-    borderRadius: radius.md,
+    width: 54,
+    height: 54,
+    borderRadius: radius.lg,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: color.surfaceRaised,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: color.hairline,
+    backgroundColor: color.ink,
   },
-  iconAccent: { backgroundColor: color.accentSoft, borderColor: 'transparent' },
+  iconAccent: { backgroundColor: color.accent },
 });

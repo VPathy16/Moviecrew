@@ -57,6 +57,10 @@ class FilmVideoModule : Module() {
       Uri.fromFile(file).toString()
     }
 
+    AsyncFunction("cutOut") { uri: String, output: String, ground: String ->
+      CutOut.cut(File(requireNotNull(Uri.parse(uri).path)), File(requireNotNull(Uri.parse(output).path)), green = ground == "green")
+    }
+
     AsyncFunction("exportFilm") { request: ExportRecord, promise: Promise ->
       if (exporter != null) {
         promise.reject(error("ERR_EXPORT_BUSY", "Another export is still running."))

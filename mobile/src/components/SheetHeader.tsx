@@ -13,7 +13,7 @@ export function SheetHeader({ title, subtitle, action }: { title: string; subtit
   return (
     <View style={styles.row}>
       <View style={{ flex: 1, gap: space.xxs }}>
-        <Text variant="cardTitle" accessibilityRole="header">
+        <Text variant="title" accessibilityRole="header">
           {title}
         </Text>
         {subtitle ? (

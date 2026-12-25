@@ -12,7 +12,7 @@ import { modelLink, refuse, removeObject, uploadLink } from '@/providers/storage
 
 import { getTimeline, listFilms, notify, placeClip, serial } from './films';
 import { openRouterKey, useKeys } from './keys';
-import { asDataUrl, downloadVideo, movementDataUrl, probeDuration, uploadVideo } from './media';
+import { asDataUrl, downloadVideo, movementDataUrl, pictureUri, probeDuration, uploadVideo } from './media';
 import { readDoc, writeDoc } from './store';
 import { getStory } from './story';
 
@@ -34,6 +34,8 @@ export type ShotRequest = {
   audio: boolean;
   /** Picture files on the phone, sent as frames or a reference. */
   first_frame?: string;
+  /** The planned shot's still, by its picture's name, when the video starts on it. */
+  still?: string;
   last_frame?: string;
   reference?: string;
   /** Library pictures to keep to, when no frame is pinned. */
@@ -47,7 +49,8 @@ export type ShotRequest = {
 
 export type Job = FilmItem & {
   kind: 'video';
-  status: 'submitting' | 'running' | 'complete' | 'failed';
+  /** `queued` waits its turn on the phone; nothing has been sent or paid for yet. */
+  status: 'queued' | 'submitting' | 'running' | 'complete' | 'failed';
   job_id?: string;
   request: Omit<ShotRequest, 'first_frame' | 'last_frame' | 'reference' | 'cast' | 'motion'>;
   cost?: number | null;
@@ -73,15 +76,32 @@ function saveJob(film: string, job: Job) {
 
 /** Start one shot. Resolves once OpenRouter has accepted it (or refused it). */
 export async function startShot(film: string, request: ShotRequest): Promise<Job> {
-  const key = openRouterKey();
+  openRouterKey();
   const existing = (await listJobs(film)).find((j) => j.id === request.id);
   // A shot that was refused can be sent again; one that was accepted never is.
   if (existing && existing.status !== 'failed') return existing;
-  const { first_frame, last_frame, reference, cast = [], motion, ...kept } = request;
-  let job: Job = {
+  const job = newJob(request, 'submitting');
+  const { motion } = request;
+  if (motion && 'media_id' in motion && !takesInline(request.model)) job.upload = `phone/${request.id}.mp4`;
+  await saveJob(film, job);
+  try {
+    return await send(film, job, request);
+  } catch (e) {
+    await saveJob(film, await clearUpload({ ...job, status: 'failed', error: messageOf(e) }));
+    throw new Error(messageOf(e));
+  } finally {
+    wake();
+  }
+}
+
+const messageOf = (e: unknown) => (e instanceof Error && e.message ? e.message : 'OpenRouter refused this shot.');
+
+function newJob(request: ShotRequest, status: Job['status']): Job {
+  const { first_frame: _f, last_frame: _l, reference: _r, cast: _c, motion: _m, ...kept } = request;
+  return {
     id: request.id,
     kind: 'video',
-    status: 'submitting',
+    status,
     prompt: request.prompt,
     model: request.model,
     duration_s: request.duration_s,
@@ -90,31 +110,75 @@ export async function startShot(film: string, request: ShotRequest): Promise<Job
     shot_id: request.shot_id ?? '',
     request: kept,
   };
-  if (motion && 'media_id' in motion && !takesInline(request.model)) job.upload = `phone/${request.id}.mp4`;
-  await saveJob(film, job);
-  try {
-    const body: VideoJobRequest = {
-      model: request.model,
-      prompt: withReferences(request.prompt, cast),
-      duration: request.duration_s,
-      aspect_ratio: request.aspect_ratio,
-      resolution: request.resolution,
-      generate_audio: request.audio,
-      first_frame: first_frame ? await asDataUrl(first_frame) : undefined,
-      last_frame: last_frame ? await asDataUrl(last_frame) : undefined,
-      references: await Promise.all([...(reference ? [reference] : []), ...cast.map((c) => c.uri)].map(asDataUrl)),
-      motion: motion && ('url' in motion ? motion.url : await sendMotion(motion, job.upload)),
-      task: request.task,
-    };
-    job = { ...job, status: 'running', job_id: await submitVideo(key, body) };
-  } catch (e) {
-    job = { ...job, status: 'failed', error: e instanceof Error ? e.message : 'OpenRouter refused this shot.' };
-  }
-  if (job.status === 'failed') job = await clearUpload(job);
-  await saveJob(film, job);
+}
+
+/** Hands the shot to OpenRouter and keeps the job id it answers with. */
+async function send(film: string, job: Job, request: ShotRequest): Promise<Job> {
+  const { still, last_frame, reference, cast = [], motion } = request;
+  const first_frame = request.first_frame ?? (still && pictureUri(still));
+  const body: VideoJobRequest = {
+    model: request.model,
+    prompt: withReferences(request.prompt, cast),
+    duration: request.duration_s,
+    aspect_ratio: request.aspect_ratio,
+    resolution: request.resolution,
+    generate_audio: request.audio,
+    first_frame: first_frame ? await asDataUrl(first_frame) : undefined,
+    last_frame: last_frame ? await asDataUrl(last_frame) : undefined,
+    references: await Promise.all([...(reference ? [reference] : []), ...cast.map((c) => c.uri)].map(asDataUrl)),
+    motion: motion && ('url' in motion ? motion.url : await sendMotion(motion, job.upload)),
+    task: request.task,
+  };
+  const sent: Job = { ...job, status: 'running', job_id: await submitVideo(openRouterKey(), body) };
+  await saveJob(film, sent);
+  return sent;
+}
+
+/* ---- several shots at once ------------------------------------------------- */
+
+/** OpenRouter holds the price of every running shot against the balance, so only a few run together. */
+const AT_ONCE = 2;
+
+/** Line up planned shots that start on their stills. They are sent as earlier ones finish, while the app is open. */
+export async function queueShots(film: string, requests: readonly (ShotRequest & { still: string })[]) {
+  openRouterKey();
+  for (const request of requests) await saveJob(film, newJob(request, 'queued'));
   wake();
-  if (job.status === 'failed') throw new Error(job.error ?? 'OpenRouter refused this shot.');
-  return job;
+}
+
+/** Forget the shots that haven't been sent. */
+export function dropQueue(film: string) {
+  return serial(`jobs:${film}`, async () => {
+    await writeDoc(jobsKey(film), (await listJobs(film)).filter((j) => j.status !== 'queued'));
+    notify(film, 'jobs');
+  });
+}
+
+/** Sends waiting shots while there is room. */
+async function feed() {
+  for (const film of await listFilms()) {
+    for (const waiting of (await listJobs(film.id)).filter((j) => j.status === 'queued')) {
+      const running = (await Promise.all((await listFilms()).map((f) => listJobs(f.id)))).flat().filter((j) => j.status === 'running' || j.status === 'submitting').length;
+      if (running >= AT_ONCE) return;
+      // Dropped by the person since the list was read.
+      if (!(await listJobs(film.id)).some((j) => j.id === waiting.id)) continue;
+      const job: Job = { ...waiting, status: 'submitting' };
+      await saveJob(film.id, job);
+      try {
+        await send(film.id, job, job.request);
+      } catch (e) {
+        const status = (e as { status?: number | null }).status;
+        // Running shots hold part of the balance until they end, so this one may fit then.
+        if (status === 402 && running) {
+          await saveJob(film.id, waiting);
+          return;
+        }
+        await saveJob(film.id, { ...job, status: 'failed', error: messageOf(e) });
+        // No credit or a refused key would refuse every other shot too.
+        if (status === 401 || status === 402 || status === 403) await dropQueue(film.id);
+      }
+    }
+  }
 }
 
 /** The address of a video on the phone: a private link in the person's storage, or the video itself in the request. */
@@ -191,6 +255,7 @@ async function pass() {
         if (job.status === 'running') await check(film.id, job);
       }
     }
+    if (useKeys.getState().openrouter) await feed();
   } finally {
     busy = false;
   }
@@ -209,10 +274,15 @@ export function wake() {
   schedule();
 }
 
-/** Recordings that couldn't be deleted when their shot finished. */
+/** What the app was in the middle of when it last closed: shots it never heard back about, and recordings still in storage. */
 async function clearLeftovers() {
   for (const film of await listFilms()) {
     for (const job of await listJobs(film.id)) {
+      if (job.status === 'submitting') {
+        const error = 'MovieCrew closed while this shot was being sent. Look at your OpenRouter activity before making it again.';
+        await saveJob(film.id, await clearUpload({ ...job, status: 'failed', error }));
+        continue;
+      }
       if (!job.upload || job.status === 'running') continue;
       const cleared = await clearUpload(job);
       if (cleared !== job) await saveJob(film.id, cleared);
@@ -222,8 +292,7 @@ async function clearLeftovers() {
 
 /** Called once at launch. Jobs started before the app closed are picked up here. */
 export function startRunner() {
-  void clearLeftovers();
-  wake();
+  void clearLeftovers().finally(wake);
   const sub = AppState.addEventListener('change', (state) => {
     if (state === 'active') wake();
     else if (timer) {

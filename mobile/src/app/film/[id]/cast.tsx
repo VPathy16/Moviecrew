@@ -73,7 +73,7 @@ export default function CastSheet() {
         ) : (
           <>
             {part.look ? <Text variant="body">{part.look}</Text> : null}
-            <Button title={`Draw from this description · ${usd(PICTURE_USD)}`} icon={Paintbrush} disabled={busy !== null || !part.look} onPress={() => void drawPart()} />
+            <Button title={part.kind === 'person' ? 'Draw them' : 'Draw it'} detail={usd(PICTURE_USD)} icon={Paintbrush} disabled={busy !== null || !part.look} onPress={() => void drawPart()} />
             <View style={styles.photos}>
               <View style={{ flex: 1 }}>
                 <Button title="Camera" icon={Camera} variant="secondary" loading={busy === 'camera'} disabled={busy !== null} onPress={() => void bring('camera')} />
@@ -88,7 +88,7 @@ export default function CastSheet() {
               </Text>
             ) : null}
             {others.length && !busy ? (
-              <Field label={FROM_LIBRARY[part.kind]}>
+              <Field label={FROM_LIBRARY[part.kind]} bare>
                 <View style={styles.grid}>
                   {others.map((x) => (
                     <LibraryTile key={x.id} kind={x.kind} name={nameOf(x)} item={x} onPress={() => void changeCast(id, { [ref]: x.id })} />

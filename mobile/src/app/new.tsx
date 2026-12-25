@@ -1,0 +1,207 @@
+import { Image } from 'expo-image';
+import { router } from 'expo-router';
+import { X } from 'lucide-react-native';
+import { useState } from 'react';
+import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import { useCatalogue, useCreateFilm } from '@/api/queries';
+import type { Format } from '@/api/schema';
+import { Button } from '@/components/Button';
+import { IconButton } from '@/components/IconButton';
+import { PickSheet } from '@/components/PickSheet';
+import { ScalePressable } from '@/components/Pressable';
+import { lettering, Text } from '@/components/Text';
+import { color, gutter, radius, space } from '@/design/tokens';
+import { makeBoard } from '@/local/board';
+import { useKeys } from '@/local/keys';
+import { boardEstimate } from '@/lib/board';
+import { castFrom } from '@/lib/library';
+import { blockAt, LOOKS } from '@/lib/looks';
+import { usd } from '@/lib/pricing';
+import { PICTURE_USD } from '@/providers/openrouter';
+import { useLibrary } from '@/state/library';
+import { useNewFilm } from '@/state/newFilm';
+
+const LONGEST = 600;
+const SHORTEST = 12;
+const LANGUAGES = ['English', 'Tamil', 'Hindi', 'Telugu', 'Spanish', 'No dialogue'];
+const LENGTHS = [1, 2, 3, 5, 8, 10, 15, 20, 30, 45, 60, 90, 120];
+const SHAPES: Record<string, string> = { '16:9': 'Wide', '9:16': 'Upright' };
+
+const lengthsFor = ({ target_minutes: [min, max] }: Format) => LENGTHS.filter((m) => m >= min && m <= max);
+
+/** A working title until the crew names the film: the idea's first clause, cut at a word near 40 letters. */
+function titleFrom(idea: string) {
+  const clause = idea.split(/[.,;:!?]/)[0]?.trim() || idea;
+  return clause.length <= 40 ? clause : `${clause.slice(0, 40).replace(/\s+\S*$/, '')}…`;
+}
+
+type Picking = 'length' | 'format' | 'language' | 'genre';
+
+/** One question, a look, and the film is drawn as pictures. Everything else has a sensible answer already. */
+export default function NewFilm() {
+  const insets = useSafeAreaInsets();
+  const { data } = useCatalogue();
+  const picks = useNewFilm();
+  const create = useCreateFilm();
+  const hasKey = useKeys((k) => k.openrouter !== null);
+  const library = useLibrary((s) => s.items);
+  const [picking, setPicking] = useState<Picking | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const director = data?.director_styles.find((d) => d.id === picks.director) ?? data?.director_styles[0];
+  const format = data?.formats.find((f) => f.id === picks.format) ?? data?.formats[0];
+  const genre = data?.genres.find((g) => g.id === (picks.genre ?? director?.suits[0])) ?? data?.genres[0];
+  if (!data || !director || !format || !genre) return null;
+
+  const lengths = lengthsFor(format);
+  const minutes = lengths.includes(picks.minutes) ? picks.minutes : lengths[0]!;
+  const tier = data.tiers.find((t) => t.id === director.tier);
+  const cast = picks.cast.flatMap((id) => library.find((x) => x.id === id) ?? []);
+  const idea = picks.logline.trim();
+  // Fewer words are set larger, like a poster's.
+  const size = picks.logline.length < 60 ? 44 : picks.logline.length < 130 ? 34 : 26;
+
+  const start = () => {
+    if (!hasKey) return router.push('/settings');
+    setError(null);
+    create.mutate(
+      { title: titleFrom(idea), logline: idea, genre: genre.id, format: format.id, director: director.id, language: picks.language, minutes, aspect_ratio: format.aspect_ratio, cast: castFrom(cast) },
+      {
+        onSuccess: (film) => {
+          picks.reset();
+          void makeBoard(film, data);
+          router.replace({ pathname: '/film/[id]/story', params: { id: film.id } });
+        },
+        onError: (e) => setError(e.message || 'The film couldn’t be saved on this phone.'),
+      },
+    );
+  };
+
+  return (
+    <KeyboardAvoidingView style={styles.root} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <View style={[styles.header, { paddingTop: insets.top + space.sm }]}>
+        <IconButton icon={X} label="Close" variant="ink" onPress={() => router.back()} />
+      </View>
+      <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+        <TextInput
+          value={picks.logline}
+          onChangeText={(text) => picks.set({ logline: text.slice(0, LONGEST) })}
+          placeholder="What’s your film about?"
+          placeholderTextColor="rgba(255,246,224,0.62)"
+          multiline
+          scrollEnabled={false}
+          autoFocus={!picks.logline}
+          textAlignVertical="top"
+          selectionColor={color.marigold}
+          cursorColor={color.marigold}
+          maxFontSizeMultiplier={1.2}
+          accessibilityLabel="What’s your film about?"
+          style={[styles.idea, lettering(picks.logline), { textTransform: 'none', fontSize: size, lineHeight: size * 1.24 }]}
+        />
+
+        <View style={styles.group}>
+          <Text variant="label" style={styles.pad}>
+            How it looks
+          </Text>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.looks} accessibilityRole="radiogroup" keyboardShouldPersistTaps="handled">
+            {data.director_styles.map((d, i) => {
+              const on = d.id === director.id;
+              // The page is vermilion, so no card is.
+              const block = blockAt([0, 1, 3][i % 3]!);
+              return (
+                <ScalePressable
+                  key={d.id}
+                  accessibilityRole="radio"
+                  accessibilityLabel={`${d.label}. ${d.tagline}`}
+                  accessibilityState={{ checked: on }}
+                  haptic="selection"
+                  onPress={() => picks.set({ director: d.id })}
+                  style={[styles.look, { backgroundColor: block.fill }, on && styles.chosen]}
+                >
+                  <Image source={LOOKS[d.id]} style={styles.lookPicture} contentFit="cover" />
+                  <View style={styles.lookName}>
+                    <Text variant="button" numberOfLines={2} maxFontSizeMultiplier={1} style={[styles.lookWords, { color: block.ink }]}>
+                      {d.label}
+                    </Text>
+                  </View>
+                </ScalePressable>
+              );
+            })}
+          </ScrollView>
+          <Text variant="caption" style={styles.pad}>
+            {director.tagline}.{tier ? ` Its video costs about ${usd(tier.usd_per_second)} a second.` : ''}
+          </Text>
+        </View>
+
+        <View style={[styles.chips, styles.pad]}>
+          <Chip label={`${minutes} min`} says="Length" onPress={() => setPicking('length')} />
+          <Chip label={SHAPES[format.aspect_ratio] ?? format.aspect_ratio} says={`Format, ${format.label}`} onPress={() => setPicking('format')} />
+          <Chip label={picks.language} says="Language" onPress={() => setPicking('language')} />
+          <Chip label={genre.label} says="Kind of story" onPress={() => setPicking('genre')} />
+          <Chip label={cast.length ? `Cast: ${cast.length}` : 'Cast'} says="Cast from your library" onPress={() => router.push('/new-cast')} />
+        </View>
+      </ScrollView>
+
+      <View style={[styles.footer, { paddingBottom: insets.bottom + space.lg }]}>
+        {error ? (
+          <Text variant="caption" accessibilityRole="alert">
+            {error}
+          </Text>
+        ) : null}
+        <Button
+          title="See it as pictures"
+          detail={`about ${usd(boardEstimate(minutes, PICTURE_USD))}`}
+          loading={create.isPending}
+          disabled={idea.length < SHORTEST}
+          accessibilityHint="Writes the story and draws a picture of every shot. No video is made yet."
+          onPress={start}
+        />
+      </View>
+
+      {picking === 'length' ? <PickSheet title="How long is it?" options={lengths.map((m) => ({ value: m, label: `${m} ${m === 1 ? 'minute' : 'minutes'}` }))} value={minutes} onPick={(v) => picks.set({ minutes: v })} onClose={() => setPicking(null)} /> : null}
+      {picking === 'format' ? (
+        <PickSheet
+          title="What are you making?"
+          options={data.formats.map((f) => ({ value: f.id, label: f.label, detail: `${f.tagline}. ${SHAPES[f.aspect_ratio] ?? f.aspect_ratio} picture.` }))}
+          value={format.id}
+          onPick={(v) => picks.set({ format: v })}
+          onClose={() => setPicking(null)}
+        />
+      ) : null}
+      {picking === 'language' ? <PickSheet title="What do they speak?" options={LANGUAGES.map((l) => ({ value: l, label: l }))} value={picks.language} onPick={(v) => picks.set({ language: v })} onClose={() => setPicking(null)} /> : null}
+      {picking === 'genre' ? (
+        <PickSheet title="What kind of story?" options={data.genres.map((g) => ({ value: g.id, label: g.label, detail: g.tagline }))} value={genre.id} onPick={(v) => picks.set({ genre: v })} onClose={() => setPicking(null)} />
+      ) : null}
+    </KeyboardAvoidingView>
+  );
+}
+
+function Chip({ label, says, onPress }: { label: string; says: string; onPress: () => void }) {
+  return (
+    <ScalePressable accessibilityRole="button" accessibilityLabel={`${says}: ${label}`} onPress={onPress} style={styles.chip}>
+      <Text variant="bodyStrong" numberOfLines={1}>
+        {label}
+      </Text>
+    </ScalePressable>
+  );
+}
+
+const styles = StyleSheet.create({
+  root: { flex: 1, backgroundColor: color.vermilion },
+  header: { flexDirection: 'row', paddingHorizontal: gutter, paddingBottom: space.sm },
+  body: { flexGrow: 1, gap: space.xl, paddingTop: space.sm, paddingBottom: space.xl },
+  idea: { flexGrow: 1, minHeight: 170, marginHorizontal: gutter, padding: 0, color: color.cream },
+  group: { gap: space.md },
+  pad: { paddingHorizontal: gutter },
+  looks: { gap: space.md, paddingHorizontal: gutter, paddingVertical: space.xs },
+  look: { width: 126, height: 184, borderRadius: radius.lg, overflow: 'hidden', borderWidth: 4, borderColor: 'transparent' },
+  chosen: { borderColor: color.cream },
+  lookPicture: { flex: 1, margin: -4, marginBottom: 0 },
+  lookName: { height: 54, justifyContent: 'center', paddingHorizontal: space.sm },
+  lookWords: { fontSize: 18, lineHeight: 22 },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
+  chip: { flexGrow: 1, minHeight: 50, paddingHorizontal: space.md, alignItems: 'center', justifyContent: 'center', borderRadius: 14, backgroundColor: color.ink },
+  footer: { gap: space.sm, paddingHorizontal: gutter, paddingTop: space.md },
+});
