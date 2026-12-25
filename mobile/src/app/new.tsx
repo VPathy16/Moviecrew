@@ -6,7 +6,7 @@ import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, TextInput, View
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useCatalogue, useCreateFilm } from '@/api/queries';
-import type { Format } from '@/api/schema';
+import type { DirectorStyle, Format } from '@/api/schema';
 import { Button } from '@/components/Button';
 import { IconButton } from '@/components/IconButton';
 import { PickSheet } from '@/components/PickSheet';
@@ -25,6 +25,7 @@ import { useNewFilm } from '@/state/newFilm';
 
 const LONGEST = 600;
 const SHORTEST = 12;
+const LOOK_WIDTH = 126;
 const LANGUAGES = ['English', 'Tamil', 'Hindi', 'Telugu', 'Spanish', 'No dialogue'];
 const LENGTHS = [1, 2, 3, 5, 8, 10, 15, 20, 30, 45, 60, 90, 120];
 const SHAPES: Record<string, string> = { '16:9': 'Wide', '9:16': 'Upright' };
@@ -85,51 +86,33 @@ export default function NewFilm() {
         <IconButton icon={X} label="Close" variant="ink" onPress={() => router.back()} />
       </View>
       <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
-        <TextInput
-          value={picks.logline}
-          onChangeText={(text) => picks.set({ logline: text.slice(0, LONGEST) })}
-          placeholder="What’s your film about?"
-          placeholderTextColor="rgba(255,246,224,0.62)"
-          multiline
-          scrollEnabled={false}
-          autoFocus={!picks.logline}
-          textAlignVertical="top"
-          selectionColor={color.marigold}
-          cursorColor={color.marigold}
-          maxFontSizeMultiplier={1.2}
-          accessibilityLabel="What’s your film about?"
-          style={[styles.idea, lettering(picks.logline), { textTransform: 'none', fontSize: size, lineHeight: size * 1.24 }]}
-        />
+        <View style={styles.question}>
+          {picks.logline ? null : (
+            // Android sets a placeholder with the font's own tall lines, so the question is drawn here.
+            <Text variant="hero" maxFontSizeMultiplier={1.2} importantForAccessibility="no" accessibilityElementsHidden style={[styles.idea, styles.hint, { fontSize: size, lineHeight: size * 1.24 }]}>
+              What’s your film about?
+            </Text>
+          )}
+          <TextInput
+            value={picks.logline}
+            onChangeText={(text) => picks.set({ logline: text.slice(0, LONGEST) })}
+            multiline
+            scrollEnabled={false}
+            autoFocus={!picks.logline}
+            textAlignVertical="top"
+            selectionColor={color.marigold}
+            cursorColor={color.marigold}
+            maxFontSizeMultiplier={1.2}
+            accessibilityLabel="What’s your film about?"
+            style={[styles.idea, lettering(picks.logline), { fontSize: size, lineHeight: size * 1.24 }]}
+          />
+        </View>
 
         <View style={styles.group}>
           <Text variant="label" style={styles.pad}>
             How it looks
           </Text>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.looks} accessibilityRole="radiogroup" keyboardShouldPersistTaps="handled">
-            {data.director_styles.map((d, i) => {
-              const on = d.id === director.id;
-              // The page is vermilion, so no card is.
-              const block = blockAt([0, 1, 3][i % 3]!);
-              return (
-                <ScalePressable
-                  key={d.id}
-                  accessibilityRole="radio"
-                  accessibilityLabel={`${d.label}. ${d.tagline}`}
-                  accessibilityState={{ checked: on }}
-                  haptic="selection"
-                  onPress={() => picks.set({ director: d.id })}
-                  style={[styles.look, { backgroundColor: block.fill }, on && styles.chosen]}
-                >
-                  <Image source={LOOKS[d.id]} style={styles.lookPicture} contentFit="cover" />
-                  <View style={styles.lookName}>
-                    <Text variant="button" numberOfLines={2} maxFontSizeMultiplier={1} style={[styles.lookWords, { color: block.ink }]}>
-                      {d.label}
-                    </Text>
-                  </View>
-                </ScalePressable>
-              );
-            })}
-          </ScrollView>
+          <LookRow looks={data.director_styles} value={director.id} onPick={(id) => picks.set({ director: id })} />
           <Text variant="caption" style={styles.pad}>
             {director.tagline}.{tier ? ` Its video costs about ${usd(tier.usd_per_second)} a second.` : ''}
           </Text>
@@ -178,6 +161,38 @@ export default function NewFilm() {
   );
 }
 
+/** The looks side by side, opened at the chosen one. */
+function LookRow({ looks, value, onPick }: { looks: DirectorStyle[]; value: string; onPick: (id: string) => void }) {
+  const [startX] = useState(() => Math.max(0, looks.findIndex((d) => d.id === value)) * (LOOK_WIDTH + space.md));
+  return (
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.looks} contentOffset={{ x: startX, y: 0 }} accessibilityRole="radiogroup" keyboardShouldPersistTaps="handled">
+      {looks.map((d, i) => {
+        const on = d.id === value;
+        // The page is vermilion, so no card is.
+        const block = blockAt([0, 1, 3][i % 3]!);
+        return (
+          <ScalePressable
+            key={d.id}
+            accessibilityRole="radio"
+            accessibilityLabel={`${d.label}. ${d.tagline}`}
+            accessibilityState={{ checked: on }}
+            haptic="selection"
+            onPress={() => onPick(d.id)}
+            style={[styles.look, { backgroundColor: block.fill }, on && styles.chosen]}
+          >
+            <Image source={LOOKS[d.id]} style={styles.lookPicture} contentFit="cover" />
+            <View style={styles.lookName}>
+              <Text variant="button" numberOfLines={2} maxFontSizeMultiplier={1} style={[styles.lookWords, { color: block.ink }]}>
+                {d.label}
+              </Text>
+            </View>
+          </ScalePressable>
+        );
+      })}
+    </ScrollView>
+  );
+}
+
 function Chip({ label, says, onPress }: { label: string; says: string; onPress: () => void }) {
   return (
     <ScalePressable accessibilityRole="button" accessibilityLabel={`${says}: ${label}`} onPress={onPress} style={styles.chip}>
@@ -192,11 +207,13 @@ const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: color.vermilion },
   header: { flexDirection: 'row', paddingHorizontal: gutter, paddingBottom: space.sm },
   body: { flexGrow: 1, gap: space.xl, paddingTop: space.sm, paddingBottom: space.xl },
-  idea: { flexGrow: 1, minHeight: 170, marginHorizontal: gutter, padding: 0, color: color.cream },
+  question: { flexGrow: 1, minHeight: 170, marginHorizontal: gutter },
+  idea: { flexGrow: 1, padding: 0, color: color.cream, textTransform: 'none' },
+  hint: { position: 'absolute', left: 0, right: 0, top: 0, opacity: 0.62, pointerEvents: 'none' },
   group: { gap: space.md },
   pad: { paddingHorizontal: gutter },
   looks: { gap: space.md, paddingHorizontal: gutter, paddingVertical: space.xs },
-  look: { width: 126, height: 184, borderRadius: radius.lg, overflow: 'hidden', borderWidth: 4, borderColor: 'transparent' },
+  look: { width: LOOK_WIDTH, height: 184, borderRadius: radius.lg, overflow: 'hidden', borderWidth: 4, borderColor: 'transparent' },
   chosen: { borderColor: color.cream },
   lookPicture: { flex: 1, margin: -4, marginBottom: 0 },
   lookName: { height: 54, justifyContent: 'center', paddingHorizontal: space.sm },
