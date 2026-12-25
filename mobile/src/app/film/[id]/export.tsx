@@ -47,6 +47,11 @@ export default function Export() {
     <View style={styles.root}>
       <SheetHeader title="Save or share" subtitle={plan && canvas ? `${canvas.aspect_ratio}, ${timecode(plan.seconds)}` : undefined} />
       <ScrollView contentContainerStyle={[styles.body, { paddingBottom: insets.bottom + space.xxl }]}>
+        {failed?.film === id ? (
+          <Text variant="caption" tone="danger" accessibilityRole="alert">
+            {failed.message}
+          </Text>
+        ) : null}
         {latest && !mine ? (
           <Field label="Latest export">
             <ExportRow key={latest.id} film={id} item={latest} />
@@ -77,12 +82,6 @@ export default function Export() {
             ) : null}
           </>
         )}
-
-        {failed?.film === id ? (
-          <Text variant="caption" tone="danger" accessibilityRole="alert">
-            {failed.message}
-          </Text>
-        ) : null}
 
         {earlier.length ? (
           <Field label="Earlier exports">
