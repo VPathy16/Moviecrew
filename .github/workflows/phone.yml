@@ -1,0 +1,75 @@
+name: Phone app
+
+on:
+  pull_request:
+    paths: ["mobile/**", ".github/workflows/phone.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: phone-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: mobile
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - run: npm ci
+      # Expo writes the route types the type check needs.
+      - run: npx expo customize tsconfig.json
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm test
+
+  # Compiles the app and our Swift module, then opens it on a simulator.
+  ios:
+    runs-on: macos-26
+    timeout-minutes: 60
+    env:
+      EXPO_NO_TELEMETRY: 1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - run: npm ci
+      - run: npx expo prebuild --platform ios
+      - name: Build for the simulator
+        run: |
+          set -o pipefail
+          xcodebuild -version
+          xcodebuild -workspace ios/MovieCrew.xcworkspace -scheme MovieCrew -configuration Release \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath build \
+            ARCHS=arm64 CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO > build.log 2>&1 \
+            || { grep -E "error:|fatal" build.log | sort -u | head -60; tail -40 build.log; exit 1; }
+          grep -E "warning:.*" build.log | grep -i "film-video" | sort -u || true
+      - name: Open it on a simulator
+        run: |
+          device=$(xcrun simctl list devices available -j | python3 -c "import json,sys; print(next(d['udid'] for r in json.load(sys.stdin)['devices'].values() for d in r if d['name'].startswith('iPhone')))")
+          xcrun simctl boot "$device"
+          xcrun simctl bootstatus "$device" -b
+          xcrun simctl install "$device" build/Build/Products/Release-iphonesimulator/MovieCrew.app
+          xcrun simctl launch "$device" app.moviecrew.studio
+          sleep 25
+          xcrun simctl io "$device" screenshot first-screen.png
+          # Still running, so it did not crash on opening.
+          xcrun simctl spawn "$device" launchctl list | grep app.moviecrew.studio
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ios-first-screen
+          path: mobile/first-screen.png
+          if-no-files-found: ignore
