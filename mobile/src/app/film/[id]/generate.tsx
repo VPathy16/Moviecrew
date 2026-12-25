@@ -314,41 +314,41 @@ export default function Generate() {
             </ScalePressable>
             {more ? (
               <>
-            <Field label="Model" bare>
-              <ChoiceRow label="Model" options={choices.map((m) => ({ value: m.id, label: m.name }))} value={model.id} onChange={(v) => {
-                setModelId(v);
-                setSeconds(null);
-              }} />
-            </Field>
-            {withPictures && tier && !takesReferences({ id: tier.model }) ? (
-              <Text variant="caption" tone="secondary">
-                Only models known to keep to pictures are listed. Unpick the pictures to use your director’s usual one.
-              </Text>
-            ) : null}
-            <Field label="Length" bare>
-              <ChoiceRow
-                label="Length"
-                options={durationsFor(model).map((d) => ({ value: d, label: `${d}s` }))}
-                value={seconds}
-                onChange={setSeconds}
-              />
-            </Field>
-            {resolutions.length > 1 ? (
-              <Field label="Resolution" bare>
-                <ChoiceRow label="Resolution" options={resolutions.map((r) => ({ value: r, label: r }))} value={resolution} onChange={setResolution} />
-              </Field>
-            ) : null}
-            {model.audio && !model.audio_always ? (
-              <View style={styles.switchRow}>
-                <View style={{ flex: 1 }}>
-                  <Text variant="bodyStrong">Sound</Text>
+                <Field label="Model" bare>
+                  <ChoiceRow label="Model" options={choices.map((m) => ({ value: m.id, label: m.name }))} value={model.id} onChange={(v) => {
+                    setModelId(v);
+                    setSeconds(null);
+                  }} />
+                </Field>
+                {withPictures && tier && !takesReferences({ id: tier.model }) ? (
                   <Text variant="caption" tone="secondary">
-                    Voices and ambience made with the picture
+                    Only models known to keep to pictures are listed. Unpick the pictures to use your director’s usual one.
                   </Text>
-                </View>
-                <Switch value={audio} onValueChange={setAudio} accessibilityLabel="Sound" trackColor={{ true: color.accent, false: color.surfacePressed }} />
-              </View>
-            ) : null}
+                ) : null}
+                <Field label="Length" bare>
+                  <ChoiceRow
+                    label="Length"
+                    options={durationsFor(model).map((d) => ({ value: d, label: `${d}s` }))}
+                    value={seconds}
+                    onChange={setSeconds}
+                  />
+                </Field>
+                {resolutions.length > 1 ? (
+                  <Field label="Resolution" bare>
+                    <ChoiceRow label="Resolution" options={resolutions.map((r) => ({ value: r, label: r }))} value={resolution} onChange={setResolution} />
+                  </Field>
+                ) : null}
+                {model.audio && !model.audio_always ? (
+                  <View style={styles.switchRow}>
+                    <View style={{ flex: 1 }}>
+                      <Text variant="bodyStrong">Sound</Text>
+                      <Text variant="caption" tone="secondary">
+                        Voices and ambience made with the picture
+                      </Text>
+                    </View>
+                    <Switch value={audio} onValueChange={setAudio} accessibilityLabel="Sound" trackColor={{ true: color.accent, false: color.surfacePressed }} />
+                  </View>
+                ) : null}
               </>
             ) : null}
             {!ratio ? (
