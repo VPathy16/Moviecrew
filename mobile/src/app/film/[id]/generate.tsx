@@ -239,7 +239,7 @@ export default function Generate() {
           <View style={styles.plan}>
             <View style={{ flex: 1, gap: space.xxs }}>
               <Text variant="label" tone="accent">
-                Scene {plan.sceneNumber} · Shot {plan.number}
+                Scene {plan.sceneNumber}, shot {plan.number}
               </Text>
               <Text variant="bodyStrong">{plan.shot.summary}</Text>
             </View>

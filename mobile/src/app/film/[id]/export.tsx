@@ -45,7 +45,7 @@ export default function Export() {
 
   return (
     <View style={styles.root}>
-      <SheetHeader title="Save or share" subtitle={plan && canvas ? `${canvas.aspect_ratio} · ${timecode(plan.seconds)}` : undefined} />
+      <SheetHeader title="Save or share" subtitle={plan && canvas ? `${canvas.aspect_ratio}, ${timecode(plan.seconds)}` : undefined} />
       <ScrollView contentContainerStyle={[styles.body, { paddingBottom: insets.bottom + space.xxl }]}>
         {latest && !mine ? (
           <Field label="Latest export">
@@ -150,7 +150,7 @@ function ExportRow({ film, item }: { film: string; item: FilmExport }) {
           {new Date(item.created).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}
         </Text>
         <Text variant="caption" tone={note?.bad ? 'danger' : 'secondary'} numberOfLines={2} accessibilityLiveRegion="polite">
-          {note?.text ?? `${item.resolution} · ${timecode(item.seconds)} · ${fileSize(item.bytes)}`}
+          {note?.text ?? `${item.resolution}, ${timecode(item.seconds)}, ${fileSize(item.bytes)}`}
         </Text>
       </View>
       <IconButton icon={Download} label="Save to gallery" disabled={saving} onPress={() => void save()} />
