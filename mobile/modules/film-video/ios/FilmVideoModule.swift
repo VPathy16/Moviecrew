@@ -4,7 +4,8 @@ import Photos
 import UIKit
 
 struct ClipRecord: Record {
-  @Field var uri: URL
+  // Expo needs a starting value; a missing address is refused before it is used.
+  @Field(.required) var uri: URL = URL(fileURLWithPath: "/")
   @Field var start: Double = 0
   @Field var end: Double?
   @Field var mute: Bool = false
@@ -12,7 +13,7 @@ struct ClipRecord: Record {
 
 struct ExportRecord: Record {
   @Field var clips: [ClipRecord] = []
-  @Field var output: URL
+  @Field(.required) var output: URL = URL(fileURLWithPath: "/")
   @Field var width: Int = 0
   @Field var height: Int = 0
   @Field var cover: Bool = true
