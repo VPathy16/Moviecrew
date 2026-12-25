@@ -104,7 +104,7 @@ export default function NewFilm() {
             cursorColor={color.marigold}
             maxFontSizeMultiplier={1.2}
             accessibilityLabel="What’s your film about?"
-            style={[styles.idea, lettering(picks.logline), { fontSize: size, lineHeight: size * 1.24 }]}
+            style={[lettering(picks.logline), styles.idea, { fontSize: size, lineHeight: size * 1.24 }]}
           />
         </View>
 
