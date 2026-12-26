@@ -43,8 +43,8 @@ export default function Start() {
         <Text variant="hero" accessibilityRole="header">
           How do you want to start?
         </Text>
-        <Way icon={PenLine} block={blocks[2]} picture={LOOKS['golden-romance']!} title="Write me a story" detail="Say what it’s about. You get the story, the cast and a picture of every shot, then film the ones you like." onPress={() => router.replace('/new')} />
-        <Way icon={Scissors} block={blocks[0]} picture={LOOKS['kinetic-action']!} title="Straight to the timeline" detail="No story. Bring your own videos, replace who is in them, copy a movement or describe one shot at a time." onPress={cut} />
+        <Way icon={PenLine} block={blocks[2]} picture={LOOKS['golden-romance']!} from="28%" title="Write me a story" detail="Say what it’s about. You get the story, the cast and a picture of every shot, then film the ones you like." onPress={() => router.replace('/new')} />
+        <Way icon={Scissors} block={blocks[0]} picture={LOOKS['masala-mass']!} from="12%" title="Straight to the timeline" detail="No story. Bring your own videos, replace who is in them, copy a movement or describe one shot at a time." onPress={cut} />
         {error ? (
           <Text variant="caption" tone="danger" accessibilityRole="alert">
             {error}
@@ -55,10 +55,11 @@ export default function Start() {
   );
 }
 
-function Way({ icon: Icon, block, picture, title, detail, onPress }: { icon: LucideIcon; block: Block; picture: number; title: string; detail: string; onPress: () => void }) {
+/** `from` is how far down its picture is cropped, to keep the face in. */
+function Way({ icon: Icon, block, picture, from, title, detail, onPress }: { icon: LucideIcon; block: Block; picture: number; from: `${number}%`; title: string; detail: string; onPress: () => void }) {
   return (
     <ScalePressable accessibilityRole="button" accessibilityLabel={`${title}. ${detail}`} haptic="medium" onPress={onPress} style={[styles.way, { backgroundColor: block.fill }]}>
-      <Image source={picture} style={styles.picture} contentFit="cover" contentPosition="top" />
+      <Image source={picture} style={styles.picture} contentFit="cover" contentPosition={{ top: from }} />
       <View style={styles.words}>
         <View style={styles.title}>
           <Icon size={24} strokeWidth={2.4} color={block.ink} />

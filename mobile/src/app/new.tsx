@@ -175,6 +175,8 @@ function PictureRow({ cards, pictures, value, tall, onPick }: { cards: readonly 
         const on = d.id === value;
         // The page is vermilion, so no card is.
         const block = blockAt([0, 1, 3][i % 3]!);
+        const picture = pictures[d.id];
+        const plain = tall && picture ? { fill: color.ink, ink: color.cream } : block;
         return (
           <ScalePressable
             key={d.id}
@@ -183,11 +185,11 @@ function PictureRow({ cards, pictures, value, tall, onPick }: { cards: readonly 
             accessibilityState={{ checked: on }}
             haptic="selection"
             onPress={() => onPick(d.id)}
-            style={[styles.look, tall && styles.tall, { backgroundColor: tall ? color.ink : block.fill }, on && styles.chosen]}
+            style={[styles.look, tall && picture !== undefined && styles.tall, !picture && styles.flat, { backgroundColor: plain.fill }, on && styles.chosen]}
           >
-            <Image source={pictures[d.id]} style={styles.lookPicture} contentFit="cover" />
-            <View style={[styles.lookName, tall && styles.oneLine]}>
-              <Text variant="button" numberOfLines={2} maxFontSizeMultiplier={1} style={[styles.lookWords, { color: tall ? color.cream : block.ink }]}>
+            {picture ? <Image source={picture} style={styles.lookPicture} contentFit="cover" /> : null}
+            <View style={[styles.lookName, tall && picture !== undefined && styles.oneLine]}>
+              <Text variant="button" numberOfLines={2} maxFontSizeMultiplier={1} style={[styles.lookWords, { color: plain.ink }]}>
                 {d.label}
               </Text>
             </View>
@@ -221,6 +223,7 @@ const styles = StyleSheet.create({
   look: { width: LOOK_WIDTH, height: 184, borderRadius: radius.lg, overflow: 'hidden', borderWidth: 4, borderColor: 'transparent' },
   tall: { height: 206 },
   oneLine: { height: 38 },
+  flat: { height: 76, justifyContent: 'center' },
   chosen: { borderColor: color.cream },
   lookPicture: { flex: 1, margin: -4, marginBottom: 0 },
   lookName: { height: 54, justifyContent: 'center', paddingHorizontal: space.sm },

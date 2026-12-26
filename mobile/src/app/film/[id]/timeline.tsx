@@ -146,7 +146,7 @@ export default function Timeline() {
         <IconButton icon={Share} label="Save or share the film" variant="accent" disabled={!primary.length} onPress={() => go('export')} />
       </View>
 
-      <View style={styles.stage}>
+      {primary.length || jobs.length ? <View style={styles.stage}>
         <View style={w > h ? { aspectRatio: w / h } : styles.grow}>
           <Preview sequence={seq} frame={frame} playing={playing} onFrame={setFrame} onEnded={() => setPlaying(false)} />
         </View>
@@ -157,7 +157,7 @@ export default function Timeline() {
             </Text>
           </View>
         ) : null}
-      </View>
+      </View> : null}
 
       {primary.length ? (
         <View style={styles.transport}>
@@ -292,7 +292,7 @@ function Title({ film, title }: { film: string; title: string }) {
       returnKeyType="done"
       maxLength={60}
       accessibilityLabel="The film’s name"
-      style={[type.cardTitle, lettering(text), styles.title]}
+      style={[type.cardTitle, lettering(text || 'A'), styles.title]}
     />
   );
 }
@@ -311,7 +311,7 @@ const styles = StyleSheet.create({
   sideEnd: { justifyContent: 'flex-end', alignItems: 'center', gap: space.sm },
   clock: { fontVariant: ['tabular-nums'] },
   total: { color: color.text },
-  start: { paddingHorizontal: gutter, paddingTop: space.lg, gap: space.md },
+  start: { flex: 1, justifyContent: 'flex-end', paddingHorizontal: gutter, gap: space.md },
   notice: { flexDirection: 'row', alignItems: 'center', gap: space.sm, minHeight: 46, marginHorizontal: gutter, marginTop: space.sm, paddingLeft: space.lg, borderRadius: radius.md, backgroundColor: color.ink },
   tools: { paddingTop: space.md },
   toolRow: { paddingHorizontal: gutter, gap: space.sm, minWidth: '100%' },

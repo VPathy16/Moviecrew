@@ -19,7 +19,7 @@ export function SheetOffer({ item, style, disabled }: { item: LibraryItem; style
   const drawing = useLibrary((s) => Boolean(s.drawing[item.id]));
   return (
     <View style={{ gap: space.sm }}>
-      <Button title="Make a character sheet" detail={usd(PICTURE_USD)} icon={UserRoundSearch} variant="cream" loading={drawing} disabled={disabled} onPress={() => void draw(item.id, style)} />
+      <Button title="Character sheet" detail={usd(PICTURE_USD)} icon={UserRoundSearch} variant="cream" loading={drawing} disabled={disabled} onPress={() => void draw(item.id, style)} />
       <Text variant="caption" tone="secondary">
         Draws this person’s face up close, and from the front, side and back, so every shot keeps to them. The photo goes to Google’s picture model through your OpenRouter account. Only use people who have agreed to it.
       </Text>

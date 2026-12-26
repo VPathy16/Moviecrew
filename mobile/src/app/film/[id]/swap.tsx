@@ -139,11 +139,9 @@ export default function Swap() {
                 style={styles.input}
               />
             </Field>
-            {choices.length > 1 ? (
-              <Field label="Model" bare>
-                <ChoiceRow label="Model" options={choices.map((m) => ({ value: m.id, label: m.name }))} value={model.id} onChange={(v) => choose(pickKey, { model: v })} />
-              </Field>
-            ) : null}
+            <Field label="Model" bare>
+              <ChoiceRow label="Model" options={choices.map((m) => ({ value: m.id, label: m.name }))} value={model.id} onChange={(v) => choose(pickKey, { model: v })} />
+            </Field>
             <Field label="Resolution" bare>
               <ChoiceRow
                 label="Resolution"
@@ -157,18 +155,17 @@ export default function Swap() {
                 This clip is only on your phone, so it goes to a model that takes videos directly. Add Cloudflare storage in Settings to use HappyWan as well.
               </Text>
             )}
+            {error ? (
+              <Text variant="caption" tone="danger" accessibilityRole="alert">
+                {error}
+              </Text>
+            ) : null}
             <Button title="Replace" detail={cost != null ? usd(cost) : undefined} icon={Sparkles} loading={start.isPending} disabled={!request} onPress={submit} />
             <Text variant="caption" tone="tertiary" style={styles.footnote}>
               {request?.motion && 'media_id' in request.motion && !takesInline(request.model) ? 'The shot waits in your Cloudflare storage until this is done. ' : ''}The shot and your picture go to the model through your OpenRouter account. Only use people who have agreed to it.
             </Text>
           </>
         )}
-
-        {error ? (
-          <Text variant="caption" tone="danger" accessibilityRole="alert">
-            {error}
-          </Text>
-        ) : null}
       </ScrollView>
     </View>
   );

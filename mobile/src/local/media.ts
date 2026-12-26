@@ -102,7 +102,7 @@ export function removeMedia(mediaId: string) {
   if (file.exists) file.delete();
 }
 
-/** The video's length in seconds, measured by the phone's player; null if it can't tell within 10 s. */
+/** The video's length in seconds, measured by the phone's player; null if it can't tell within 25 s, which a cold phone can need for a big file. */
 export function probeDuration(uri: string): Promise<number | null> {
   return new Promise((resolve) => {
     const player = createVideoPlayer({ uri });
@@ -113,7 +113,7 @@ export function probeDuration(uri: string): Promise<number | null> {
       resolve(value && Number.isFinite(value) && value > 0 ? value : null);
     };
     const subscription = player.addListener('sourceLoad', ({ duration }) => done(duration));
-    const timer = setTimeout(() => done(player.duration || null), 10_000);
+    const timer = setTimeout(() => done(player.duration || null), 25_000);
   });
 }
 
