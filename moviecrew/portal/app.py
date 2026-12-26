@@ -64,6 +64,7 @@ from pydantic import BaseModel, Field
 from .. import projects as project_store
 from .. import image_studio
 from .. import formats
+from .. import catalogue as film_catalogue
 from ..brief import BriefedLLM
 from ..agents import DETAIL_LEVELS, ContinuityAgent
 from ..assets import (
@@ -710,8 +711,18 @@ def _find_take(scene_id: str, shot_id: str, take_number: int):
 # ---------------------------------------------------------------------- #
 
 
+class CatalogueChoice(BaseModel):
+    """The phone app's three picks (ids from GET /api/catalogue)."""
+    genre: str = Field(max_length=40)
+    format: str = Field(max_length=40)
+    director: str = Field(max_length=60)
+
+
 class PlanRequest(BaseModel):
     concept: str
+    # The phone app's genre, format and director style. When given they set
+    # flow, film_type and genre, and add the style's direction to the brief.
+    catalogue: Optional[CatalogueChoice] = None
     # The pipeline (formats.FLOWS): film, short_film, micro_drama, ugc,
     # creator or ad. Absent means film, exactly as before pipelines existed.
     flow: str = Field(default="film", max_length=40)
@@ -941,6 +952,25 @@ def render_models():
     }
 
 
+@app.get("/api/catalogue")
+def film_catalogue_view():
+    """Genres, formats, director styles and tier prices for the phone app.
+
+    Prices come from the live video catalogue when the backend can list it;
+    otherwise each tier keeps its checked fallback and says so
+    (price_is_live false). Listing never fails because pricing could not be
+    read: the picks matter more than the figure.
+    """
+    entries = []
+    client, err = _render_client()
+    if not err:
+        try:
+            entries = client.models()
+        except Exception:
+            entries = []
+    return film_catalogue.catalogue(entries)
+
+
 @app.post("/api/render")
 def render_take(req: RenderRequest):
     """Generate a shot from a chosen take, which drives the camera motion."""
@@ -1060,6 +1090,14 @@ def plan(req: PlanRequest):
             400, f"unknown detail level: {req.detail!r} (must be one of {sorted(DETAIL_LEVELS)})"
         )
 
+    picked = None
+    if req.catalogue is not None:
+        try:
+            picked = film_catalogue.brief_for(req.catalogue.genre, req.catalogue.format, req.catalogue.director)
+        except KeyError as exc:
+            return _error(400, f"unknown catalogue choice: {exc.args[0]!r}")
+        req.flow, req.genre, req.film_type = picked['flow'], picked['genre'], picked['film_type']
+
     if req.flow not in formats.FLOWS:
         return _error(400, f"unknown pipeline: {req.flow!r} (must be one of {sorted(formats.FLOWS)})")
     flow = formats.get(req.flow)
@@ -1092,7 +1130,10 @@ def plan(req: PlanRequest):
                         'movie_references': [r.strip()[:300] for r in req.movie_references if r.strip()],
                         'reference_notes': req.reference_notes.strip(),
                         **({'flow': flow.id, 'flow_details': formats.clean_details(flow, req.flow_details)}
-                           if flow.id != formats.FILM else {})},
+                           if flow.id != formats.FILM else {}),
+                        **({'catalogue': req.catalogue.model_dump(), 'director_style': picked['direction'],
+                            'writer_notes': picked['writer_notes'], 'video_model': picked['video_model'],
+                            'video_resolution': picked['resolution']} if picked else {})},
         plan_progress=PlanProgress(),
     )
     if req.review_director:

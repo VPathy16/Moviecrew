@@ -343,6 +343,9 @@ MOTION_PROMPT = (' Copy the reference video exactly: the same actions with the s
                  'with the character from the reference image, keeping their face, hair, build and clothes.')
 
 
+from .placement import Placement, place as place_on_timeline
+
+
 class VideoRequest(BaseModel):
     request_id: uuid.UUID
     shot_id: str
@@ -371,6 +374,9 @@ class VideoRequest(BaseModel):
     # Copy motion: a stretch of a film video whose movement and camera a
     # character clip follows. Only with reference_mode 'character'.
     motion_of: MotionSource | None = None
+    # Put the finished video on the timeline from the server (placement.py),
+    # for a client that may be closed when it finishes. Absent: nothing is placed.
+    place: Placement | None = None
 
 
 # Appended to the prompt of a video that follows a previz, so the model takes
@@ -578,6 +584,8 @@ def models(project: str):
                        'camera_reference': bool(c.supports_video_reference),
                        'picture_as_reference': picture_as_reference(client, model['id']),
                        'audio_always': model['id'] in ALWAYS_AUDIO_MODELS,
+                       # Can make a shot from words alone (the phone app's opening shot).
+                       'from_text': bool(from_text) and client.name != 'fake',
                        'character_references': model['id'] in CHARACTER_VIDEO_MODELS})
     return {'models': result, 'offline': client.name == 'fake'}
 
@@ -629,6 +637,7 @@ def create_video(project: str, req: VideoRequest):
                 'motion_source_path': spec.reference_video if req.motion_of else '',
                 'reference_mode': req.reference_mode, 'reference_ids': req.reference_ids if req.reference_mode == 'character' else [],
                 'reference_paths': [next(r['path'] for r in session(project).image_references if r['id'] == rid) for rid in req.reference_ids] if req.reference_mode == 'character' else [],
+                'place': req.place.model_dump() if req.place else None,
                 'spec': asdict(spec), 'duration_s': req.duration_s, 'created': time.time(), 'offline': client.name == 'fake'}
         # Reserve the request atomically; an ID owned by another film cannot overwrite it.
         with db() as conn:
@@ -796,6 +805,8 @@ def work(project, item_id):
         duration, has_audio, width, height = probe(output)
         item.update(status='complete', path=str(output), duration_s=duration, width=width, height=height, has_audio=has_audio, error=None)
         put(item)
+        if item.get('place'):
+            place_on_timeline(project, item)
         if item['kind'] == 'export' and (item.get('settings') or {}).get('upscale') and not item.get('upscaled_id'):
             start_export_upscale(project, item)
     except Exception as exc:
