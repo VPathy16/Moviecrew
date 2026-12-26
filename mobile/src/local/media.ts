@@ -39,14 +39,15 @@ export async function importVideo(mediaId: string, uri: string) {
   return file.uri;
 }
 
-type Part = { start: number; end: number; ratio: string };
+/** Part of a video, in seconds. `edit` is for a shot a model will change rather than copy, so it keeps its sound and detail. */
+export type Part = { start: number; end: number; ratio: string; edit?: boolean };
 
-/** Makes a small silent MP4 of part of a video, lends it out, then deletes it. */
-async function withMovement<T>(mediaId: string, { start, end, ratio }: Part, lend: (file: File) => Promise<T>) {
+/** Makes a small MP4 of part of a video, lends it out, then deletes it. */
+async function withMovement<T>(mediaId: string, { start, end, ratio, edit = false }: Part, sharp: boolean, lend: (file: File) => Promise<T>) {
   ensure(frames);
   const file = new File(frames, `${mediaId}-send.mp4`);
   try {
-    await exportFilm({ clips: [{ uri: mediaUri(mediaId), start, end, mute: true }], output: file.uri, cover: true, upright: true, ...motionFrame(ratio) }, () => undefined).catch(() => {
+    await exportFilm({ clips: [{ uri: mediaUri(mediaId), start, end, mute: !edit }], output: file.uri, cover: true, upright: true, ...motionFrame(ratio, sharp) }, () => undefined).catch(() => {
       throw new Error('Your phone couldn’t prepare this video. Keep a shorter part of it, or try another one.');
     });
     return await lend(new File(file.uri));
@@ -56,12 +57,12 @@ async function withMovement<T>(mediaId: string, { start, end, ratio }: Part, len
 }
 
 /** Part of a video in a data: URL, ready to send. */
-export const movementDataUrl = (mediaId: string, part: Part) => withMovement(mediaId, part, async (file) => `data:video/mp4;base64,${await file.base64()}`);
+export const movementDataUrl = (mediaId: string, part: Part) => withMovement(mediaId, part, false, async (file) => `data:video/mp4;base64,${await file.base64()}`);
 
 /** Sends part of a video, or the untouched file, to an upload address. Answers with the HTTP status. */
 export function uploadVideo(mediaId: string, part: Part | null, url: string) {
   const send = async (file: File) => (await file.upload(url, { httpMethod: 'PUT', headers: { 'Content-Type': 'video/mp4' } })).status;
-  return part ? withMovement(mediaId, part, send) : send(new File(videos, `${mediaId}.mp4`));
+  return part ? withMovement(mediaId, part, part.edit === true, send) : send(new File(videos, `${mediaId}.mp4`));
 }
 
 const PICTURE_SIDE = 1280;

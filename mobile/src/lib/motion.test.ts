@@ -27,7 +27,11 @@ test('the words come first and the copying rules always follow', () => {
 });
 
 test('a swap names who to replace', () => {
-  assert.deepEqual(swapModels(all).map((m) => m.id), ['alibaba/happywan']);
+  const wide = all.map((m) => ({ ...m, ratios: m.id.startsWith('google') ? ['16:9', '9:16'] : ['16:9', '1:1'] }));
+  const able = (hosted: boolean, ratio: string) => swapModels(wide, { hosted, ratio }).map((m) => m.id);
+  assert.deepEqual(able(true, '16:9'), ['alibaba/happywan', 'google/gemini-omni-1.2-flash', 'google/gemini-omni-1.1-flash']);
+  assert.deepEqual(able(false, '16:9'), ['google/gemini-omni-1.2-flash', 'google/gemini-omni-1.1-flash']);
+  assert.deepEqual(able(false, '1:1'), []);
   assert.match(swapPrompt(' the man in the long coat. '), /^Replace the man in the long coat with the person/);
   assert.match(swapPrompt(''), /^Replace the person with/);
 });

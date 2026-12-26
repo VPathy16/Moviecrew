@@ -19,6 +19,8 @@ export type LibraryItem = {
   picture: string | null;
   /** Drawn by the app rather than photographed. */
   drawn: boolean;
+  /** The person's own photo, kept beside what was drawn from it. */
+  photo?: string | null;
   created: number;
 };
 
@@ -27,6 +29,9 @@ export const KINDS: { value: Kind; label: string; one: string }[] = [
   { value: 'place', label: 'Places', one: 'a place' },
   { value: 'object', label: 'Objects', one: 'an object' },
 ];
+
+/** The photo an entry has: kept beside its drawing, or the picture itself. */
+export const photoOf = (item: LibraryItem) => item.photo ?? (item.drawn ? null : item.picture);
 
 /** The entry's name on screen. */
 export const nameOf = (item: Pick<LibraryItem, 'name'>) => item.name.trim() || 'No name';

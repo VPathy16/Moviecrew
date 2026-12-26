@@ -81,6 +81,16 @@ export default function ShotSheet() {
             <Paintbrush size={30} color={color.textTertiary} strokeWidth={1.8} />
           )}
         </View>
+        {inHand ? (
+          <Text variant="body" tone="secondary">
+            This shot is being made or already in your film. Try again on the timeline makes another take.
+          </Text>
+        ) : (
+          <>
+            <Button title="Make this shot" detail={video?.cost ? usd(video.cost) : undefined} icon={Clapperboard} loading={Boolean(shot.still) && loading} disabled={!video || drawing} onPress={() => void make()} />
+            <Button title={video ? video.name : 'Choose the model'} detail={video ? `${video.request.duration_s}s, ${video.request.resolution}` : undefined} icon={SlidersHorizontal} variant="secondary" accessibilityHint="Changes the model, length and sound" onPress={adjust} />
+          </>
+        )}
         <Button title={shot.still ? 'Draw it again' : 'Draw it'} detail={usd(PICTURE_USD)} icon={Paintbrush} variant="secondary" disabled={drawing} onPress={draw} />
         {problem ? (
           <Text variant="caption" tone="danger" accessibilityRole="alert">
@@ -93,16 +103,6 @@ export default function ShotSheet() {
         <Words label="Light" value={shot.light} placeholder="One warm bulb above left, the rest dark" onSave={(light) => editShot(id, shotId, { light })} />
         <Words label="Camera" value={shot.camera} placeholder="Holds still" onSave={(camera) => editShot(id, shotId, { camera })} />
         <Words label={speaker ? `${speaker} says` : 'Spoken line'} value={shot.line} placeholder="Nobody speaks" onSave={(line) => editShot(id, shotId, { line })} />
-        {inHand ? (
-          <Text variant="body" tone="secondary">
-            This shot is being made or already in your film. Try again on the timeline makes another take.
-          </Text>
-        ) : (
-          <>
-            <Button title="Make this shot" detail={video?.cost ? usd(video.cost) : undefined} icon={Clapperboard} loading={Boolean(shot.still) && loading} disabled={!video || drawing} onPress={() => void make()} />
-            <Button title={video ? video.name : 'Choose the model'} detail={video ? `${video.request.duration_s}s, ${video.request.resolution}` : undefined} icon={SlidersHorizontal} variant="secondary" accessibilityHint="Changes the model, length and sound" onPress={adjust} />
-          </>
-        )}
       </ScrollView>
     </View>
   );

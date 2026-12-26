@@ -1,11 +1,11 @@
-import { Camera, Images, Paintbrush, type LucideIcon } from 'lucide-react-native';
+import { Camera, Images, Paintbrush, ScanFace, type LucideIcon } from 'lucide-react-native';
 import { useState } from 'react';
 import { ActivityIndicator, StyleSheet, TextInput, View } from 'react-native';
 
 import { color, font, radius, space } from '@/design/tokens';
-import { draw, changeItem, photograph } from '@/local/library';
+import { changeItem, draw, photograph, restorePhoto } from '@/local/library';
 import type { From } from '@/local/pick';
-import type { Kind, LibraryItem } from '@/lib/library';
+import { photoOf, type Kind, type LibraryItem } from '@/lib/library';
 import { usd } from '@/lib/pricing';
 import { PICTURE_USD } from '@/providers/openrouter';
 import { useLibrary } from '@/state/library';
@@ -13,6 +13,7 @@ import { useLibrary } from '@/state/library';
 import { Field } from './Field';
 import { ItemPicture, KIND_ICON } from './LibraryTile';
 import { ScalePressable } from './Pressable';
+import { needsSheet, SheetOffer } from './SheetOffer';
 import { Text } from './Text';
 
 const LOOK_HINT: Record<Kind, string> = {
@@ -28,7 +29,8 @@ export function ItemEditor({ item, style }: { item: LibraryItem; style?: string 
   const [busy, setBusy] = useState<From | null>(null);
   const [error, setError] = useState<string | null>(null);
   const Icon = KIND_ICON[item.kind];
-  const known = Boolean(item.look.trim() || item.name.trim());
+  const known = Boolean(item.look.trim() || item.name.trim() || item.picture);
+  const photo = photoOf(item);
 
   const bring = async (from: From) => {
     setError(null);
@@ -42,16 +44,21 @@ export function ItemEditor({ item, style }: { item: LibraryItem; style?: string 
     }
   };
 
+  const redraw = () => {
+    setError(null);
+    void draw(item.id, style);
+  };
+
   const idle = !drawing && !busy;
   return (
     <View style={styles.stack}>
-      <View style={styles.picture} accessible accessibilityRole="image" accessibilityLabel={item.picture ? `Picture of ${item.name || 'this entry'}` : 'No picture yet'}>
+      <View style={[styles.picture, item.kind === 'person' && item.drawn && styles.sheet]} accessible accessibilityRole="image" accessibilityLabel={item.picture ? `Picture of ${item.name || 'this entry'}` : 'No picture yet'}>
         <ItemPicture item={item} whole />
         {drawing ? (
           <View style={styles.busy}>
             <ActivityIndicator color={color.accent} />
             <Text variant="caption" tone="secondary">
-              Drawing
+              {item.kind === 'person' ? 'Drawing the character sheet' : 'Drawing'}
             </Text>
           </View>
         ) : item.picture ? null : (
@@ -62,17 +69,19 @@ export function ItemEditor({ item, style }: { item: LibraryItem; style?: string 
       <View style={styles.actions}>
         <Action icon={Camera} label="Camera" busy={busy === 'camera'} disabled={!idle} onPress={() => void bring('camera')} />
         <Action icon={Images} label="Gallery" busy={busy === 'gallery'} disabled={!idle} onPress={() => void bring('gallery')} />
-        <Action
-          icon={Paintbrush}
-          label={`Draw, ${usd(PICTURE_USD)}`}
-          hint={item.picture ? 'Draws a new picture from this one and the words below' : 'Draws a picture from the words below'}
-          disabled={!idle || !known}
-          onPress={() => {
-            setError(null);
-            void draw(item.id, style);
-          }}
-        />
+        {item.drawn && photo ? <Action icon={ScanFace} label="Your photo" hint="Goes back to the photo this was drawn from" disabled={!idle} onPress={() => restorePhoto(item.id)} /> : null}
+        {needsSheet(item) ? null : (
+          <Action
+            icon={Paintbrush}
+            label={`${item.drawn ? 'Again' : 'Draw'}, ${usd(PICTURE_USD)}`}
+            hint={item.picture ? 'Draws a new picture from this one and the words below' : 'Draws a picture from the words below'}
+            disabled={!idle || !known}
+            onPress={redraw}
+          />
+        )}
       </View>
+
+      {needsSheet(item) ? <SheetOffer item={item} style={style} disabled={!idle} /> : null}
 
       {(error ?? failed) ? (
         <Text variant="caption" tone="danger" accessibilityRole="alert">
@@ -131,6 +140,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     backgroundColor: color.surface,
   },
+  sheet: { aspectRatio: 16 / 9 },
   busy: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center', gap: space.sm, backgroundColor: color.scrim },
   actions: { flexDirection: 'row', gap: space.sm },
   action: {

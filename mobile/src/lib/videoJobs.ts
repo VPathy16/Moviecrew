@@ -36,8 +36,8 @@ export function videoBody(r: VideoJobRequest) {
     model: r.model,
     prompt: r.prompt,
     resolution: r.resolution,
-    // An edit keeps the length, shape and sound of its source.
-    ...(r.task === 'edit' ? {} : { duration: r.duration, aspect_ratio: r.aspect_ratio, generate_audio: r.generate_audio }),
+    // An edit keeps the length, shape and sound of its source, but Gemini Omni wants the length said.
+    ...(r.task === 'edit' ? (r.model.startsWith('google/gemini-omni') ? { duration: r.duration } : {}) : { duration: r.duration, aspect_ratio: r.aspect_ratio, generate_audio: r.generate_audio }),
     ...(frames.length ? { frame_images: frames } : {}),
     ...(references.length ? { input_references: references } : {}),
     ...(r.task ? { task: r.task } : {}),

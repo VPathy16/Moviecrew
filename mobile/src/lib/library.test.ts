@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { castFrom, castItems, drawPrompt, givenFrom, named, partId, withReferences, type LibraryItem } from './library.ts';
+import { castFrom, castItems, drawPrompt, givenFrom, named, partId, photoOf, withReferences, type LibraryItem } from './library.ts';
 
 const item = (id: string, name: string, extra: Partial<LibraryItem> = {}): LibraryItem => ({
   id, name, kind: 'person', look: '', picture: `${id}-pic`, drawn: false, created: 0, ...extra,
@@ -38,7 +38,11 @@ test('the prompt numbers the pictures in the order they are sent', () => {
 
 test('a drawing keeps to its photo only when there is one', () => {
   const meera = { kind: 'person' as const, name: 'Meera', look: 'Green sari' };
-  assert.match(drawPrompt(meera, { from: true }), /Keep the identity/);
+  assert.match(drawPrompt(meera, { from: true }), /character sheet[\s\S]*front, from the side and from the back[\s\S]*Keep the identity/);
+  const shot = item('a', 'Ana');
+  assert.equal(photoOf(shot), 'a-pic');
+  assert.equal(photoOf({ ...shot, drawn: true }), null);
+  assert.equal(photoOf({ ...shot, drawn: true, photo: 'own' }), 'own');
   const fresh = drawPrompt(meera, { from: false, style: 'Soft grain' });
   assert.ok(!fresh.includes('reference image exactly'));
   assert.match(fresh, /Subject: Meera: Green sari\.\nColour and texture suit this film: Soft grain\./);

@@ -14,24 +14,26 @@ import { blocks, color, gutter, space } from '@/design/tokens';
 import { deleteFilm, type Film } from '@/local/films';
 import { pictureUri, posterUri } from '@/local/media';
 import { useTile } from '@/local/useTile';
-import { blockAt, SAMPLE } from '@/lib/looks';
+import { blockAt, GENRES, SAMPLE } from '@/lib/looks';
 import { plannedShots } from '@/lib/story';
 
 const HERO = blocks[3];
 
-/** The leads cut out, else the film's first still, else its first clip. */
+/** The leads cut out, else the film's first still, else its first clip, else the art for its kind of story. */
 function useArt(film: Film): Art | null {
   const frame = useTile(film.cover);
   const still = plannedShots(useStory(film.id).data).find((p) => p.shot.still)?.shot.still;
   if (film.poster) return { source: { uri: posterUri(film.poster) }, cut: true };
   const uri = still ? pictureUri(still) : frame;
-  return uri ? { source: { uri }, cut: false } : null;
+  if (uri) return { source: { uri }, cut: false };
+  const genre = film.logline ? GENRES[film.genre] : undefined;
+  return genre ? { source: genre, cut: false } : null;
 }
 
 const titleOf = (film: Film) => film.title.trim() || 'Untitled film';
 
-/** A film being cut opens on its timeline; one that is still pictures opens on its board. */
-const open = (film: Film) => router.push({ pathname: film.cover ? '/film/[id]/timeline' : '/film/[id]/story', params: { id: film.id } });
+/** A film being cut, or one with no story, opens on its timeline; one that is still pictures opens on its board. */
+const open = (film: Film) => router.push({ pathname: film.cover || !film.logline ? '/film/[id]/timeline' : '/film/[id]/story', params: { id: film.id } });
 
 const askDelete = (film: Film) =>
   Alert.alert(`Delete ${titleOf(film)}?`, 'Its pictures, shots and timeline are removed from this phone for good. People and places stay in your library.', [
@@ -80,7 +82,7 @@ export default function Home() {
                 </>
               ) : (
                 <View style={styles.half}>
-                  <Button title="Open the pictures" icon={Images} variant="red" onPress={() => open(latest)} />
+                  <Button title={latest.logline ? 'Open the pictures' : 'Open the timeline'} icon={latest.logline ? Images : Scissors} variant="red" onPress={() => open(latest)} />
                 </View>
               )}
             </View>
@@ -102,7 +104,7 @@ export default function Home() {
         </View>
       </ScrollView>
       <View style={[styles.footer, { paddingBottom: insets.bottom + space.lg }]}>
-        <Button title="New film" icon={Plus} onPress={() => router.push('/new')} />
+        <Button title="New film" icon={Plus} onPress={() => router.push('/start')} />
       </View>
     </View>
   );

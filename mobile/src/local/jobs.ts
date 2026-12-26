@@ -12,7 +12,7 @@ import { modelLink, refuse, removeObject, uploadLink } from '@/providers/storage
 
 import { getTimeline, listFilms, notify, placeClip, serial } from './films';
 import { openRouterKey, useKeys } from './keys';
-import { asDataUrl, downloadVideo, movementDataUrl, pictureUri, probeDuration, uploadVideo } from './media';
+import { asDataUrl, downloadVideo, movementDataUrl, pictureUri, probeDuration, uploadVideo, type Part } from './media';
 import { readDoc, writeDoc } from './store';
 import { getStory } from './story';
 
@@ -41,7 +41,7 @@ export type ShotRequest = {
   /** Library pictures to keep to, when no frame is pinned. */
   cast?: { uri: string; name: string; kind: Kind }[];
   /** A video the model follows: already at a web address, or on the phone (all of it when `part` is null). */
-  motion?: { url: string } | { media_id: string; part: { start: number; end: number; ratio: string } | null };
+  motion?: { url: string } | { media_id: string; part: Part | null };
   task?: 'generate' | 'edit';
   place: Placement;
   shot_id?: string;
@@ -182,7 +182,7 @@ async function feed() {
 }
 
 /** The address of a video on the phone: a private link in the person's storage, or the video itself in the request. */
-async function sendMotion({ media_id, part }: { media_id: string; part: { start: number; end: number; ratio: string } | null }, object?: string) {
+async function sendMotion({ media_id, part }: { media_id: string; part: Part | null }, object?: string) {
   if (!object) {
     if (!part) throw new Error('This model needs a trimmed video.');
     return movementDataUrl(media_id, part);

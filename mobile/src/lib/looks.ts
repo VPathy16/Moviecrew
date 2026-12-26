@@ -16,6 +16,20 @@ export const LOOKS: Record<string, number> = {
   'bright-comedy': require('../../assets/looks/bright-comedy.jpg'),
 };
 
+/** Key art for each kind of story, drawn once and shipped with the app. */
+export const GENRES: Record<string, number> = {
+  action: require('../../assets/genres/action.jpg'),
+  comedy: require('../../assets/genres/comedy.jpg'),
+  drama: require('../../assets/genres/drama.jpg'),
+  romance: require('../../assets/genres/romance.jpg'),
+  thriller: require('../../assets/genres/thriller.jpg'),
+  horror: require('../../assets/genres/horror.jpg'),
+  scifi: require('../../assets/genres/scifi.jpg'),
+  fantasy: require('../../assets/genres/fantasy.jpg'),
+  crime: require('../../assets/genres/crime.jpg'),
+  family: require('../../assets/genres/family.jpg'),
+};
+
 /** The film every new phone starts with, so the first screen shows what the app makes. */
 export const SAMPLE = {
   title: 'The Tea Stall',

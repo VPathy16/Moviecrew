@@ -13,12 +13,16 @@ import { changeSetup, setupOf, useMotion } from '@/state/motion';
 import { Field } from './Field';
 import { ItemPicture } from './LibraryTile';
 import { ScalePressable } from './Pressable';
+import { needsSheet, SheetOffer } from './SheetOffer';
+import { Text } from './Text';
 
 /** The library's people, to put one in a shot. A new photo joins the library. */
 export function PerformerPicker({ film, label, onError }: { film: string; label: string; onError: (message: string | null) => void }) {
   const chosen = useMotion((s) => setupOf(s, film).performer);
   const library = useLibrary((s) => s.items);
   const people = library.filter((x) => x.kind === 'person' && x.picture);
+  const person = people.find((p) => p.id === chosen);
+  const failed = useLibrary((s) => (chosen ? s.failed[chosen] : undefined));
   const [busy, setBusy] = useState<From | null>(null);
 
   const bring = async (from: From) => {
@@ -57,6 +61,12 @@ export function PerformerPicker({ film, label, onError }: { film: string; label:
           </ScalePressable>
         ))}
       </ScrollView>
+      {person && needsSheet(person) ? <SheetOffer item={person} disabled={busy !== null} /> : null}
+      {failed ? (
+        <Text variant="caption" tone="danger" accessibilityRole="alert">
+          {failed}
+        </Text>
+      ) : null}
     </Field>
   );
 }

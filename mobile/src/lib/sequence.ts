@@ -20,9 +20,14 @@ export type Command =
   | { op: 'remove_clip'; clip_id: string }
   | { op: 'move_clip'; clip_id: string; index: number }
   | { op: 'trim_clip'; clip_id: string; source_in: number; source_out: number }
-  | { op: 'add_take'; clip_id: string; media_id: string }
+  /** `at` is a frame of the clip's own video; the second half gets `new_id`. */
+  | { op: 'split_clip'; clip_id: string; at: number; new_id: string }
+  /** `whole` keeps all of the new video instead of the clip's trim, for one made from the trimmed part alone. */
+  | { op: 'add_take'; clip_id: string; media_id: string; whole?: boolean }
   | { op: 'set_take'; clip_id: string; active: number }
   | { op: 'set_canvas'; aspect_ratio: string; fit: string; resolution: string };
+
+type Take = Clip['takes'][number];
 
 /** Media lengths in frames, so a trim never reaches past the end of a video. */
 export type MediaFrames = Readonly<Record<string, number | undefined>>;
@@ -92,14 +97,27 @@ export function apply(seq: Sequence, command: Command, media: MediaFrames = {}):
       primary[index] = next;
       return { ...seq, primary };
     }
+    case 'split_clip': {
+      const index = indexOf(seq, command.clip_id);
+      const clip = primary[index]!;
+      const now = clip.takes[clip.active]!;
+      if (command.at <= now.source_in || command.at >= now.source_out) throw new EditError('Move the playhead inside the clip to split it.');
+      // Takes that don't reach the cut can't be in both halves.
+      const takes = clip.takes.filter((t) => t.source_in < command.at && command.at < t.source_out);
+      const half = (id: string, cut: (t: Take) => Take) => ({ ...clip, id, active: takes.indexOf(now), takes: takes.map(cut) });
+      const halves = [half(clip.id, (t) => ({ ...t, source_out: command.at })), half(command.new_id, (t) => ({ ...t, source_in: command.at }))];
+      halves.forEach((c) => checkClip(c, media));
+      primary.splice(index, 1, ...halves);
+      return { ...seq, primary };
+    }
     case 'add_take': {
       const index = indexOf(seq, command.clip_id);
       const clip = primary[index]!;
       const now = clip.takes[clip.active]!;
       const length = media[command.media_id] ?? now.source_out;
       // The new version covers the same video, so it keeps the trim; a slightly shorter one ends sooner.
-      const source_out = Math.min(now.source_out, length);
-      const take = { media_id: command.media_id, source_in: Math.min(now.source_in, source_out - 1), source_out };
+      const source_out = command.whole ? length : Math.min(now.source_out, length);
+      const take = { media_id: command.media_id, source_in: command.whole ? 0 : Math.min(now.source_in, source_out - 1), source_out };
       const next = { ...clip, takes: [...clip.takes, take], active: clip.takes.length };
       checkClip(next, media);
       primary[index] = next;
@@ -125,8 +143,8 @@ export function applyAll(seq: Sequence, commands: readonly Command[], media: Med
   return commands.reduce((s, c) => apply(s, c, media), seq);
 }
 
-/** `take` makes the video a new version of a clip already there. */
-export type Placement = { mode: 'append' | 'after' | 'before' | 'take'; clip_id: string };
+/** `take` makes the video a new version of a clip already there, `whole` when it was made from the clip's trimmed part alone. */
+export type Placement = { mode: 'append' | 'after' | 'before' | 'take'; clip_id: string; whole?: boolean };
 
 /**
  * Commands that put a finished video on the timeline. An extension shares
@@ -141,7 +159,7 @@ export function placementCommands(seq: Sequence, place: Placement, clip: Clip, c
   }
   const target = seq.primary.findIndex((c) => c.id === place.clip_id);
   const take = clip.takes[0]!;
-  if (place.mode === 'take' && target >= 0) return [{ op: 'add_take', clip_id: place.clip_id, media_id: take.media_id }];
+  if (place.mode === 'take' && target >= 0) return [{ op: 'add_take', clip_id: place.clip_id, media_id: take.media_id, ...(place.whole ? { whole: true } : {}) }];
   const room = take.source_out - take.source_in > 1;
   if (place.mode === 'after' && target >= 0) {
     const placed = room ? { ...clip, takes: [{ ...take, source_in: take.source_in + 1 }] } : clip;

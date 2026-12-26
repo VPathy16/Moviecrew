@@ -73,3 +73,20 @@ test('a replaced person is a new take with the same trim, and the old take stays
   // If the clip was deleted meanwhile, what was paid for still lands.
   assert.equal(applyAll(placed, placementCommands(placed, { mode: 'take', clip_id: 'gone' }, newClip('gen-y', 'm3', 0, 50))).primary.length, 2);
 });
+
+test('a take made from the trimmed part alone is kept whole', () => {
+  const seq = apply(emptySequence(), { op: 'insert_clip', clip: newClip('a', 'own', 240, 480), index: 0 });
+  const placed = applyAll(seq, placementCommands(seq, { mode: 'take', clip_id: 'a', whole: true }, newClip('gen-x', 'm2', 0, 239)), { own: 2400, m2: 239 });
+  assert.deepEqual(placed.primary[0]!.takes[1], { media_id: 'm2', source_in: 0, source_out: 239 });
+});
+
+test('a clip splits at the playhead with nothing lost', () => {
+  let s = apply(emptySequence(), { op: 'insert_clip', clip: newClip('a', 'm1', 10, 100), index: 0 });
+  s = apply(s, { op: 'add_take', clip_id: 'a', media_id: 'm2', whole: true }, { m2: 30 });
+  s = apply(s, { op: 'set_take', clip_id: 'a', active: 0 });
+  const cut = apply(s, { op: 'split_clip', clip_id: 'a', at: 40, new_id: 'b' });
+  assert.equal(ids(cut), 'ab');
+  // The other take ends before the cut, so neither half has it.
+  assert.deepEqual(cut.primary.map((c) => c.takes), [[{ media_id: 'm1', source_in: 10, source_out: 40 }], [{ media_id: 'm1', source_in: 40, source_out: 100 }]]);
+  assert.throws(() => apply(s, { op: 'split_clip', clip_id: 'a', at: 10, new_id: 'b' }), EditError);
+});

@@ -6,7 +6,7 @@ import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, TextInput, View
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useCatalogue, useCreateFilm } from '@/api/queries';
-import type { DirectorStyle, Format } from '@/api/schema';
+import type { Format } from '@/api/schema';
 import { Button } from '@/components/Button';
 import { IconButton } from '@/components/IconButton';
 import { PickSheet } from '@/components/PickSheet';
@@ -17,7 +17,7 @@ import { makeBoard } from '@/local/board';
 import { useKeys } from '@/local/keys';
 import { boardEstimate } from '@/lib/board';
 import { castFrom } from '@/lib/library';
-import { blockAt, LOOKS } from '@/lib/looks';
+import { blockAt, GENRES, LOOKS } from '@/lib/looks';
 import { usd } from '@/lib/pricing';
 import { PICTURE_USD } from '@/providers/openrouter';
 import { useLibrary } from '@/state/library';
@@ -38,7 +38,7 @@ function titleFrom(idea: string) {
   return clause.length <= 40 ? clause : `${clause.slice(0, 40).replace(/\s+\S*$/, '')}…`;
 }
 
-type Picking = 'length' | 'format' | 'language' | 'genre';
+type Picking = 'length' | 'format' | 'language';
 
 /** One question, a look, and the film is drawn as pictures. Everything else has a sensible answer already. */
 export default function NewFilm() {
@@ -110,9 +110,16 @@ export default function NewFilm() {
 
         <View style={styles.group}>
           <Text variant="label" style={styles.pad}>
+            What kind of story
+          </Text>
+          <PictureRow tall cards={data.genres} pictures={GENRES} value={genre.id} onPick={(id) => picks.set({ genre: id })} />
+        </View>
+
+        <View style={styles.group}>
+          <Text variant="label" style={styles.pad}>
             How it looks
           </Text>
-          <LookRow looks={data.director_styles} value={director.id} onPick={(id) => picks.set({ director: id })} />
+          <PictureRow cards={data.director_styles} pictures={LOOKS} value={director.id} onPick={(id) => picks.set({ director: id })} />
           <Text variant="caption" style={styles.pad}>
             {director.tagline}.{tier ? ` Its video costs about ${usd(tier.usd_per_second)} a second.` : ''}
           </Text>
@@ -122,7 +129,6 @@ export default function NewFilm() {
           <Chip label={`${minutes} min`} says="Length" onPress={() => setPicking('length')} />
           <Chip label={SHAPES[format.aspect_ratio] ?? format.aspect_ratio} says={`Format, ${format.label}`} onPress={() => setPicking('format')} />
           <Chip label={picks.language} says="Language" onPress={() => setPicking('language')} />
-          <Chip label={genre.label} says="Kind of story" onPress={() => setPicking('genre')} />
           <Chip label={cast.length ? `Cast: ${cast.length}` : 'Cast'} says="Cast from your library" onPress={() => router.push('/new-cast')} />
         </View>
       </ScrollView>
@@ -154,19 +160,18 @@ export default function NewFilm() {
         />
       ) : null}
       {picking === 'language' ? <PickSheet title="What do they speak?" options={LANGUAGES.map((l) => ({ value: l, label: l }))} value={picks.language} onPick={(v) => picks.set({ language: v })} onClose={() => setPicking(null)} /> : null}
-      {picking === 'genre' ? (
-        <PickSheet title="What kind of story?" options={data.genres.map((g) => ({ value: g.id, label: g.label, detail: g.tagline }))} value={genre.id} onPick={(v) => picks.set({ genre: v })} onClose={() => setPicking(null)} />
-      ) : null}
     </KeyboardAvoidingView>
   );
 }
 
-/** The looks side by side, opened at the chosen one. */
-function LookRow({ looks, value, onPick }: { looks: DirectorStyle[]; value: string; onPick: (id: string) => void }) {
-  const [startX] = useState(() => Math.max(0, looks.findIndex((d) => d.id === value)) * (LOOK_WIDTH + space.md));
+type Card = { id: string; label: string; tagline: string };
+
+/** Pictures side by side to choose one of, opened at the chosen one. */
+function PictureRow({ cards, pictures, value, tall, onPick }: { cards: readonly Card[]; pictures: Record<string, number>; value: string; tall?: boolean; onPick: (id: string) => void }) {
+  const [startX] = useState(() => Math.max(0, cards.findIndex((d) => d.id === value)) * (LOOK_WIDTH + space.md));
   return (
     <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.looks} contentOffset={{ x: startX, y: 0 }} accessibilityRole="radiogroup" keyboardShouldPersistTaps="handled">
-      {looks.map((d, i) => {
+      {cards.map((d, i) => {
         const on = d.id === value;
         // The page is vermilion, so no card is.
         const block = blockAt([0, 1, 3][i % 3]!);
@@ -178,11 +183,11 @@ function LookRow({ looks, value, onPick }: { looks: DirectorStyle[]; value: stri
             accessibilityState={{ checked: on }}
             haptic="selection"
             onPress={() => onPick(d.id)}
-            style={[styles.look, { backgroundColor: block.fill }, on && styles.chosen]}
+            style={[styles.look, tall && styles.tall, { backgroundColor: tall ? color.ink : block.fill }, on && styles.chosen]}
           >
-            <Image source={LOOKS[d.id]} style={styles.lookPicture} contentFit="cover" />
-            <View style={styles.lookName}>
-              <Text variant="button" numberOfLines={2} maxFontSizeMultiplier={1} style={[styles.lookWords, { color: block.ink }]}>
+            <Image source={pictures[d.id]} style={styles.lookPicture} contentFit="cover" />
+            <View style={[styles.lookName, tall && styles.oneLine]}>
+              <Text variant="button" numberOfLines={2} maxFontSizeMultiplier={1} style={[styles.lookWords, { color: tall ? color.cream : block.ink }]}>
                 {d.label}
               </Text>
             </View>
@@ -214,6 +219,8 @@ const styles = StyleSheet.create({
   pad: { paddingHorizontal: gutter },
   looks: { gap: space.md, paddingHorizontal: gutter, paddingVertical: space.xs },
   look: { width: LOOK_WIDTH, height: 184, borderRadius: radius.lg, overflow: 'hidden', borderWidth: 4, borderColor: 'transparent' },
+  tall: { height: 206 },
+  oneLine: { height: 38 },
   chosen: { borderColor: color.cream },
   lookPicture: { flex: 1, margin: -4, marginBottom: 0 },
   lookName: { height: 54, justifyContent: 'center', paddingHorizontal: space.sm },

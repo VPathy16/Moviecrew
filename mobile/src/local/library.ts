@@ -1,6 +1,6 @@
 import * as Crypto from 'expo-crypto';
 
-import { DRAWN_RATIO, drawPrompt, type Kind, type LibraryItem } from '@/lib/library';
+import { DRAWN_RATIO, drawPrompt, photoOf, type Kind, type LibraryItem } from '@/lib/library';
 import { together } from '@/lib/together';
 import { drawPicture } from '@/providers/openrouter';
 import { dropItem, findItem, markDrawing, putItem, useLibrary } from '@/state/library';
@@ -30,7 +30,17 @@ async function setPicture(id: string, uri: string, drawn: boolean) {
   await keepPicture(picture, uri);
   const item = findItem(id);
   if (!item) return removePicture(picture);
-  putItem({ ...item, picture, drawn });
+  // A drawing keeps the photo it came from, so it can be drawn again or taken back. A new photo replaces everything.
+  const photo = drawn ? photoOf(item) : picture;
+  putItem({ ...item, picture, drawn, photo });
+  for (const old of new Set([item.picture, item.photo])) if (old && old !== photo) removePicture(old);
+}
+
+/** Go back from the drawing to the photo it was made from. */
+export function restorePhoto(id: string) {
+  const item = findItem(id);
+  if (!item?.photo || item.picture === item.photo) return;
+  putItem({ ...item, picture: item.photo, drawn: false });
   if (item.picture) removePicture(item.picture);
 }
 
@@ -43,13 +53,14 @@ export async function photograph(id: string, from: From) {
   return true;
 }
 
-/** Draws the entry from its words, and from its picture when it has one. It carries on if the screen closes. */
+/** Draws the entry from its words, and from its photo or last drawing when it has one. It carries on if the screen closes. */
 export async function draw(id: string, style?: string) {
   const item = findItem(id);
   if (!item) return;
   markDrawing(id, true);
   try {
-    const from = item.picture ? await asDataUrl(pictureUri(item.picture)) : null;
+    const source = photoOf(item) ?? item.picture;
+    const from = source ? await asDataUrl(pictureUri(source)) : null;
     const picture = await drawPicture(openRouterKey(), drawPrompt(item, { from: from !== null, style }), from ? [from] : [], DRAWN_RATIO[item.kind]);
     await setPicture(id, await saveDataUrl(`draw-${id}`, picture), true);
     markDrawing(id, false);
@@ -59,10 +70,10 @@ export async function draw(id: string, style?: string) {
 }
 
 export function removeItem(id: string) {
-  const picture = findItem(id)?.picture;
+  const item = findItem(id);
   dropItem(id);
   forgetPerformer(id);
-  if (picture) removePicture(picture);
+  for (const file of new Set([item?.picture, item?.photo])) if (file) removePicture(file);
 }
 
 /** A part of a film's story that has no library entry yet. */

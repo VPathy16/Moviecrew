@@ -76,7 +76,8 @@ export default function Motion() {
   const model = choices.find((m) => m.id === modelChoice) ?? choices[0] ?? null;
 
   const canvas = state?.sequence.primary.length ? state.sequence.canvas : null;
-  const filmRatio = canvas?.aspect_ratio ?? film?.aspect_ratio ?? '16:9';
+  // A film with no story and no clips takes the movement's shape.
+  const filmRatio = canvas?.aspect_ratio ?? (movement?.kind === 'video' && !film?.logline ? movement.ratio : film?.aspect_ratio) ?? '16:9';
   const ratio = model ? pickRatio(model, filmRatio) : null;
   const director = catalogue?.director_styles.find((d) => d.id === film?.director);
   const tier = catalogue?.tiers.find((t) => t.id === director?.tier);

@@ -1,6 +1,5 @@
 import * as Crypto from 'expo-crypto';
 import * as ImagePicker from 'expo-image-picker';
-import { Image } from 'react-native';
 
 import { MOTION_MAX, MOTION_MIN, nearestRatio } from '@/lib/motion';
 import { toFrames } from '@/lib/timeline';
@@ -9,13 +8,11 @@ import { changeSetup, MOVEMENT_RATE, setupOf, useMotion } from '@/state/motion';
 
 import { listJobs } from './jobs';
 import { openRouterKey } from './keys';
-import { grabFrame, importVideo, probeDuration, removeMedia } from './media';
+import { importVideo, removeMedia } from './media';
+import { measure } from './ownVideo';
 import { pick, type From } from './pick';
 
 /** Bringing movements into the app from the camera and gallery. */
-
-const pictureSize = (uri: string) =>
-  new Promise<{ width: number; height: number }>((resolve, reject) => Image.getSize(uri, (width, height) => resolve({ width, height }), reject));
 
 /** Film or choose the movement. False when the person backs out. */
 export async function bringMovement(film: string, from: From) {
@@ -29,11 +26,8 @@ async function adoptMovement(film: string, uri: string) {
   const media_id = `motion-${Crypto.randomUUID()}`;
   const local = await importVideo(media_id, uri);
   try {
-    const seconds = await probeDuration(local);
-    if (!seconds) throw new Error('This video couldn’t be read. Try another one.');
+    const { seconds, width, height } = await measure(local);
     if (seconds < MOTION_MIN - 0.5) throw new Error(`That was ${seconds.toFixed(1)} seconds. A movement needs at least ${MOTION_MIN}.`);
-    // A still is already turned the right way up, unlike the sizes stored in a phone's video.
-    const { width, height } = await pictureSize(await grabFrame(local, 0, 0.5, 240));
     const old = setupOf(useMotion.getState(), film).movement;
     const kept = { start: 0, end: Math.min(toFrames(seconds, MOVEMENT_RATE), toFrames(MOTION_MAX, MOVEMENT_RATE)) };
     changeSetup(film, { movement: { kind: 'video', media_id, seconds, ratio: nearestRatio(width, height), kept } });

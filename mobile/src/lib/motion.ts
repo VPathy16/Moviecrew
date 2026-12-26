@@ -25,14 +25,17 @@ export function motionModels(models: readonly VideoModel[], { hosted, seconds }:
     .filter((m): m is VideoModel => m !== undefined && motionSeconds(m, seconds) !== null);
 }
 
-/** Models that replaced a person in a real test, or are its larger sibling. Both need the shot at a web address. */
+/** Replaced a person in a real test, or its larger sibling. Both need the shot at a web address. */
 const SWAP = ['alibaba/happywan', 'alibaba/happywan-prime'];
 
-export const swapModels = (models: readonly VideoModel[]) => SWAP.map((id) => models.find((m) => m.id === id)).filter((m): m is VideoModel => m !== undefined);
+/** Models that can replace a person. Without a web address for the shot, only those that take it inside the request. */
+export const swapModels = (models: readonly VideoModel[], { hosted, ratio }: { hosted: boolean; ratio: string }) =>
+  (hosted ? [...SWAP, ...INLINE] : INLINE).map((id) => models.find((m) => m.id === id)).filter((m): m is VideoModel => m !== undefined && m.ratios.includes(ratio));
 
 export function swapPrompt(who: string) {
   return (
     `Replace ${who.trim().replace(/[.\s]+$/, '') || 'the person'} with the person in the reference image: same face, hair and clothes as the reference. ` +
+    'The reference can be a sheet showing that one person several times. ' +
     'Keep the movement, timing, pose, the camera move, the place, the lighting and everyone else exactly as they are.'
   );
 }
@@ -49,7 +52,7 @@ export function motionSeconds(model: VideoModel, seconds: number) {
 const COPY =
   'Copy the reference video exactly: the same actions with the same timing, the same direction of movement and the same positions ' +
   'in the frame, and the same camera angle, framing and camera movement. Replace the person in the reference video with the ' +
-  'character from the reference image, keeping their face, hair, build and clothes.';
+  'character from the reference image, keeping their face, hair, build and clothes. The image can be a sheet showing that one character several times.';
 
 export function motionPrompt(words: string) {
   const own = words.trim();
@@ -67,5 +70,5 @@ export function nearestRatio(width: number, height: number) {
   return RATIOS.reduce((best, r) => (of(r) < of(best) ? r : best));
 }
 
-/** Small enough to send, sharp enough to follow. */
-export const motionFrame = (ratio: string) => ({ ...exportSize(ratio, '720p'), videoBitrate: 3_000_000 });
+/** Small enough to send, sharp enough to follow. `sharp` is for a shot that will be edited rather than copied, sent to storage. */
+export const motionFrame = (ratio: string, sharp = false) => ({ ...exportSize(ratio, sharp ? '1080p' : '720p'), videoBitrate: sharp ? 10_000_000 : 3_000_000 });

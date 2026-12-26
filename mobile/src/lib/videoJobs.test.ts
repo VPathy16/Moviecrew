@@ -25,6 +25,7 @@ test('a movement travels beside the performer, never with pinned frames', () => 
   assert.equal(videoBody({ ...base, task: 'generate' }).task, 'generate');
   const edit = videoBody({ ...base, task: 'edit' });
   assert.deepEqual(Object.keys(edit).sort(), ['input_references', 'model', 'prompt', 'resolution', 'task']);
+  assert.ok('duration' in videoBody({ ...base, model: 'google/gemini-omni-1.2-flash', task: 'edit' }));
   assert.equal('task' in videoBody(base), false);
   assert.equal('input_references' in videoBody({ ...base, first_frame: 'data:a' }), false);
 });

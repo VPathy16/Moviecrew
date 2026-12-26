@@ -1,8 +1,10 @@
+import * as Crypto from 'expo-crypto';
 import { router, useLocalSearchParams } from 'expo-router';
 import {
   ChevronLeft,
   ChevronsLeft,
   ChevronsRight,
+  Film,
   Images,
   Layers,
   ListEnd,
@@ -15,25 +17,28 @@ import {
   Scissors,
   Share,
   Sparkles,
+  SquareSplitHorizontal,
   Trash2,
   Undo2,
   UserRoundPen,
   X,
 } from 'lucide-react-native';
 import { useMemo, useState } from 'react';
-import { ActivityIndicator, ScrollView, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type { Clip } from '@/api/schema';
 import { useEdit, useFilm, useFilmItems, useSequence, useStory, useUndo } from '@/api/timeline';
 import { Button } from '@/components/Button';
 import { IconButton } from '@/components/IconButton';
-import { Text } from '@/components/Text';
+import { lettering, Text } from '@/components/Text';
 import { ClipStrip } from '@/components/timeline/ClipStrip';
 import { Preview } from '@/components/timeline/Preview';
 import { ToolButton } from '@/components/timeline/ToolButton';
-import { color, gutter, radius, space } from '@/design/tokens';
+import { color, gutter, radius, space, type } from '@/design/tokens';
+import { updateFilm } from '@/local/films';
 import { dismissJob, dropQueue } from '@/local/jobs';
+import { bringVideo } from '@/local/ownVideo';
 import { blockAt } from '@/lib/looks';
 import { plannedShots } from '@/lib/story';
 import { clipStarts, locate, pendingJobs, timecode, toSeconds } from '@/lib/timeline';
@@ -55,6 +60,9 @@ export default function Timeline() {
   const [playing, setPlaying] = useState(false);
   const [dismissed, setDismissed] = useState<ReadonlySet<string>>(new Set());
   const [notice, setNotice] = useState<string | null>(null);
+  const [bringing, setBringing] = useState(false);
+  /** A film started straight on the timeline has no idea, so no story and no pictures. */
+  const scripted = Boolean(film.data?.logline);
 
   const seq = sequence.data?.sequence;
   const primary = useMemo(() => seq?.primary ?? [], [seq]);
@@ -87,6 +95,29 @@ export default function Timeline() {
     edit.mutate({ commands, label, base: sequence.data }, { onSuccess: after, onError: (e) => setNotice(e.message || 'Couldn’t save that change.') });
   };
 
+  /** Adds a video from the gallery after the current clip, then goes on to replace someone in it if that's what it is for. */
+  const bring = async (then?: 'swap') => {
+    setNotice(null);
+    setPlaying(false);
+    setBringing(true);
+    try {
+      const added = await bringVideo(id, 'gallery', clip?.id);
+      if (!added) return;
+      if (clip) setFrame(starts[index + 1] ?? total);
+      if (then) go(then, { clip: added });
+    } catch (e) {
+      setNotice(e instanceof Error && e.message ? e.message : 'That video couldn’t be opened. Try another one.');
+    } finally {
+      setBringing(false);
+    }
+  };
+
+  /** Cuts the clip in two where the playhead is. */
+  const split = () => {
+    const here = locate(primary, frame);
+    if (here) run([{ op: 'split_clip', clip_id: here.clip.id, at: here.mediaFrame, new_id: Crypto.randomUUID() }], 'Split clip');
+  };
+
   /** Moves the clip one place and keeps the playhead on it. */
   const move = (by: -1 | 1) => {
     const beside = primary[index + by];
@@ -110,10 +141,8 @@ export default function Timeline() {
     <View style={[styles.root, { paddingTop: insets.top + space.sm }]}>
       <View style={styles.header}>
         <IconButton icon={ChevronLeft} label="Back" variant="ink" onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))} />
-        <Text variant="cardTitle" numberOfLines={1} style={styles.title}>
-          {film.data?.title || 'Timeline'}
-        </Text>
-        <IconButton icon={Images} label="The film as pictures" variant="ink" onPress={() => go('story')} />
+        {film.data ? <Title key={film.data.title} film={id} title={film.data.title} /> : <View style={styles.grow} />}
+        {scripted ? <IconButton icon={Images} label="The film as pictures" variant="ink" onPress={() => go('story')} /> : null}
         <IconButton icon={Share} label="Save or share the film" variant="accent" disabled={!primary.length} onPress={() => go('export')} />
       </View>
 
@@ -189,8 +218,10 @@ export default function Timeline() {
       ) : (
         <View style={styles.start}>
           <Text variant="title">Nothing filmed yet</Text>
-          <Text variant="body">See the film as pictures first, then turn the ones you like into video.</Text>
-          <Button title="Open the pictures" icon={Images} onPress={() => go('story')} />
+          <Text variant="body">{scripted ? 'See the film as pictures first, then turn the ones you like into video.' : 'Start with a video you have, or make a shot.'}</Text>
+          {scripted ? <Button title="Open the pictures" icon={Images} onPress={() => go('story')} /> : null}
+          <Button title="Add your video" icon={Film} variant={scripted ? 'secondary' : 'primary'} loading={bringing} onPress={() => void bring()} />
+          {scripted ? null : <Button title="Replace someone in a video" icon={UserRoundPen} variant="secondary" disabled={bringing} onPress={() => void bring('swap')} />}
           <Button title="Describe a shot" icon={Sparkles} variant="secondary" onPress={() => go('generate', { mode: 'first' })} />
           <Button title="Copy a movement" icon={PersonStanding} variant="secondary" onPress={() => go('motion')} />
         </View>
@@ -228,13 +259,15 @@ export default function Timeline() {
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.toolRow}>
             <ToolButton icon={RotateCcw} label="Try again" tone="accent" onPress={() => go('generate', { mode: 'again', clip: clip.id })} />
             <ToolButton icon={ListEnd} label="Next shot" onPress={() => go('generate', { mode: 'after', clip: clip.id })} />
+            <ToolButton icon={UserRoundPen} label="Replace" hint="Puts someone else in this clip" onPress={() => go('swap', { clip: clip.id })} />
             <ToolButton icon={Scissors} label="Trim" onPress={() => go('trim', { clip: clip.id })} />
+            <ToolButton icon={SquareSplitHorizontal} label="Split" disabled={frame >= total || frame === starts[index]} onPress={split} />
+            <ToolButton icon={Film} label="My video" hint="Adds a video from your gallery after this clip" disabled={bringing} onPress={() => void bring()} />
             {takes > 1 ? (
               <ToolButton icon={Layers} label={`Take ${clip.active + 1} of ${takes}`} onPress={() => run([{ op: 'set_take', clip_id: clip.id, active: (clip.active + 1) % takes }], 'Switch take', () => setFrame(starts[index]!))} />
             ) : null}
             <ToolButton icon={ListStart} label="Shot before" onPress={() => go('generate', { mode: 'before', clip: clip.id })} />
             <ToolButton icon={PersonStanding} label="Movement" onPress={() => go('motion', { clip: clip.id })} />
-            <ToolButton icon={UserRoundPen} label="Person" onPress={() => go('swap', { clip: clip.id })} />
             <ToolButton icon={ChevronsLeft} label="Earlier" disabled={index === 0} onPress={() => move(-1)} />
             <ToolButton icon={ChevronsRight} label="Later" disabled={index === primary.length - 1} onPress={() => move(1)} />
             <ToolButton icon={Trash2} label="Delete" tone="danger" onPress={() => run([{ op: 'remove_clip', clip_id: clip.id }], 'Delete clip', () => setFrame(starts[index]!))} />
@@ -245,13 +278,32 @@ export default function Timeline() {
   );
 }
 
+/** The film's name, changed by typing over it. */
+function Title({ film, title }: { film: string; title: string }) {
+  const [text, setText] = useState(title);
+  return (
+    <TextInput
+      value={text}
+      onChangeText={setText}
+      onEndEditing={() => (text.trim() === title ? undefined : void updateFilm(film, { title: text.trim() }))}
+      placeholder="Name this film"
+      placeholderTextColor={color.textSecondary}
+      selectionColor={color.accent}
+      returnKeyType="done"
+      maxLength={60}
+      accessibilityLabel="The film’s name"
+      style={[type.cardTitle, lettering(text), styles.title]}
+    />
+  );
+}
+
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: color.teal },
   center: { alignItems: 'center', justifyContent: 'center' },
   centerText: { textAlign: 'center' },
   grow: { flex: 1 },
   header: { flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingHorizontal: gutter, paddingBottom: space.md },
-  title: { flex: 1, paddingHorizontal: space.xs },
+  title: { flex: 1, paddingHorizontal: space.xs, paddingVertical: 0, color: color.text },
   stage: { flex: 1, justifyContent: 'center' },
   line: { paddingHorizontal: gutter, paddingVertical: space.md, backgroundColor: color.vermilion },
   transport: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: gutter, paddingVertical: space.md },

@@ -19,11 +19,12 @@ import type { ShotRequest } from '@/local/jobs';
 import { useKeys } from '@/local/keys';
 import { pictureUri } from '@/local/media';
 import { shotLink } from '@/local/motion';
+import { isOwnVideo } from '@/local/ownVideo';
 import { useTile } from '@/local/useTile';
 import { pickResolution, sortResolutions } from '@/lib/generate';
-import { swapModels, swapPrompt } from '@/lib/motion';
+import { MOTION_MAX, MOTION_MIN, swapModels, swapPrompt, takesInline } from '@/lib/motion';
 import { usd } from '@/lib/pricing';
-import { activeTake } from '@/lib/timeline';
+import { activeTake, toSeconds } from '@/lib/timeline';
 import { shotPrice } from '@/lib/videoModels';
 import { useDrafts } from '@/state/drafts';
 import { choiceOf, choose, useChoices } from '@/state/choices';
@@ -52,26 +53,37 @@ export default function Swap() {
   const [requestId] = useState(() => Crypto.randomUUID());
 
   const clip = state?.sequence.primary.find((c) => c.id === clipId);
-  const media = clip ? activeTake(clip).media_id : null;
-  const seconds = (media && state?.media?.[media]?.duration_s) || 0;
-  const still = useTile(media, 0);
-  const link = useQuery({ queryKey: ['shot-link', media], queryFn: () => shotLink(id, media!), enabled: media !== null, staleTime: 5 * 60_000 });
+  const take = clip ? activeTake(clip) : null;
+  const media = take?.media_id ?? null;
+  const rate = state?.sequence.rate ?? { num: 24, den: 1 };
+  // A generated shot goes whole. Of the person's own video only the part on the timeline does.
+  const own = media !== null && isOwnVideo(media);
+  const part = take && own ? { start: toSeconds(take.source_in, rate), end: toSeconds(take.source_out, rate) } : null;
+  const seconds = part ? part.end - part.start : (media && state?.media?.[media]?.duration_s) || 0;
+  const still = useTile(media, part ? Math.floor(part.start) : 0);
+  const link = useQuery({ queryKey: ['shot-link', media], queryFn: () => shotLink(id, media!), enabled: media !== null && !own, staleTime: 5 * 60_000 });
 
   const storage = useKeys((k) => k.storage !== null);
 
-  const choices = swapModels(models.data?.models ?? []);
+  const ratio = state?.sequence.canvas.aspect_ratio ?? '16:9';
+  const hosted = Boolean(link.data) || storage;
+  const choices = swapModels(models.data?.models ?? [], { hosted, ratio });
   const model = choices.find((m) => m.id === modelChoice) ?? choices[0] ?? null;
   const resolution = model
     ? resolutionChoice && model.resolutions.includes(resolutionChoice)
       ? resolutionChoice
       : pickResolution(model, state?.sequence.canvas.resolution)
     : '720p';
-  const ratio = state?.sequence.canvas.aspect_ratio ?? '16:9';
   const entry = models.data?.entries.find((e) => e.id === model?.id);
   const cost = model && seconds ? shotPrice(entry, { seconds, resolution, ratio, audio: false, inputSeconds: seconds }) : null;
 
+  // Half a second of slack, since a length is rounded to whole seconds.
+  const fits = seconds >= MOTION_MIN - 0.5 && seconds < MOTION_MAX + 0.5;
+  // Sent inside the request, or cut from their own video, a shot is made ready on the phone first.
+  const cut = part ?? (model && takesInline(model.id) ? { start: 0, end: seconds } : null);
+
   const request: ShotRequest | null =
-    model && picture && media && (link.data || storage) && seconds
+    model && picture && media && fits
       ? {
           id: requestId,
           prompt: swapPrompt(who),
@@ -81,9 +93,9 @@ export default function Swap() {
           resolution,
           audio: model.audio,
           reference: pictureUri(picture),
-          motion: link.data ? { url: link.data } : { media_id: media, part: null },
+          motion: link.data && !takesInline(model.id) ? { url: link.data } : { media_id: media, part: cut && { ...cut, ratio, edit: true } },
           task: 'edit',
-          place: { mode: 'take', clip_id: clipId },
+          place: { mode: 'take', clip_id: clipId, ...(part ? { whole: true } : {}) },
         }
       : null;
 
@@ -93,19 +105,17 @@ export default function Swap() {
     start.mutate(request, { onSuccess: () => router.back(), onError: (e) => setError(e.message || 'Couldn’t start this shot.') });
   };
 
-  const gone = link.isSuccess && link.data === null && !storage;
-
   return (
     <View style={styles.root}>
       <SheetHeader title="Replace the person" subtitle="The shot stays the same. Only who is in it changes." />
       <ScrollView contentContainerStyle={[styles.body, { paddingBottom: insets.bottom + space.xxl }]} keyboardShouldPersistTaps="handled">
         <View style={styles.preview}>{still ? <Image source={{ uri: still }} style={StyleSheet.absoluteFill} contentFit="contain" /> : null}</View>
 
-        {link.isPending || models.isPending ? (
+        {(link.isPending && !own) || models.isPending ? (
           <ActivityIndicator color={color.accent} />
-        ) : gone ? (
+        ) : !fits ? (
           <Text variant="body" tone="secondary">
-            OpenRouter no longer keeps a copy of this shot, and the models that replace people need one. This works on shots you made recently, or on any shot once you add Cloudflare storage in Settings.
+            This clip runs {seconds.toFixed(1)} seconds. People can be replaced in {MOTION_MIN} to {MOTION_MAX} seconds at a time, so {seconds > MOTION_MAX ? 'split or trim it on the timeline first' : 'make it longer first'}.
           </Text>
         ) : (link.isError && !storage) || models.isError ? (
           <Text variant="body" tone="secondary">
@@ -113,7 +123,7 @@ export default function Swap() {
           </Text>
         ) : !model ? (
           <Text variant="body" tone="secondary">
-            No model on OpenRouter can replace a person right now.
+            No model on OpenRouter can replace a person in a {ratio} film right now.
           </Text>
         ) : (
           <>
@@ -142,9 +152,14 @@ export default function Swap() {
                 onChange={(v) => choose(pickKey, { resolution: v })}
               />
             </Field>
+            {hosted ? null : (
+              <Text variant="caption" tone="secondary">
+                This clip is only on your phone, so it goes to a model that takes videos directly. Add Cloudflare storage in Settings to use HappyWan as well.
+              </Text>
+            )}
             <Button title="Replace" detail={cost != null ? usd(cost) : undefined} icon={Sparkles} loading={start.isPending} disabled={!request} onPress={submit} />
             <Text variant="caption" tone="tertiary" style={styles.footnote}>
-              {request?.motion && 'media_id' in request.motion ? 'The shot waits in your Cloudflare storage until this is done. ' : ''}Your photo goes to the model through your OpenRouter account. Only use people who have agreed to it.
+              {request?.motion && 'media_id' in request.motion && !takesInline(request.model) ? 'The shot waits in your Cloudflare storage until this is done. ' : ''}The shot and your picture go to the model through your OpenRouter account. Only use people who have agreed to it.
             </Text>
           </>
         )}

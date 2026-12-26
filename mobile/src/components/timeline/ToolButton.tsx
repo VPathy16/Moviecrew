@@ -6,15 +6,17 @@ import { color, radius, space } from '@/design/tokens';
 import { ScalePressable } from '../Pressable';
 import { Text } from '../Text';
 
-type Props = { icon: LucideIcon; label: string; onPress: () => void; tone?: 'default' | 'danger' | 'accent'; disabled?: boolean };
+type Props = { icon: LucideIcon; label: string; onPress: () => void; tone?: 'default' | 'danger' | 'accent'; disabled?: boolean; hint?: string };
 
 /** An editing tool: icon over a short label, as in a phone editor's toolbar. */
-export function ToolButton({ icon: Icon, label, onPress, tone = 'default', disabled }: Props) {
+export function ToolButton({ icon: Icon, label, onPress, tone = 'default', disabled, hint }: Props) {
   const ink = tone === 'danger' ? color.danger : tone === 'accent' ? color.textOnAccent : color.text;
   return (
     <ScalePressable
       accessibilityRole="button"
       accessibilityLabel={label}
+      accessibilityHint={hint}
+      accessibilityState={{ disabled }}
       onPress={onPress}
       disabled={disabled}
       pressScale={0.92}

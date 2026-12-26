@@ -13,13 +13,15 @@ import { timelineKeys, useFilm, useFilmItems, useStartShot, useStory, useVideoMo
 import { Button } from '@/components/Button';
 import { ChoiceRow } from '@/components/ChoiceRow';
 import { Field } from '@/components/Field';
-import { LibraryTile } from '@/components/LibraryTile';
+import { AddTile, LibraryTile } from '@/components/LibraryTile';
 import { IconButton } from '@/components/IconButton';
 import { SheetHeader } from '@/components/SheetHeader';
 import { ScalePressable } from '@/components/Pressable';
 import { Text } from '@/components/Text';
 import { color, font, gutter, radius, space } from '@/design/tokens';
+import { updateFilm } from '@/local/films';
 import type { ShotRequest } from '@/local/jobs';
+import { addItem } from '@/local/library';
 import { openRouterKey } from '@/local/keys';
 import { asDataUrl, grabFrame, mediaUri, pictureUri, saveDataUrl } from '@/local/media';
 import { capableModels, defaultDuration, defaultModel, durationsFor, orderModels, pickRatio, pickResolution, sortResolutions, type GenerateMode } from '@/lib/generate';
@@ -43,6 +45,12 @@ const COPY: Record<Mode, { title: string; subtitle: string }> = {
   before: { title: 'Shot before', subtitle: 'Ends on this clip’s first frame. Draw where it starts, then make it.' },
   again: { title: 'Try again', subtitle: 'Makes another take. You keep both and can switch between them.' },
 };
+
+const SHAPES = [
+  { value: '16:9', label: 'Wide' },
+  { value: '9:16', label: 'Upright' },
+  { value: '1:1', label: 'Square' },
+];
 
 /** The studio's prompt for Extend before's starting picture (moviecrew/portal/film_enhance.py). */
 const leadInPrompt = (prompt: string) =>
@@ -176,6 +184,8 @@ export default function Generate() {
   const audio = model ? model.audio_always || (model.audio && (forShot.audio ?? (tier?.audio || Boolean(plan?.shot.line)))) : false;
 
   const wantedRatio = state?.sequence.primary.length ? state.sequence.canvas.aspect_ratio : (film.data?.aspect_ratio ?? '16:9');
+  /** Nothing has set the film's shape yet. */
+  const bare = mode === 'first' && !film.data?.logline && !state?.sequence.primary.length;
   const ratio = model ? pickRatio(model, wantedRatio) : null;
   const resolutions = model ? sortResolutions(model.resolutions) : [];
   const resolution = model
@@ -204,6 +214,13 @@ export default function Generate() {
   const cost = request && model ? shotPrice(entry, { seconds: request.duration_s, resolution, ratio: request.aspect_ratio, audio }) : null;
 
   const openPart = (p: { ref: string; kind: Kind }) => router.push({ pathname: '/film/[id]/cast', params: { id, part: p.ref } });
+
+  // The new person is in this shot as soon as they have a picture.
+  const addPerson = () => {
+    const { id: person } = addItem('person');
+    choose(draftKey, { cast: [...chosenIds, person] });
+    router.push({ pathname: '/library-item', params: { id: person } });
+  };
 
   const drawStart = async () => {
     if (!edge || !prompt.trim()) return;
@@ -266,9 +283,16 @@ export default function Generate() {
           </View>
         ) : null}
 
-        {job === 'first' && (offered.length || uncast.length) ? (
+        {bare ? (
+          <Field label="Shape" bare>
+            <ChoiceRow label="Shape" options={SHAPES} value={wantedRatio} onChange={(aspect_ratio) => void updateFilm(id, { aspect_ratio })} />
+          </Field>
+        ) : null}
+
+        {job === 'first' ? (
           <Field label="Keep to these pictures" bare aside={chosen.length ? `${chosen.length} of ${MAX_REFERENCES}` : undefined}>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.cast} keyboardShouldPersistTaps="handled">
+              <AddTile label="Add a person" onPress={addPerson} />
               {uncast.map((p) => (
                 <LibraryTile key={p.ref} kind={p.kind} name={p.name} item={null} hint="Add a picture" onPress={() => openPart(p)} />
               ))}
