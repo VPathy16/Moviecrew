@@ -26,6 +26,7 @@ import { usd } from '@/lib/pricing';
 import { activeTake } from '@/lib/timeline';
 import { shotPrice } from '@/lib/videoModels';
 import { useDrafts } from '@/state/drafts';
+import { choiceOf, choose, useChoices } from '@/state/choices';
 import { useLibrary } from '@/state/library';
 import { setupOf, useMotion } from '@/state/motion';
 
@@ -43,8 +44,9 @@ export default function Swap() {
   const who = useDrafts((d) => d.texts[draftKey]) ?? '';
   const setDraft = useDrafts((d) => d.set);
 
-  const [modelChoice, setModel] = useState<string | null>(null);
-  const [resolutionChoice, setResolution] = useState<string | null>(null);
+  // Kept for the film, so the next one starts with the same model.
+  const pickKey = `swap:${id}`;
+  const { model: modelChoice, resolution: resolutionChoice } = useChoices((s) => choiceOf(s, pickKey));
   const [error, setError] = useState<string | null>(null);
   // One id per sheet, so a second tap never pays for the same shot twice.
   const [requestId] = useState(() => Crypto.randomUUID());
@@ -129,7 +131,7 @@ export default function Swap() {
             </Field>
             {choices.length > 1 ? (
               <Field label="Model" bare>
-                <ChoiceRow label="Model" options={choices.map((m) => ({ value: m.id, label: m.name }))} value={model.id} onChange={setModel} />
+                <ChoiceRow label="Model" options={choices.map((m) => ({ value: m.id, label: m.name }))} value={model.id} onChange={(v) => choose(pickKey, { model: v })} />
               </Field>
             ) : null}
             <Field label="Resolution" bare>
@@ -137,7 +139,7 @@ export default function Swap() {
                 label="Resolution"
                 options={sortResolutions(model.resolutions).map((r) => ({ value: r, label: r }))}
                 value={resolution}
-                onChange={setResolution}
+                onChange={(v) => choose(pickKey, { resolution: v })}
               />
             </Field>
             <Button title="Replace" detail={cost != null ? usd(cost) : undefined} icon={Sparkles} loading={start.isPending} disabled={!request} onPress={submit} />

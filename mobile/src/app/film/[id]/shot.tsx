@@ -88,6 +88,10 @@ export default function ShotSheet() {
           </Text>
         ) : null}
         <Words label="What happens" value={shot.prompt} onSave={(prompt) => editShot(id, shotId, { prompt })} />
+        <Words label="Where everyone is" value={shot.staging} placeholder="Meera near on the left, facing right. Ravi behind her in the doorway." onSave={(staging) => editShot(id, shotId, { staging })} />
+        <Words label="Framing" value={shot.framing} placeholder="Medium close-up at eye level" onSave={(framing) => editShot(id, shotId, { framing })} />
+        <Words label="Light" value={shot.light} placeholder="One warm bulb above left, the rest dark" onSave={(light) => editShot(id, shotId, { light })} />
+        <Words label="Camera" value={shot.camera} placeholder="Holds still" onSave={(camera) => editShot(id, shotId, { camera })} />
         <Words label={speaker ? `${speaker} says` : 'Spoken line'} value={shot.line} placeholder="Nobody speaks" onSave={(line) => editShot(id, shotId, { line })} />
         {inHand ? (
           <Text variant="body" tone="secondary">
@@ -96,7 +100,7 @@ export default function ShotSheet() {
         ) : (
           <>
             <Button title="Make this shot" detail={video?.cost ? usd(video.cost) : undefined} icon={Clapperboard} loading={Boolean(shot.still) && loading} disabled={!video || drawing} onPress={() => void make()} />
-            <Button title="Choose model and length" icon={SlidersHorizontal} variant="secondary" onPress={adjust} />
+            <Button title={video ? video.name : 'Choose the model'} detail={video ? `${video.request.duration_s}s, ${video.request.resolution}` : undefined} icon={SlidersHorizontal} variant="secondary" accessibilityHint="Changes the model, length and sound" onPress={adjust} />
           </>
         )}
       </ScrollView>

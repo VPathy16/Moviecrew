@@ -7,7 +7,7 @@ import { boardEstimate, choiceFor, groundFor, partsShown, posterPrompt, stillPro
 import { plannedShots, storyParts, type Story } from './story.ts';
 
 const shot = (id: string, line = '') => ({
-  id, summary: id, prompt: 'She lifts the lid off the pot.', character_ids: ['meera'], object_ids: ['pot'], seconds: 7, line, speaker_id: line ? 'meera' : '', sound: 'rain', continues: false, ending: '',
+  id, summary: id, framing: 'Close shot', staging: 'Meera on the right, facing left', camera: 'holds still', light: 'Firelight from below', prompt: 'She lifts the lid off the pot.', character_ids: ['meera'], object_ids: ['pot'], seconds: 7, line, speaker_id: line ? 'meera' : '', sound: 'rain', continues: false, ending: '',
 });
 const story: Story = {
   title: 'Tea', look: 'Soft grain', cost_usd: 0,
@@ -20,7 +20,9 @@ const [first, second] = plannedShots(story);
 
 test('a still is told what it shows and which picture is which', () => {
   const words = stillPrompt(story, first!, [{ name: 'Meera', kind: 'person' }, { name: 'The stall', kind: 'place' }, { name: '', kind: 'before' }]);
-  assert.match(words, /She lifts the lid[\s\S]*Meera: Sixty, green cotton sari\.[\s\S]*The pot: A dented steel pot\.[\s\S]*Night, rain\.\nSoft grain\./);
+  assert.match(words, /Framing: Close shot\.\nPositions: Meera on the right, facing left\.\nLight: Firelight from below\.\n[^\n]*She lifts the lid[\s\S]*Meera: Sixty, green cotton sari\.[\s\S]*The pot: A dented steel pot\.[\s\S]*Night, rain\.\nSoft grain\./);
+  // A part whose picture goes along isn't described again.
+  assert.doesNotMatch(stillPrompt(story, first!, [{ ref: 'meera', name: 'Meera', kind: 'person' }]), /cotton sari/);
   assert.match(words, /image 1 is Meera; image 2 is the place, The stall; image 3 is the frame just before this one/);
   assert.doesNotMatch(words, /Ravi/);
   assert.doesNotMatch(stillPrompt(story, first!, []), /Reference images/);
@@ -45,6 +47,14 @@ test('a still becomes video with the director’s model, or the nearest that can
   assert.equal(choiceFor([model('usual')], usual, [usual], second!, '16:9')!.audio, true);
   assert.equal(choiceFor([model('usual', { frame_positions: [] }), model('spare')], usual, [usual, tier('indie', 'spare')], first!, '16:9')!.model, 'spare');
   assert.equal(choiceFor([model('usual')], usual, [usual], first!, '9:16'), null);
+});
+
+test('what the person picked wins while the model can do it', () => {
+  const usual = tier('studio', 'usual');
+  const all = [model('usual'), model('mine', { durations: [5, 10] })];
+  assert.deepEqual(choiceFor(all, usual, [usual], second!, '16:9', { model: 'mine', resolution: '720p', seconds: 10, audio: false }), { model: 'mine', duration_s: 10, aspect_ratio: '16:9', resolution: '720p', audio: false });
+  const kept = choiceFor(all, usual, [usual], first!, '16:9', { model: 'gone', resolution: '4k', seconds: 5 })!;
+  assert.deepEqual([kept.model, kept.duration_s, kept.resolution], ['usual', 8, '1080p']);
 });
 
 test('the price of seeing an idea grows with its length, then stops at one stretch', () => {

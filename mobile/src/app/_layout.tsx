@@ -16,6 +16,7 @@ import { timelineKeys } from '@/api/timeline';
 import { onFilmChange } from '@/local/films';
 import { startRunner } from '@/local/jobs';
 import { loadKeys, useKeys } from '@/local/keys';
+import { loadChoices } from '@/state/choices';
 import { loadDrafts } from '@/state/drafts';
 import { loadLibrary } from '@/state/library';
 import { earlierPerformers, loadMotion } from '@/state/motion';
@@ -54,6 +55,7 @@ export default function RootLayout() {
   useEffect(() => {
     void loadKeys();
     void loadDrafts();
+    void loadChoices();
     // The library first: it takes over photos the motion setup used to keep.
     void loadLibrary(earlierPerformers).then(loadMotion);
     void loadNewFilm();

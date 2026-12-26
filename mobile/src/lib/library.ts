@@ -36,16 +36,16 @@ export const nameOf = (item: Pick<LibraryItem, 'name'>) => item.name.trim() || '
 const ending = (s: string) => (/[.!?…]$/.test(s) ? s : `${s}.`);
 
 /** The shape each kind is drawn in. */
-export const DRAWN_RATIO: Record<Kind, string> = { person: '4:3', place: '16:9', object: '1:1' };
+export const DRAWN_RATIO: Record<Kind, string> = { person: '16:9', place: '16:9', object: '1:1' };
 
-/** Same layouts as the studio's sheets (moviecrew/portal/world.py): a person is a face close-up beside a full-length view. */
+/** A person is a character sheet: the face large at the left, where tiles crop to, then the whole figure from three sides. */
 export function drawPrompt(item: Pick<LibraryItem, 'kind' | 'name' | 'look'>, { from, style }: { from: boolean; style?: string }) {
   const look = item.look.trim();
   const subject = [item.name.trim(), look].filter(Boolean).join(': ');
   const layout = {
     person:
-      'Create one character reference image in two panels: on the left a clear, front-facing close-up of the face, on the right a full-length view of the same person standing. ' +
-      'Same face, hair, build and clothes in both. A plain neutral background and even light. Nobody else in the picture.',
+      'Create a character sheet of one person. The left third is a large, clear, front-facing close-up of the face. To its right the same person stands full length three times: from the front, from the side and from the back. ' +
+      'Same face, hair, build and clothes in every view, arms relaxed, head to feet in the picture. A plain neutral background and even light. Nobody else in the picture.',
     place: 'Create one wide view of this place that shows its layout, materials and light. No people.',
     object: 'Create one clear three-quarter view of this object, whole, on a plain neutral background in even light. No people or hands.',
   }[item.kind];
@@ -145,7 +145,7 @@ export function withReferences(prompt: string, pictures: readonly { name: string
     prompt,
     `Reference images: ${list}.`,
     `Keep ${people ? 'each person’s face, hair, build and clothes, and ' : ''}every place and object the same as in its image.` +
-      (people ? ' An image can show one person twice, close up and full length; they appear once in the video.' : '') +
+      (people ? ' An image can be a sheet showing one person several times; they appear once in the video.' : '') +
       ' Use the images for looks only, not as the first frame.',
   ].join('\n');
 }

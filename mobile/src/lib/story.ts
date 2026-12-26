@@ -37,7 +37,11 @@ export const shotListSchema = z.object({
   shots: z.array(
     z.object({
       summary: z.string(),
+      framing: z.string(),
+      staging: z.string(),
       prompt: z.string(),
+      camera: z.string(),
+      light: z.string(),
       character_ids: z.array(z.string()),
       object_ids: z.array(z.string()),
       seconds: z.number(),
@@ -112,11 +116,24 @@ How the shots are made: each is one video of a few seconds, made on its own from
 
 For each shot:
 - summary: under 12 words, for a list. What happens.
-- prompt: 45 to 80 words in English for the video model. Open with the physical action from start to finish, with small concrete movements of people and surroundings. Then framing and how the camera moves, then light. Name characters by name. Do not describe their faces or clothes, the listed objects, or the film's overall look: those are added for you. Do not mention other shots. Do not put spoken words in it.
+- framing: the shot size and the camera's height and angle, under 12 words. "Medium close-up at eye level, over Ravi's shoulder."
+- staging: where everyone is when the shot begins, under 35 words. For each person: left, centre or right of the picture, near or far from the camera, what they stand by, and which way they face or look. Then the one thing in the place that anchors the picture.
+- prompt: the action, 15 to 35 words, in English for the video model. One main action with a start and an end, in the order it happens. Plain verbs and visible movements only.
+- camera: one movement, or "holds still", under 12 words. "Slow push in towards Meera's hands."
+- light: under 20 words. Where the main light comes from and which side it falls on, its colour, and what stays dark. "One warm bulb above left; the right side of each face falls into shadow, blue rain light behind."
 - character_ids: only those visible in this shot. object_ids: the listed objects visible in it.
 - line: the exact words spoken aloud in this shot, short enough to say within it, in the film's language and its own script. Empty when nobody speaks. speaker_id is who says it, or empty.
 - sound: the sounds heard in the place, in a few words.
 - ending: where the people and things are, and what they are doing, in the last picture.
+
+How to write them: a short clear instruction makes a better shot than a rich one, because the model drops or muddles what it can't fit. Say each thing once, in the field it belongs to. Name characters by name. Leave out faces, clothes, the look of the listed objects, the film's overall look, moods, metaphors and words like "cinematic": what is needed is added for you. Do not mention other shots, and put no spoken words anywhere but in line.
+
+How to stage them:
+- Put people at different distances from the camera, and give them something to do with the place. Do not line them up facing the camera.
+- Two people talking stay on their own sides of the picture for the whole scene, and look across it at each other.
+- Leave room on the side a person looks or moves towards.
+- Light comes from things in the place, such as a window, a lamp or a fire, and stays on the same side while the scene stays there. Light people from the side or behind rather than from the camera.
+- When a shot continues, its staging is where the last one ended.
 
 People, props and light carry over from one shot to the next unless something on screen changes them.`;
 
@@ -193,7 +210,11 @@ export function withShots(story: Story, sceneId: string, list: ShotList, format:
     .map((s) => ({
       ...s,
       id: newId(),
+      framing: tidy(s.framing),
+      staging: tidy(s.staging),
       prompt: tidy(s.prompt),
+      camera: tidy(s.camera),
+      light: tidy(s.light),
       line: tidy(s.line),
       seconds: Math.min(max, Math.max(min, Math.round(s.seconds) || min)),
       character_ids: s.character_ids.filter((c) => people.has(c)),
@@ -203,10 +224,10 @@ export function withShots(story: Story, sceneId: string, list: ShotList, format:
   return { ...story, scenes: story.scenes.map((s) => (s.id === sceneId ? { ...s, shots } : s)), cost_usd: story.cost_usd + cost_usd };
 }
 
-/** Stories written before app 1.5 have no objects. */
+/** Stories written before app 1.5 have no objects, and before 1.7 a shot's words were all in its prompt. */
 export function upToDate(story: Story): Story {
-  if (story.objects) return story;
-  return { ...story, objects: [], scenes: story.scenes.map((s) => ({ ...s, shots: s.shots?.map((x) => ({ ...x, object_ids: [] })) ?? null })) };
+  const blank = { object_ids: [], framing: '', staging: '', camera: '', light: '' };
+  return { ...story, objects: story.objects ?? [], scenes: story.scenes.map((s) => ({ ...s, shots: s.shots?.map((x) => ({ ...blank, ...x })) ?? null })) };
 }
 
 /** The story with its cast parts looking as the library says, not as Claude imagined them. */
@@ -219,7 +240,10 @@ export function dressed(story: Story, cast: readonly Given[]): Story {
   return { ...story, characters: wear(story.characters), locations: wear(story.locations), objects: wear(story.objects) };
 }
 
-export function withShot(story: Story, shotId: string, patch: Partial<Pick<Shot, 'prompt' | 'line' | 'still'>>): Story {
+/** What the person can change about a planned shot. */
+export type ShotPatch = Partial<Pick<Shot, 'framing' | 'staging' | 'prompt' | 'camera' | 'light' | 'line' | 'still'>>;
+
+export function withShot(story: Story, shotId: string, patch: ShotPatch): Story {
   return {
     ...story,
     scenes: story.scenes.map((s) => ({ ...s, shots: s.shots?.map((x) => (x.id === shotId ? { ...x, ...patch } : x)) ?? null })),
@@ -308,22 +332,40 @@ export function storyParts(story: Story, planned?: Pick<PlannedShot, 'shot' | 's
   return [...parts('person', story.characters), ...parts('place', story.locations), ...parts('object', story.objects)];
 }
 
-/** Everything the video model needs to make a planned shot on its own. */
-export function videoPrompt(story: Story, { shot, scene }: Pick<PlannedShot, 'shot' | 'scene'>, language: string) {
+export const sentence = (s: string) => (/[.!?…]$/.test(s.trim()) ? s.trim() : `${s.trim()}.`);
+const sentences = (...parts: (string | undefined)[]) => parts.filter((s) => s?.trim()).map((s) => sentence(s!)).join(' ');
+
+/** How the shot's people, place and objects look, in words, leaving out those whose pictures are sent with it. */
+export function looksOf(story: Story, { shot, scene }: Pick<PlannedShot, 'shot' | 'scene'>, pictured: readonly string[]) {
   const people = story.characters.filter((c) => shot.character_ids.includes(c.id));
-  const place = story.locations.find((l) => l.id === scene.location_id);
   const objects = story.objects.filter((o) => shot.object_ids.includes(o.id));
-  const speaker = story.characters.find((c) => c.id === shot.speaker_id);
-  const sentence = (s: string) => (/[.!?…]$/.test(s.trim()) ? s.trim() : `${s.trim()}.`);
+  const place = story.locations.find((l) => l.id === scene.location_id);
+  const unseen = (p: { id: string; description: string }) => !pictured.includes(p.id) && p.description.trim();
   return [
-    shot.prompt,
-    ...[...people, ...objects].filter((p) => p.description.trim()).map((p) => sentence(`${p.name}: ${p.description}`)),
-    [place?.description.trim() ? sentence(place.description) : '', scene.setting.trim() ? sentence(scene.setting) : ''].filter(Boolean).join(' '),
-    story.look.trim() ? sentence(story.look) : '',
-    shot.line ? `${speaker?.name ?? 'A voice'} says in ${language}: “${shot.line}”` : '',
+    ...[...people, ...objects].filter(unseen).map((p) => sentence(`${p.name}: ${p.description}`)),
+    sentences(place && unseen(place) ? place.description : '', scene.setting),
+  ].filter(Boolean);
+}
+
+/**
+ * The words for a planned shot's video, as few as will do. A picture it
+ * starts on already shows the people, the place and the light, so only what
+ * changes is said. With no picture the words set the scene too, except for
+ * the parts in `pictured`, whose own pictures go along.
+ */
+export function videoPrompt(story: Story, planned: Pick<PlannedShot, 'shot' | 'scene'>, language: string, from: 'picture' | { pictured: readonly string[] }) {
+  const { shot } = planned;
+  const speaker = story.characters.find((c) => c.id === shot.speaker_id);
+  const camera = shot.camera && sentence(`Camera: ${shot.camera}`);
+  const heard = [
+    shot.line ? `${speaker?.name ?? 'A voice'} says in ${language}: “${shot.line}”` : 'Nobody speaks.',
     shot.sound.trim() ? sentence(`Sound: ${shot.sound}`) : '',
-    shot.line ? '' : 'Nobody speaks.',
-  ]
-    .filter(Boolean)
-    .join('\n');
+  ];
+  // With several people in the picture, where each one is tells the model who is who.
+  const who = shot.character_ids.length > 1 ? shot.staging : '';
+  const words =
+    from === 'picture'
+      ? [sentences(who), shot.prompt, camera, ...heard]
+      : [sentences(shot.framing, shot.staging), shot.prompt, camera, sentences(shot.light), ...looksOf(story, planned, from.pictured), sentences(story.look), ...heard];
+  return words.filter(Boolean).join('\n');
 }

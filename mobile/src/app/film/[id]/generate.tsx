@@ -24,7 +24,8 @@ import { openRouterKey } from '@/local/keys';
 import { asDataUrl, grabFrame, mediaUri, pictureUri, saveDataUrl } from '@/local/media';
 import { capableModels, defaultDuration, defaultModel, durationsFor, orderModels, pickRatio, pickResolution, sortResolutions, type GenerateMode } from '@/lib/generate';
 import { castItems, givenFrom, MAX_REFERENCES, named, nameOf, takesReferences, type Kind, type LibraryItem } from '@/lib/library';
-import { dressed, neighbour, plannedShots, shotsInHand, startsFresh, storyParts, videoPrompt } from '@/lib/story';
+import { dressed, neighbour, plannedShots, shotsInHand, startsFresh, storyParts, videoPrompt, type PlannedShot } from '@/lib/story';
+import { choiceOf, choose, filmChoice, forgetChoice, shotChoice, useChoices } from '@/state/choices';
 import { useDrafts } from '@/state/drafts';
 import { useLibrary } from '@/state/library';
 import { usd } from '@/lib/pricing';
@@ -70,7 +71,6 @@ export default function Generate() {
   const [lead, setLead] = useState<string | null>(null);
   const [drawing, setDrawing] = useState(false);
   const [ownWords, setOwnWords] = useState(false);
-  const [beginChoice, setBegin] = useState<Begin | null>(null);
   const [more, setMore] = useState(false);
 
   // The story's shot for this place: the one asked for, else the next one not made yet.
@@ -89,19 +89,19 @@ export default function Generate() {
   // A cut starts on its own picture; anything else carries on from the clip's edge.
   const begins: Begin[] = mode === 'before' ? ['edge'] : [...(mode === 'first' ? [] : ['edge' as const]), ...(still ? ['still' as const] : []), 'new'];
   const usual: Begin = still && (mode !== 'after' || startsFresh(planned, plan!.shot.id, clip?.story_shot)) ? 'still' : mode === 'first' || (mode === 'after' && plan && startsFresh(planned, plan.shot.id, clip?.story_shot)) ? 'new' : 'edge';
-  const begin = beginChoice && begins.includes(beginChoice) ? beginChoice : usual;
 
-  // What the person types is kept until the shot starts, even if they close the sheet.
+  // What the person types and picks is kept, even if they close the sheet: the words until the shot starts, the model for the whole film.
   const draftKey = `shot:${id}:${mode}:${clipId ?? ''}${plan ? `:${plan.shot.id}` : ''}`;
+  const pickKey = plan ? shotChoice(plan.shot.id) : draftKey;
+  const forFilm = useChoices((s) => choiceOf(s, filmChoice(id)));
+  const forShot = useChoices((s) => choiceOf(s, pickKey));
+  // Where a shot begins and who is in it depend on where it was opened from.
+  const here = useChoices((s) => choiceOf(s, draftKey));
+  const begin = here.begin && begins.includes(here.begin) ? here.begin : usual;
   const draft = useDrafts((d) => d.texts[draftKey]) ?? null;
   const setDraft = useDrafts((d) => d.set);
   const clearDraft = useDrafts((d) => d.clear);
   const setPrompt = (text: string) => setDraft(draftKey, text);
-  const [castChoice, setCastChoice] = useState<string[] | null>(null);
-  const [resolutionChoice, setResolution] = useState<string | null>(null);
-  const [modelId, setModelId] = useState<string | null>(null);
-  const [secondsChoice, setSeconds] = useState<number | null>(null);
-  const [audioChoice, setAudio] = useState<boolean | null>(null);
   const [error, setError] = useState<string | null>(null);
   // One id per sheet, so a second tap never pays for the same shot twice.
   const [requestId] = useState(() => Crypto.randomUUID());
@@ -122,6 +122,11 @@ export default function Generate() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Pictures go only with a shot that starts on a new one; a pinned frame already shows everyone.
+  const cast = castItems(film.data?.cast, library);
+  /** The library entries a planned shot shows. */
+  const playingIn = (p: PlannedShot) => (story.data ? storyParts(story.data, p) : []).flatMap((x) => (x.inShot ? (cast.find((c) => c.ref === x.ref)?.item ?? []) : [])).filter((x) => x.picture);
+
   // The story's words come first; once the person types, theirs win.
   const suggested = (() => {
     if (story.isPending) return '';
@@ -130,7 +135,10 @@ export default function Generate() {
       const said = items.data?.find((j) => j.id === activeTake(clip).media_id)?.prompt;
       if (said) return said;
     }
-    if (plan && story.data) return videoPrompt(dressed(story.data, givenFrom(film.data?.cast, library)), plan, film.data?.language ?? 'English');
+    if (plan && story.data) {
+      const from = begin === 'new' ? { pictured: cast.filter((c) => c.item.picture && (here.cast ?? playingIn(plan).map((x) => x.id)).includes(c.item.id)).map((c) => c.ref) } : 'picture';
+      return videoPrompt(dressed(story.data, givenFrom(film.data?.cast, library)), plan, film.data?.language ?? 'English', from);
+    }
     return mode === 'first' && !ownWords ? (film.data?.logline ?? '') : '';
   })();
   const prompt = draft ?? suggested;
@@ -140,14 +148,12 @@ export default function Generate() {
   const tierModels = useMemo(() => catalogue.data?.tiers.map((t) => t.model), [catalogue.data]);
   const job: GenerateMode = begin === 'new' ? 'first' : mode === 'before' ? 'before' : 'after';
 
-  // Pictures go only with a shot that starts on a new one; a pinned frame already shows everyone.
-  const cast = castItems(film.data?.cast, library);
   const uncast = plan && story.data ? storyParts(story.data, plan).filter((p) => p.inShot && !cast.some((c) => c.ref === p.ref)) : [];
   const playing = (() => {
-    if (plan && story.data) return storyParts(story.data, plan).flatMap((p) => (p.inShot ? (cast.find((c) => c.ref === p.ref)?.item ?? []) : []));
+    if (plan) return playingIn(plan);
     return mode === 'first' && !ownWords ? cast.map((c) => c.item) : named(prompt, library);
   })().filter((x) => x.picture);
-  const chosenIds = castChoice ?? [...new Set(playing.map((x) => x.id))].slice(0, MAX_REFERENCES);
+  const chosenIds = here.cast ?? [...new Set(playing.map((x) => x.id))].slice(0, MAX_REFERENCES);
   // Who the shot shows comes first in the row, then the rest of the film's cast, then the rest of the library.
   const offered = [...new Set([...playing, ...cast.map((c) => c.item), ...library])].filter((x) => x.picture);
   const chosen = job === 'first' ? offered.filter((x) => chosenIds.includes(x.id)) : [];
@@ -157,25 +163,24 @@ export default function Generate() {
     return (story.data && storyParts(story.data).find((p) => p.ref === ref)?.name) || item.name.trim();
   };
   const toggleCast = (item: LibraryItem) => {
-    if (chosenIds.includes(item.id)) setCastChoice(chosenIds.filter((x) => x !== item.id));
-    else if (chosen.length < MAX_REFERENCES) setCastChoice([...chosenIds, item.id]);
-    setSeconds(null);
+    if (chosenIds.includes(item.id)) choose(draftKey, { cast: chosenIds.filter((x) => x !== item.id) });
+    else if (chosen.length < MAX_REFERENCES) choose(draftKey, { cast: [...chosenIds, item.id] });
   };
   const withPictures = chosen.length > 0;
   const choices = useMemo(
     () => orderModels(capableModels(models.data?.models ?? [], job).filter((m) => !withPictures || takesReferences(m)), [tier?.model, ...(tierModels ?? [])]),
     [models.data, job, withPictures, tier?.model, tierModels],
   );
-  const model = choices.find((m) => m.id === modelId) ?? defaultModel(choices, tier?.model);
-  const seconds = model ? (secondsChoice !== null && durationsFor(model).includes(secondsChoice) ? secondsChoice : defaultDuration(model, plan?.shot.seconds)) : null;
-  const audio = model ? model.audio_always || (model.audio && (audioChoice ?? (tier?.audio || Boolean(plan?.shot.line)))) : false;
+  const model = choices.find((m) => m.id === forFilm.model) ?? defaultModel(choices, tier?.model);
+  const seconds = model ? (forShot.seconds !== undefined && durationsFor(model).includes(forShot.seconds) ? forShot.seconds : defaultDuration(model, plan?.shot.seconds)) : null;
+  const audio = model ? model.audio_always || (model.audio && (forShot.audio ?? (tier?.audio || Boolean(plan?.shot.line)))) : false;
 
   const wantedRatio = state?.sequence.primary.length ? state.sequence.canvas.aspect_ratio : (film.data?.aspect_ratio ?? '16:9');
   const ratio = model ? pickRatio(model, wantedRatio) : null;
   const resolutions = model ? sortResolutions(model.resolutions) : [];
   const resolution = model
-    ? resolutionChoice && model.resolutions.includes(resolutionChoice)
-      ? resolutionChoice
+    ? forFilm.resolution && model.resolutions.includes(forFilm.resolution)
+      ? forFilm.resolution
       : pickResolution(model, state?.sequence.primary.length ? state.sequence.canvas.resolution : tier?.resolution)
     : '720p';
 
@@ -220,6 +225,7 @@ export default function Generate() {
     start.mutate(request, {
       onSuccess: () => {
         clearDraft(draftKey);
+        forgetChoice(draftKey);
         router.back();
       },
       onError: (e) => setError(e.message || 'Couldn’t start this shot.'),
@@ -249,7 +255,7 @@ export default function Generate() {
 
         {begins.length > 1 ? (
           <Field label="Begins on" bare>
-            <ChoiceRow label="Begins on" options={begins.map((b) => ({ value: b, label: beginWords[b] }))} value={begin} onChange={setBegin} />
+            <ChoiceRow label="Begins on" options={begins.map((b) => ({ value: b, label: beginWords[b] }))} value={begin} onChange={(v) => choose(draftKey, { begin: v })} />
           </Field>
         ) : null}
 
@@ -316,8 +322,7 @@ export default function Generate() {
               <>
                 <Field label="Model" bare>
                   <ChoiceRow label="Model" options={choices.map((m) => ({ value: m.id, label: m.name }))} value={model.id} onChange={(v) => {
-                    setModelId(v);
-                    setSeconds(null);
+                    choose(filmChoice(id), { model: v });
                   }} />
                 </Field>
                 {withPictures && tier && !takesReferences({ id: tier.model }) ? (
@@ -330,12 +335,12 @@ export default function Generate() {
                     label="Length"
                     options={durationsFor(model).map((d) => ({ value: d, label: `${d}s` }))}
                     value={seconds}
-                    onChange={setSeconds}
+                    onChange={(v) => choose(pickKey, { seconds: v })}
                   />
                 </Field>
                 {resolutions.length > 1 ? (
                   <Field label="Resolution" bare>
-                    <ChoiceRow label="Resolution" options={resolutions.map((r) => ({ value: r, label: r }))} value={resolution} onChange={setResolution} />
+                    <ChoiceRow label="Resolution" options={resolutions.map((r) => ({ value: r, label: r }))} value={resolution} onChange={(v) => choose(filmChoice(id), { resolution: v })} />
                   </Field>
                 ) : null}
                 {model.audio && !model.audio_always ? (
@@ -346,7 +351,7 @@ export default function Generate() {
                         Voices and ambience made with the picture
                       </Text>
                     </View>
-                    <Switch value={audio} onValueChange={setAudio} accessibilityLabel="Sound" trackColor={{ true: color.accent, false: color.surfacePressed }} />
+                    <Switch value={audio} onValueChange={(v) => choose(pickKey, { audio: v })} accessibilityLabel="Sound" trackColor={{ true: color.accent, false: color.surfacePressed }} />
                   </View>
                 ) : null}
               </>

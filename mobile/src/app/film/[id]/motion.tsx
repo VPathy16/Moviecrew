@@ -32,6 +32,7 @@ import { usd } from '@/lib/pricing';
 import { activeTake, toFrames, toSeconds } from '@/lib/timeline';
 import type { Range } from '@/lib/trim';
 import { shotPrice } from '@/lib/videoModels';
+import { choiceOf, choose, useChoices } from '@/state/choices';
 import { useLibrary } from '@/state/library';
 import { changeSetup, MOVEMENT_RATE, setupOf, useMotion, type Movement } from '@/state/motion';
 
@@ -49,8 +50,9 @@ export default function Motion() {
 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [modelChoice, setModel] = useState<string | null>(null);
-  const [resolutionChoice, setResolution] = useState<string | null>(null);
+  // Kept for the film, so the next one starts with the same model.
+  const pickKey = `motion:${id}`;
+  const { model: modelChoice, resolution: resolutionChoice } = useChoices((s) => choiceOf(s, pickKey));
   // One id per sheet, so a second tap never pays for the same shot twice.
   const [requestId] = useState(() => Crypto.randomUUID());
 
@@ -200,14 +202,14 @@ export default function Motion() {
           ) : model ? (
             <>
               <Field label="Model" bare>
-                <ChoiceRow label="Model" options={choices.map((m) => ({ value: m.id, label: m.name }))} value={model.id} onChange={setModel} />
+                <ChoiceRow label="Model" options={choices.map((m) => ({ value: m.id, label: m.name }))} value={model.id} onChange={(v) => choose(pickKey, { model: v })} />
               </Field>
               <Field label="Resolution" bare>
                 <ChoiceRow
                   label="Resolution"
                   options={sortResolutions(model.resolutions).map((r) => ({ value: r, label: r }))}
                   value={resolution}
-                  onChange={setResolution}
+                  onChange={(v) => choose(pickKey, { resolution: v })}
                 />
               </Field>
               {!ratio ? (

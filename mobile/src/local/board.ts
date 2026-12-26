@@ -122,7 +122,7 @@ async function drawStill(film: string, shotId: string) {
     if (!shot) return;
     const parts = partsShown(storyParts(story, shot)).flatMap((p) => {
       const picture = known.find((c) => c.ref === p.ref)?.item.picture;
-      return picture ? [{ name: p.name, kind: p.kind as StillReference['kind'], picture }] : [];
+      return picture ? [{ ref: p.ref, name: p.name, kind: p.kind as StillReference['kind'], picture }] : [];
     });
     const before = stillBefore(planned, index);
     const pictures = before ? [...parts, { name: '', kind: 'before' as const, picture: before }] : parts;

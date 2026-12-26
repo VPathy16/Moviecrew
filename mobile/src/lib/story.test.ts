@@ -4,7 +4,7 @@ import test from 'node:test';
 
 import {
   dressed, jsonSchema, landing, neighbour, outlineSchema, outlineRequest, plannedShots, shotListSchema, shotsRequest, startsFresh, storyFrom, storyParts, upToDate, videoPrompt, whereToMake,
-  withShot, withShots, type FilmBrief,
+  withShot, withShots, type FilmBrief, type Shot,
 } from './story.ts';
 
 const ids = () => {
@@ -26,7 +26,7 @@ const outline = {
   ],
 };
 const shot = (summary: string, extra: object = {}) => ({
-  summary, prompt: `${summary} slowly`, character_ids: ['meera'], object_ids: [] as string[], seconds: 6, line: '', speaker_id: '', sound: 'rain', continues: true, ending: 'Meera at the wall', ...extra,
+  summary, framing: 'Medium shot', staging: 'Meera near on the left, facing right', prompt: `${summary} slowly`, camera: 'holds still', light: 'One bulb above left', character_ids: ['meera'], object_ids: [] as string[], seconds: 6, line: '', speaker_id: '', sound: 'rain', continues: true, ending: 'Meera at the wall', ...extra,
 });
 const story = () => {
   const id = ids();
@@ -99,13 +99,23 @@ test('shots that finish out of order still land in story order', () => {
   assert.deepEqual(landing(p, [clip('1', a)], undefined, append), append);
 });
 
-test('the video prompt stands on its own and quotes the line', () => {
+test('with no picture the video prompt sets the scene, blocking and light first', () => {
+  const s = story();
+  const speaking = videoPrompt(s, plannedShots(s)[1]!, 'Tamil', { pictured: [] });
+  assert.equal(
+    speaking,
+    'Medium shot. Meera near on the left, facing right.\nTurns slowly\nCamera: holds still.\nOne bulb above left.\nMeera: Sixty, green cotton sari.\nA tin-roofed tea stall. Night, rain.\nSoft grain.\nMeera says in Tamil: “யார் அது?”\nSound: rain.',
+  );
+  assert.doesNotMatch(videoPrompt(s, plannedShots(s)[1]!, 'Tamil', { pictured: ['meera', 'stall'] }), /sari|tin-roofed/);
+});
+
+test('from a picture the video prompt says only what changes', () => {
   let s = story();
-  const speaking = videoPrompt(s, plannedShots(s)[1]!, 'Tamil');
-  assert.match(speaking, /^Turns slowly\nMeera: Sixty, green cotton sari\.\nA tin-roofed tea stall\. Night, rain\.\nSoft grain\.\nMeera says in Tamil: “யார் அது\?”/);
-  assert.match(videoPrompt(s, plannedShots(s)[0]!, 'Tamil'), /Nobody speaks\.$/);
-  s = withShot(s, plannedShots(s)[1]!.shot.id, { line: '' });
-  assert.match(videoPrompt(s, plannedShots(s)[1]!, 'Tamil'), /Nobody speaks\.$/);
+  assert.equal(videoPrompt(s, plannedShots(s)[0]!, 'Tamil', 'picture'), 'Pours slowly\nCamera: holds still.\nNobody speaks.\nSound: rain.');
+  s = withShot(s, plannedShots(s)[1]!.shot.id, { camera: '' });
+  assert.equal(videoPrompt(s, plannedShots(s)[1]!, 'Tamil', 'picture'), 'Turns slowly\nMeera says in Tamil: “யார் அது?”\nSound: rain.');
+  const two = { ...plannedShots(s)[0]!, shot: { ...plannedShots(s)[0]!.shot, character_ids: ['meera', 'ravi'] } };
+  assert.match(videoPrompt(s, two, 'Tamil', 'picture'), /^Meera near on the left, facing right\./);
 });
 
 test('the cast reaches Claude, and the library decides how they look', () => {
@@ -114,9 +124,9 @@ test('the cast reaches Claude, and the library decides how they look', () => {
   assert.ok(!outlineRequest(brief).user.includes('Already cast'));
   let s = story();
   s = { ...s, scenes: s.scenes.map((x) => ({ ...x, shots: x.shots!.map((y) => ({ ...y, object_ids: ['kettle'] })) })) };
-  const words = videoPrompt(dressed(s, cast), plannedShots(s)[0]!, 'Tamil');
+  const words = videoPrompt(dressed(s, cast), plannedShots(s)[0]!, 'Tamil', { pictured: [] });
   assert.ok(!words.includes('sari'));
-  assert.match(words, /^Pours slowly\nKettle: Blue enamel\.\nA tin-roofed/);
+  assert.match(words, /Pours slowly[\s\S]*\nKettle: Blue enamel\.\nA tin-roofed/);
   assert.match(shotsRequest({ ...brief, cast }, s, s.scenes[0]!.id).user, /- kettle: Kettle\. Blue enamel/);
 });
 
@@ -126,4 +136,7 @@ test('a planned shot names the parts it shows, and older stories still open', ()
   const { objects: _gone, ...old } = s;
   assert.deepEqual(upToDate(old as typeof s).objects, []);
   assert.deepEqual(upToDate(old as typeof s).scenes[0]!.shots![0]!.object_ids, []);
+  const { staging: _s, framing: _f, camera: _c, light: _l, ...early } = s.scenes[0]!.shots![0]!;
+  const opened = upToDate({ ...s, scenes: [{ ...s.scenes[0]!, shots: [early as Shot] }] });
+  assert.equal(videoPrompt(opened, plannedShots(opened)[0]!, 'Tamil', 'picture'), 'Pours slowly\nNobody speaks.\nSound: rain.');
 });

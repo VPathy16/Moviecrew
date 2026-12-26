@@ -1,8 +1,8 @@
 import type { Tier, VideoModel } from '../api/schema.ts';
 
-import { capableModels, defaultDuration, defaultModel, orderModels, pickRatio, pickResolution } from './generate.ts';
+import { capableModels, defaultDuration, defaultModel, durationsFor, orderModels, pickRatio, pickResolution } from './generate.ts';
 import type { Kind } from './library.ts';
-import type { PlannedShot, Story, StoryPart } from './story.ts';
+import { looksOf, sentence, type PlannedShot, type Story, type StoryPart } from './story.ts';
 
 /**
  * The picture board: one still per shot, drawn before any video is paid
@@ -29,29 +29,28 @@ export function boardEstimate(minutes: number, pictureUsd: number) {
 
 /* ---- the words for a still ---------------------------------------------------- */
 
-const sentence = (s: string) => (/[.!?…]$/.test(s.trim()) ? s.trim() : `${s.trim()}.`);
+/** `ref` is the part of the story it shows. */
+export type StillReference = { ref?: string; name: string; kind: Kind | 'before' };
 
-export type StillReference = { name: string; kind: Kind | 'before' };
-
-/** One film frame: the picture its video starts from. */
-export function stillPrompt(story: Story, { shot, scene }: Pick<PlannedShot, 'shot' | 'scene'>, pictures: readonly StillReference[]) {
-  const people = story.characters.filter((c) => shot.character_ids.includes(c.id));
-  const objects = story.objects.filter((o) => shot.object_ids.includes(o.id));
-  const place = story.locations.find((l) => l.id === scene.location_id);
+/** One film frame: the picture its video starts from. Where people stand and how they are lit is settled here, so it comes first. */
+export function stillPrompt(story: Story, planned: Pick<PlannedShot, 'shot' | 'scene'>, pictures: readonly StillReference[]) {
+  const { shot } = planned;
   const what = { person: '', place: 'the place, ', object: 'the object, ', before: '' };
   const listed = pictures.map((p, i) => `image ${i + 1} is ${p.kind === 'before' ? 'the frame just before this one in the film' : `${what[p.kind]}${p.name}`}`);
   return [
-    'One frame from a live-action film, at the moment this shot begins:',
-    shot.prompt,
-    ...[...people, ...objects].filter((p) => p.description.trim()).map((p) => sentence(`${p.name}: ${p.description}`)),
-    [place?.description, scene.setting].filter((s) => s?.trim()).map((s) => sentence(s!)).join(' '),
+    'One frame from a live-action film.',
+    shot.framing.trim() ? sentence(`Framing: ${shot.framing}`) : '',
+    shot.staging.trim() ? sentence(`Positions: ${shot.staging}`) : '',
+    shot.light.trim() ? sentence(`Light: ${shot.light}`) : '',
+    sentence(`The moment just as this begins: ${shot.prompt}`),
+    ...looksOf(story, planned, pictures.flatMap((p) => p.ref ?? [])),
     story.look.trim() ? sentence(story.look) : '',
     ...(listed.length
       ? [
           `Reference images: ${listed.join('; ')}.`,
           'Keep every face, hairstyle, costume, place and object the same as in its image.' +
-            (pictures.some((p) => p.kind === 'person') ? ' An image can show one person twice, close up and full length; they appear once here.' : '') +
-            (pictures.some((p) => p.kind === 'before') ? ' From the frame before, keep the light, the weather and what people wear, and take the new framing from the words.' : ''),
+            (pictures.some((p) => p.kind === 'person') ? ' An image can be a sheet showing one person several times; they appear once here, in the pose and light described above.' : '') +
+            (pictures.some((p) => p.kind === 'before') ? ' From the frame before, keep the light, the weather, what people wear and which side of the place they are on. Take the framing and positions from the words, not from it.' : ''),
         ]
       : []),
     'A single photographic frame. No text, captions, borders or split screen.',
@@ -80,7 +79,7 @@ export function posterPrompt(story: Story, people: readonly { name: string; look
     `Cut-out art for a film poster: ${people.map((p) => p.name).join(' and ')}${people.length > 1 ? ' side by side, close together, overlapping' : ''}, from the chest up, large, filling the width and reaching the bottom edge.`,
     ...people.filter((p) => p.look.trim()).map((p) => sentence(`${p.name}: ${p.look}`)),
     `The film: ${sentence(story.scenes[0]?.summary ?? story.title)} Their faces show what is at stake.`,
-    ...(pictures ? [`Reference images: ${people.slice(0, pictures).map((p, i) => `image ${i + 1} is ${p.name}`).join('; ')}. Keep each face, hairstyle and costume the same. An image can show one person twice; draw them once.`] : []),
+    ...(pictures ? [`Reference images: ${people.slice(0, pictures).map((p, i) => `image ${i + 1} is ${p.name}`).join('; ')}. Keep each face, hairstyle and costume the same. An image can be a sheet showing one person several times; draw them once.`] : []),
     `Photographic, with strong directional light. Behind them is one perfectly flat, even field of ${hue}, right up to a crisp outline: no gradient, shadow, glow, smoke or scenery, and none of that colour on the people.`,
     'No text.',
   ].join('\n');
@@ -90,17 +89,20 @@ export function posterPrompt(story: Story, people: readonly { name: string; look
 
 export type ShotChoice = { model: string; duration_s: number; aspect_ratio: string; resolution: string; audio: boolean };
 
-/** How a still is made into a video: the director's usual model where it can start on a picture, else the nearest that can. */
-export function choiceFor(models: readonly VideoModel[], tier: Tier | undefined, tiers: readonly Tier[], planned: PlannedShot, ratio: string): ShotChoice | null {
+/** What the person has already settled for the film or this shot. */
+export type Settled = { model?: string; resolution?: string; seconds?: number; audio?: boolean };
+
+/** How a still is made into a video: the model the person picked, else the director's usual one, where it can start on a picture; else the nearest that can. */
+export function choiceFor(models: readonly VideoModel[], tier: Tier | undefined, tiers: readonly Tier[], planned: PlannedShot, ratio: string, settled: Settled = {}): ShotChoice | null {
   const able = capableModels(models, 'after').filter((m) => m.frame_positions.includes('first_frame') && pickRatio(m, ratio));
-  const model = defaultModel(orderModels(able, [tier?.model, ...tiers.map((t) => t.model)]), tier?.model);
+  const model = able.find((m) => m.id === settled.model) ?? defaultModel(orderModels(able, [tier?.model, ...tiers.map((t) => t.model)]), tier?.model);
   if (!model) return null;
   return {
     model: model.id,
-    duration_s: defaultDuration(model, planned.shot.seconds),
+    duration_s: settled.seconds !== undefined && durationsFor(model).includes(settled.seconds) ? settled.seconds : defaultDuration(model, planned.shot.seconds),
     aspect_ratio: ratio,
-    resolution: pickResolution(model, tier?.resolution),
-    audio: model.audio_always || (model.audio && (tier?.audio || Boolean(planned.shot.line))),
+    resolution: settled.resolution && model.resolutions.includes(settled.resolution) ? settled.resolution : pickResolution(model, tier?.resolution),
+    audio: model.audio_always || (model.audio && (settled.audio ?? (tier?.audio || Boolean(planned.shot.line)))),
   };
 }
 

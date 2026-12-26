@@ -5,7 +5,7 @@ import { create } from 'zustand';
 
 import type { Catalogue } from '@/api/schema';
 import { givenFrom } from '@/lib/library';
-import { outlineRequest, outlineSchema, plannedShots, shotListSchema, shotsRequest, storyFrom, upToDate, withShot, withShots, type FilmBrief, type Story } from '@/lib/story';
+import { outlineRequest, outlineSchema, plannedShots, shotListSchema, shotsRequest, storyFrom, upToDate, withShot, withShots, type FilmBrief, type ShotPatch, type Story } from '@/lib/story';
 import { askClaude, type Ask } from '@/providers/claude';
 import { useLibrary } from '@/state/library';
 
@@ -135,7 +135,7 @@ export function rewriteScene(film: Film, catalogue: Catalogue, sceneId: string) 
 
 export const stopWriting = () => abort?.abort();
 
-export const editShot = (film: string, shotId: string, patch: { prompt?: string; line?: string; still?: string }) =>
+export const editShot = (film: string, shotId: string, patch: ShotPatch) =>
   change(film, (story) => {
     if (!story) throw new Error('This film has no story yet.');
     return withShot(story, shotId, patch);
