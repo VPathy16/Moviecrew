@@ -279,7 +279,7 @@ async function clearLeftovers() {
   for (const film of await listFilms()) {
     for (const job of await listJobs(film.id)) {
       if (job.status === 'submitting') {
-        const error = 'MovieCrew closed while this shot was being sent. Look at your OpenRouter activity before making it again.';
+        const error = 'MovieCrew closed while sending this shot. Check OpenRouter before trying again.';
         await saveJob(film.id, await clearUpload({ ...job, status: 'failed', error }));
         continue;
       }
