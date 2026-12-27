@@ -102,7 +102,7 @@ export default function ShotSheet() {
             <Button title={video ? video.name : 'Choose the model'} detail={video ? `${video.request.duration_s}s, ${video.request.resolution}` : undefined} icon={SlidersHorizontal} variant="secondary" accessibilityHint="Changes the model, length and sound" onPress={adjust} />
           </>
         )}
-        <Button title={shot.sheet ? 'Draw the storyboard again' : 'Draw the storyboard'} detail={usd(SHEET_USD)} icon={Paintbrush} variant="secondary" disabled={drawing} onPress={draw} />
+        <Button title={shot.sheet ? 'Draw it again' : 'Draw the storyboard'} detail={usd(SHEET_USD)} icon={Paintbrush} variant="secondary" disabled={drawing} onPress={draw} />
         {problem ? (
           <Text variant="caption" tone="danger" accessibilityRole="alert">
             {problem}

@@ -13,7 +13,7 @@ import { useLibrary } from '@/state/library';
 import { Field } from './Field';
 import { ItemPicture, KIND_ICON } from './LibraryTile';
 import { ScalePressable } from './Pressable';
-import { needsSheet, SheetOffer } from './SheetOffer';
+import { SheetOffer } from './SheetOffer';
 import { Text } from './Text';
 
 const LOOK_HINT: Record<Kind, string> = {
@@ -50,6 +50,8 @@ export function ItemEditor({ item, style }: { item: LibraryItem; style?: string 
   };
 
   const idle = !drawing && !busy;
+  // A person's offer says itself why a drawing failed.
+  const trouble = error ?? (item.kind === 'person' ? null : failed);
   return (
     <View style={styles.stack}>
       <View style={[styles.picture, item.kind === 'person' && item.drawn && styles.sheet]} accessible accessibilityRole="image" accessibilityLabel={item.picture ? `Picture of ${item.name || 'this entry'}` : 'No picture yet'}>
@@ -66,11 +68,14 @@ export function ItemEditor({ item, style }: { item: LibraryItem; style?: string 
         )}
       </View>
 
+      {/* An uploaded photo is turned into a character sheet next; before there is one, adding it comes first. */}
+      {item.kind === 'person' && item.picture ? <SheetOffer item={item} style={style} disabled={!idle} main={!item.drawn} /> : null}
+
       <View style={styles.actions}>
         <Action icon={Camera} label="Camera" busy={busy === 'camera'} disabled={!idle} onPress={() => void bring('camera')} />
         <Action icon={Images} label="Gallery" busy={busy === 'gallery'} disabled={!idle} onPress={() => void bring('gallery')} />
         {item.drawn && photo ? <Action icon={ScanFace} label="Your photo" hint="Goes back to the photo this was drawn from" disabled={!idle} onPress={() => restorePhoto(item.id)} /> : null}
-        {needsSheet(item) ? null : (
+        {item.kind === 'person' ? null : (
           <Action
             icon={Paintbrush}
             label={`${item.drawn ? 'Again' : 'Draw'}, ${usd(PICTURE_USD)}`}
@@ -81,11 +86,11 @@ export function ItemEditor({ item, style }: { item: LibraryItem; style?: string 
         )}
       </View>
 
-      {needsSheet(item) ? <SheetOffer item={item} style={style} disabled={!idle} /> : null}
+      {item.kind === 'person' && !item.picture ? <SheetOffer item={item} style={style} disabled={!idle || !known} /> : null}
 
-      {(error ?? failed) ? (
+      {trouble ? (
         <Text variant="caption" tone="danger" accessibilityRole="alert">
-          {error ?? failed}
+          {trouble}
         </Text>
       ) : null}
 

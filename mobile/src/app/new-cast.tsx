@@ -4,6 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AddTile, LibraryTile } from '@/components/LibraryTile';
 import { SheetHeader } from '@/components/SheetHeader';
+import { SheetOffers } from '@/components/SheetOffer';
 import { Text } from '@/components/Text';
 import { gutter, space } from '@/design/tokens';
 import { addItem } from '@/local/library';
@@ -51,6 +52,7 @@ export default function NewCast() {
                   />
                 ))}
             </View>
+            {kind === 'person' ? <SheetOffers items={items.filter((x) => cast.includes(x.id))} /> : null}
           </View>
         ))}
       </ScrollView>

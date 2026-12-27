@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { castFrom, castItems, drawPrompt, givenFrom, named, partId, photoOf, withReferences, type LibraryItem } from './library.ts';
+import { castFrom, castItems, drawPrompt, givenFrom, named, partId, photoOf, withReferences, type LibraryItem, needsSheet } from './library.ts';
 
 const item = (id: string, name: string, extra: Partial<LibraryItem> = {}): LibraryItem => ({
   id, name, kind: 'person', look: '', picture: `${id}-pic`, drawn: false, created: 0, ...extra,
@@ -46,4 +46,12 @@ test('a drawing keeps to its photo only when there is one', () => {
   const fresh = drawPrompt(meera, { from: false, style: 'Soft grain' });
   assert.ok(!fresh.includes('reference image exactly'));
   assert.match(fresh, /Subject: Meera: Green sari\.\nColour and texture suit this film: Soft grain\./);
+});
+
+test('a person known only from a photo is offered a character sheet', () => {
+  const photo = { id: 'p', kind: 'person' as const, name: '', look: '', picture: 'a', drawn: false, photo: 'a', created: 1 };
+  assert.equal(needsSheet(photo), true);
+  assert.equal(needsSheet({ ...photo, picture: 'b', drawn: true }), false);
+  assert.equal(needsSheet({ ...photo, picture: null, photo: null }), false);
+  assert.equal(needsSheet({ ...photo, kind: 'place' }), false);
 });

@@ -16,6 +16,7 @@ import { Field } from '@/components/Field';
 import { AddTile, LibraryTile } from '@/components/LibraryTile';
 import { IconButton } from '@/components/IconButton';
 import { SheetHeader } from '@/components/SheetHeader';
+import { SheetOffers } from '@/components/SheetOffer';
 import { ScalePressable } from '@/components/Pressable';
 import { Text } from '@/components/Text';
 import { color, font, gutter, radius, space } from '@/design/tokens';
@@ -179,6 +180,8 @@ export default function Generate() {
     else if (chosen.length < MAX_REFERENCES) choose(draftKey, { cast: [...chosenIds, item.id] });
   };
   const withPictures = chosen.length > 0;
+  // A shot sent now would still go with the photo.
+  const sheetComing = useLibrary((s) => chosen.some((x) => s.drawing[x.id]));
   const choices = useMemo(
     () => orderModels(capableModels(models.data?.models ?? [], job).filter((m) => !withPictures || takesReferences(m)), [tier?.model, ...(tierModels ?? [])]),
     [models.data, job, withPictures, tier?.model, tierModels],
@@ -318,6 +321,7 @@ export default function Generate() {
                 <LibraryTile key={x.id} kind={x.kind} name={partName(x) || nameOf(x)} item={x} selected={chosenIds.includes(x.id)} disabled={!chosenIds.includes(x.id) && chosen.length >= MAX_REFERENCES} onPress={() => toggleCast(x)} />
               ))}
             </ScrollView>
+            <SheetOffers items={chosen} style={story.data?.look} />
           </Field>
         ) : null}
 
@@ -431,7 +435,7 @@ export default function Generate() {
           detail={cost != null ? usd(cost) : undefined}
           icon={Clapperboard}
           loading={start.isPending}
-          disabled={!request}
+          disabled={!request || sheetComing}
           onPress={submit}
         />
         <Text variant="caption" tone="tertiary" style={styles.footnote}>

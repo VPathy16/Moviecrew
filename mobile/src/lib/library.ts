@@ -33,6 +33,9 @@ export const KINDS: { value: Kind; label: string; one: string }[] = [
 /** The photo an entry has: kept beside its drawing, or the picture itself. */
 export const photoOf = (item: LibraryItem) => item.photo ?? (item.drawn ? null : item.picture);
 
+/** Whether an entry is a person known only from a photo, which shows one side of them. */
+export const needsSheet = (item: LibraryItem) => item.kind === 'person' && item.picture !== null && !item.drawn;
+
 /** The entry's name on screen. */
 export const nameOf = (item: Pick<LibraryItem, 'name'>) => item.name.trim() || 'No name';
 
