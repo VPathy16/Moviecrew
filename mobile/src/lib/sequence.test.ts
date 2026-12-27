@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { apply, applyAll, canvasResolution, EditError, emptySequence, newClip, placementCommands } from './sequence.ts';
+import { apply, applyAll, canvasResolution, EditError, emptySequence, newClip, placementCommands, wholeRemakes } from './sequence.ts';
 
 const three = () =>
   applyAll(emptySequence(), [
@@ -78,6 +78,25 @@ test('a take made from the trimmed part alone is kept whole', () => {
   const seq = apply(emptySequence(), { op: 'insert_clip', clip: newClip('a', 'own', 240, 480), index: 0 });
   const placed = applyAll(seq, placementCommands(seq, { mode: 'take', clip_id: 'a', whole: true }, newClip('gen-x', 'm2', 0, 239)), { own: 2400, m2: 239 });
   assert.deepEqual(placed.primary[0]!.takes[1], { media_id: 'm2', source_in: 0, source_out: 239 });
+});
+
+test('a shot made again keeps the length it was made at', () => {
+  const seq = apply(emptySequence(), { op: 'insert_clip', clip: newClip('a', 'm1', 0, 120), index: 0 });
+  const media = { m1: 120, m2: 240 };
+  const land = (whole: boolean) => applyAll(seq, placementCommands(seq, { mode: 'take', clip_id: 'a', ...(whole ? { whole } : {}) }, newClip('gen-x', 'm2', 0, 240)), media);
+  const right = { media_id: 'm2', source_in: 0, source_out: 240 };
+  assert.deepEqual(land(true).primary[0]!.takes[1], right);
+
+  // Films from before that was so are mended once.
+  const cut = land(false);
+  const remade = new Set(['m2']);
+  assert.equal(cut.primary[0]!.takes[1]!.source_out, 120);
+  assert.deepEqual(wholeRemakes(cut, remade, media), land(true));
+  assert.equal(wholeRemakes(cut, new Set(), media), cut, 'a replaced person keeps the trim');
+  const trimmed = apply(cut, { op: 'trim_clip', clip_id: 'a', source_in: 12, source_out: 90 }, media);
+  assert.equal(wholeRemakes(trimmed, remade, media), trimmed, 'a trim made since stays');
+  const split = apply(cut, { op: 'split_clip', clip_id: 'a', at: 60, new_id: 'b' }, media);
+  assert.equal(wholeRemakes(split, remade, media), split, 'so does a split');
 });
 
 test('a clip splits at the playhead with nothing lost', () => {

@@ -2,7 +2,7 @@ import * as Crypto from 'expo-crypto';
 
 import type { Clip, Sequence, SequenceState } from '@/api/schema';
 import type { Cast } from '@/lib/library';
-import { applyAll, emptySequence, placementCommands, type Command, type Placement } from '@/lib/sequence';
+import { applyAll, emptySequence, placementCommands, wholeRemakes, type Command, type Placement } from '@/lib/sequence';
 import { plannedShots, type Story } from '@/lib/story';
 
 import { removeMedia, removePicture, removePoster } from './media';
@@ -48,6 +48,8 @@ type Timeline = {
   history: Past[];
   /** What undo took back, newest last, until something else is changed. */
   undone?: Past[];
+  /** Shots made again were given back their full length, or there were none to mend. Done once, so an undo of it holds. */
+  mended?: boolean;
 };
 
 const HISTORY = 50;
@@ -211,6 +213,18 @@ export function step(id: string, way: 'undo' | 'redo') {
     await writeDoc(timelineKey(id), next);
     notify(id, 'timeline');
     return stateOf(next);
+  });
+}
+
+/** Give shots made again before 1.11.1 back the length they were made at. */
+export function mendRemakes(id: string, remade: readonly string[]) {
+  return serial(id, async () => {
+    const t = await readTimeline(id);
+    if (t.mended || !remade.length) return;
+    const frames = Object.fromEntries(Object.entries(t.media).map(([k, v]) => [k, v.frames]));
+    const sequence = wholeRemakes(t.sequence, new Set(remade), frames);
+    if (sequence === t.sequence) await writeDoc(timelineKey(id), { ...t, mended: true });
+    else await save(id, { ...t, sequence, mended: true }, t.sequence, 'Show shots at full length');
   });
 }
 

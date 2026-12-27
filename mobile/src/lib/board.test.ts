@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import type { Tier, VideoModel } from '../api/schema.ts';
-import { boardEstimate, choiceFor, groundFor, openingFromSheetPrompt, panelsFor, partsShown, posterPrompt, sheetLayout, sheetPrompt, sheetVideoPrompt, stillPrompt } from './board.ts';
+import { boardEstimate, choiceFor, groundFor, openingFromSheetPrompt, panelsFor, partsShown, posterPrompt, sheetLayout, sheetPrompt, sheetVideoPrompt, shotWords, stillPrompt } from './board.ts';
 import { plannedShots, storyParts, type Story } from './story.ts';
 
 const shot = (id: string, line = '') => ({
@@ -93,6 +93,9 @@ test('the video prompt puts the sheet first and names the faces after it', () =>
   assert.match(words, /^Image 1 is the storyboard of this shot\. Film it as one continuous 8-second take that moves through its 9 panels in order/);
   assert.match(words, /She lifts the lid\.\nImages 2 to 3: image 2 is Meera; image 3 is Ravi\./);
   assert.doesNotMatch(sheetVideoPrompt('x', layout, 8), /Images? 2/);
+  assert.equal(shotWords(words), 'She lifts the lid.');
+  assert.equal(shotWords(sheetVideoPrompt(words, layout, 10, [{ name: 'Meera' }])), 'She lifts the lid.', 'even when it was wrapped twice');
+  assert.equal(shotWords('She lifts the lid.\nCamera: still.'), 'She lifts the lid.\nCamera: still.');
   assert.match(openingFromSheetPrompt(), /Draw panel 1 alone/);
 });
 

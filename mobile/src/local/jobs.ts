@@ -12,7 +12,7 @@ import { openingFromSheetPrompt } from '@/lib/board';
 import { downloadHeaders, drawPicture, pollVideo, submitVideo } from '@/providers/openrouter';
 import { modelLink, refuse, removeObject, uploadLink } from '@/providers/storage';
 
-import { getTimeline, listFilms, notify, placeClip, serial } from './films';
+import { getTimeline, listFilms, mendRemakes, notify, placeClip, serial } from './films';
 import { openRouterKey, useKeys } from './keys';
 import { asDataUrl, downloadVideo, keepPicture, movementDataUrl, pictureUri, probeDuration, saveDataUrl, uploadVideo, type Part } from './media';
 import { readDoc, writeDoc } from './store';
@@ -232,6 +232,9 @@ async function clearUpload(job: Job): Promise<Job> {
   }
 }
 
+/** A shot made again from its words, at a length of its own. An edit covers the same video as the clip, so it keeps the clip's trim. */
+const isRemake = ({ request }: Job) => request.place.mode === 'take' && request.task !== 'edit';
+
 /** Collect a finished job: download, measure, place. Safe to run twice. */
 async function finish(film: string, job: Job, url: string, cost: number | null) {
   const key = openRouterKey();
@@ -240,7 +243,8 @@ async function finish(film: string, job: Job, url: string, cost: number | null) 
   const seconds = (await probeDuration(uri)) ?? job.request.duration_s;
   const frames = Math.max(1, toFrames(seconds, rate));
   const clipId = `gen-${job.id}`;
-  const place = landing(plannedShots(await getStory(film)), primary, job.request.shot_id, job.request.place);
+  const landed = landing(plannedShots(await getStory(film)), primary, job.request.shot_id, job.request.place);
+  const place = isRemake(job) ? { ...landed, whole: true } : landed;
   await placeClip(
     film,
     newClip(clipId, job.id, 0, frames, job.request.shot_id ?? ''),
@@ -303,7 +307,9 @@ export function wake() {
 /** What the app was in the middle of when it last closed: shots it never heard back about, and recordings still in storage. */
 async function clearLeftovers() {
   for (const film of await listFilms()) {
-    for (const job of await listJobs(film.id)) {
+    const jobs = await listJobs(film.id);
+    await mendRemakes(film.id, jobs.filter((j) => j.status === 'complete' && isRemake(j)).map((j) => j.id));
+    for (const job of jobs) {
       if (job.status === 'submitting') {
         const error = 'MovieCrew closed while sending this shot. Check OpenRouter before trying again.';
         await saveJob(film.id, await clearUpload({ ...job, status: 'failed', error }));

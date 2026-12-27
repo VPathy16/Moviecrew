@@ -148,11 +148,21 @@ export function sheetPrompt(story: Story, planned: Pick<PlannedShot, 'shot' | 's
     .join('\n');
 }
 
+const SHEET_OPENS = 'Image 1 is the storyboard of this shot.';
+const SHEET_LABELS = 'The panel labels, numbers and black borders are not part of the film.';
+
+/** The shot's own words, out of a prompt that went with a sheet: the rest names a length and pictures that the next take may not have. */
+export function shotWords(prompt: string) {
+  if (!prompt.startsWith(SHEET_OPENS)) return prompt;
+  const lines = prompt.split('\n').filter((line) => !line.startsWith(SHEET_OPENS) && line !== SHEET_LABELS && !/^Images 2( to \d+)?: image 2 is /.test(line));
+  return lines.join('\n');
+}
+
 /** What goes with a sheet to the video model: follow the panels, then the shot's own few lines. Cast pictures, when sent, come after the sheet. */
 export function sheetVideoPrompt(words: string, layout: SheetLayout, seconds: number, cast: readonly { name: string }[] = []) {
   return [
-    `Image 1 is the storyboard of this shot. Film it as one continuous ${seconds}-second take that moves through its ${layout.panels} panels in order, each at the time under it, with the same framing, positions, movement and light.`,
-    'The panel labels, numbers and black borders are not part of the film.',
+    `${SHEET_OPENS} Film it as one continuous ${seconds}-second take that moves through its ${layout.panels} panels in order, each at the time under it, with the same framing, positions, movement and light.`,
+    SHEET_LABELS,
     words,
     ...(cast.length ? [`Images ${cast.length > 1 ? `2 to ${cast.length + 1}` : '2'}: ${cast.map((c, i) => `image ${i + 2} is ${c.name.trim() || 'a person in it'}`).join('; ')}. Keep each face, hair and clothes the same as in its image.`] : []),
   ]

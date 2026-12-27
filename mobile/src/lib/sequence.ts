@@ -202,8 +202,31 @@ export function applyAll(seq: Sequence, commands: readonly Command[], media: Med
   return commands.reduce((s, c) => apply(s, c, media), seq);
 }
 
-/** `take` makes the video a new version of a clip already there, `whole` when it was made from the clip's trimmed part alone. */
+/** `take` makes the video a new version of a clip already there. It keeps that clip's trim unless `whole`: a shot made again has its own length, and one made from the trimmed part alone has nothing to trim. */
 export type Placement = { mode: 'append' | 'after' | 'before' | 'take'; clip_id: string; whole?: boolean };
+
+/**
+ * Versions up to 1.11.0 cut a shot made again to the length of the one it
+ * replaced. This finds those takes among `remade` (their media) and gives
+ * them back whole. A take the person has trimmed or split since stays as it is.
+ */
+export function wholeRemakes(seq: Sequence, remade: ReadonlySet<string>, media: MediaFrames): Sequence {
+  const uses = new Map<string, number>();
+  for (const { takes } of seq.primary) for (const { media_id } of takes) uses.set(media_id, (uses.get(media_id) ?? 0) + 1);
+  let changed = false;
+  const primary = seq.primary.map((clip) => {
+    const takes = clip.takes.map((take, i) => {
+      const length = media[take.media_id];
+      if (!length || !remade.has(take.media_id) || uses.get(take.media_id) !== 1 || (take.source_in === 0 && take.source_out === length)) return take;
+      const copied = clip.takes.slice(0, i).some((t) => take.source_out === Math.min(t.source_out, length) && take.source_in === Math.min(t.source_in, take.source_out - 1));
+      if (!copied) return take;
+      changed = true;
+      return { ...take, source_in: 0, source_out: length };
+    });
+    return { ...clip, takes };
+  });
+  return changed ? follow(seq, { ...seq, primary }) : seq;
+}
 
 /**
  * Commands that put a finished video on the timeline. An extension shares

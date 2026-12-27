@@ -35,7 +35,7 @@ import { usd } from '@/lib/pricing';
 import { activeTake, toSeconds } from '@/lib/timeline';
 import { shotPrice } from '@/lib/videoModels';
 import { sheetCast } from '@/api/shotPlan';
-import { sheetLayout, sheetVideoPrompt } from '@/lib/board';
+import { sheetLayout, sheetVideoPrompt, shotWords } from '@/lib/board';
 import { drawPicture, PICTURE_USD } from '@/providers/openrouter';
 
 type Mode = GenerateMode | 'again';
@@ -140,14 +140,13 @@ export default function Generate() {
   /** The library entries a planned shot shows. */
   const playingIn = (p: PlannedShot) => (story.data ? storyParts(story.data, p) : []).flatMap((x) => (x.inShot ? (cast.find((c) => c.ref === x.ref)?.item ?? []) : [])).filter((x) => x.picture);
 
+  // Another take starts from the words and length the last one was made with.
+  const last = mode === 'again' && clip ? items.data?.find((j) => j.id === activeTake(clip).media_id) : undefined;
+
   // The story's words come first; once the person types, theirs win.
   const suggested = (() => {
     if (story.isPending) return '';
-    // Another take starts from the words the last one was made with.
-    if (mode === 'again' && clip && !items.isPending) {
-      const said = items.data?.find((j) => j.id === activeTake(clip).media_id)?.prompt;
-      if (said) return said;
-    }
+    if (last?.prompt) return shotWords(last.prompt);
     if (plan && story.data) {
       const from = begin === 'new' ? { pictured: cast.filter((c) => c.item.picture && (here.cast ?? playingIn(plan).map((x) => x.id)).includes(c.item.id)).map((c) => c.ref) } : 'picture';
       return videoPrompt(dressed(story.data, givenFrom(film.data?.cast, library)), plan, film.data?.language ?? 'English', from);
@@ -187,7 +186,7 @@ export default function Generate() {
     [models.data, job, withPictures, tier?.model, tierModels],
   );
   const model = choices.find((m) => m.id === forFilm.model) ?? defaultModel(choices, tier?.model);
-  const seconds = model ? (forShot.seconds !== undefined && durationsFor(model).includes(forShot.seconds) ? forShot.seconds : defaultDuration(model, plan?.shot.seconds)) : null;
+  const seconds = model ? (forShot.seconds !== undefined && durationsFor(model).includes(forShot.seconds) ? forShot.seconds : defaultDuration(model, last?.duration_s ?? plan?.shot.seconds)) : null;
   const audio = model ? model.audio_always || (model.audio && (forShot.audio ?? (tier?.audio || Boolean(plan?.shot.line)))) : false;
 
   const wantedRatio = state?.sequence.primary.length ? state.sequence.canvas.aspect_ratio : (film.data?.aspect_ratio ?? '16:9');
