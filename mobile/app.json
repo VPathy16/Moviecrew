@@ -68,7 +68,8 @@
             ]
           }
         }
-      ]
+      ],
+      "expo-asset"
     ],
     "scheme": "moviecrew",
     "backgroundColor": "#14110C",

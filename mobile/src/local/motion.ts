@@ -8,7 +8,7 @@ import { changeSetup, MOVEMENT_RATE, setupOf, useMotion } from '@/state/motion';
 
 import { listJobs } from './jobs';
 import { openRouterKey } from './keys';
-import { importVideo, removeMedia } from './media';
+import { importMedia, removeMedia } from './media';
 import { measure } from './ownVideo';
 import { pick, type From } from './pick';
 
@@ -24,7 +24,7 @@ export async function bringMovement(film: string, from: From) {
 
 async function adoptMovement(film: string, uri: string) {
   const media_id = `motion-${Crypto.randomUUID()}`;
-  const local = await importVideo(media_id, uri);
+  const local = await importMedia(media_id, uri);
   try {
     const { seconds, width, height } = await measure(local);
     if (seconds < MOTION_MIN - 0.5) throw new Error(`That was ${seconds.toFixed(1)} seconds. A movement needs at least ${MOTION_MIN}.`);

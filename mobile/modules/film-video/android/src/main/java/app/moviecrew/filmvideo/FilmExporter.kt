@@ -11,7 +11,10 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.audio.ChannelMixingAudioProcessor
 import androidx.media3.common.audio.ChannelMixingMatrix
+import androidx.media3.common.audio.DefaultGainProvider
+import androidx.media3.common.audio.GainProcessor
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.effect.OverlayEffect
 import androidx.media3.transformer.Composition
 import androidx.media3.transformer.DefaultEncoderFactory
 import androidx.media3.transformer.EditedMediaItem
@@ -40,6 +43,9 @@ data class ExportClip(
   val colour: List<Float>? = null
 )
 
+/** A song under the film. */
+data class ExportMusic(val uri: Uri, val startUs: Long, val lengthUs: Long, val volume: Float, val fadeUs: Long)
+
 data class ExportSpec(
   val clips: List<ExportClip>,
   val output: File,
@@ -47,7 +53,10 @@ data class ExportSpec(
   val height: Int,
   val videoBitrate: Int,
   /** Store a portrait picture upright. Android otherwise stores it sideways with a rotate flag, which not every reader follows. */
-  val upright: Boolean = false
+  val upright: Boolean = false,
+  /** The first is drawn first. */
+  val layers: List<Layer> = emptyList(),
+  val music: ExportMusic? = null
 )
 
 /**
@@ -138,7 +147,24 @@ class FilmExporter(
         .build()
     }
     val sequence = EditedMediaItemSequence.Builder(setOf(C.TRACK_TYPE_VIDEO, C.TRACK_TYPE_AUDIO)).addItems(items).build()
-    return Composition.Builder(sequence).build()
+    val film = Composition.Builder(listOfNotNull(sequence, spec.music?.let(::song)))
+    if (spec.layers.isNotEmpty()) film.setEffects(Effects(emptyList(), listOf(OverlayEffect(listOf(Layers(spec.layers, spec.width, spec.height))))))
+    return film.build()
+  }
+
+  private fun song(music: ExportMusic): EditedMediaItemSequence {
+    val range = MediaItem.ClippingConfiguration.Builder().setStartPositionUs(music.startUs).setEndPositionUs(music.startUs + music.lengthUs).build()
+    val fades = DefaultGainProvider.Builder(1f)
+    if (music.fadeUs > 1) {
+      fades.addFadeAt(0, music.fadeUs, DefaultGainProvider.FADE_IN_LINEAR)
+      fades.addFadeAt(music.lengthUs - music.fadeUs, music.fadeUs, DefaultGainProvider.FADE_OUT_LINEAR)
+    }
+    // Some song files carry their cover as a picture track.
+    val item = EditedMediaItem.Builder(MediaItem.Builder().setUri(music.uri).setClippingConfiguration(range).build())
+      .setRemoveVideo(true)
+      .setEffects(Effects(loudness(music.volume) + GainProcessor(fades.build()), emptyList()))
+      .build()
+    return EditedMediaItemSequence.Builder(setOf(C.TRACK_TYPE_AUDIO)).addItem(item).build()
   }
 
   private fun loudness(volume: Float): List<AudioProcessor> {

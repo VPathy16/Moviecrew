@@ -88,6 +88,8 @@ export const clipSchema = z
       })
       .optional(),
     colour: z.object({ brightness: z.number(), contrast: z.number(), saturation: z.number(), warmth: z.number() }).optional(),
+    /** How it takes over from the clip before (lib/layers.ts); absent is a plain cut. */
+    transition: z.object({ kind: z.enum(['dissolve', 'black', 'flash', 'slide', 'wipe', 'zoom']), seconds: z.number().positive() }).optional(),
   })
   .passthrough();
 
@@ -98,6 +100,26 @@ export const sequenceSchema = z
     canvas: z.object({ aspect_ratio: z.string(), fit: z.string(), resolution: z.string() }),
     primary: z.array(clipSchema),
     lanes: z.array(z.unknown()),
+    /** Words over the film, in film frames. Placed as a clip's framing is: from the middle, in frame widths and heights. */
+    titles: z
+      .array(
+        z.object({
+          id: z.string(),
+          text: z.string(),
+          start: z.number().int(),
+          frames: z.number().int().positive(),
+          style: z.enum(['poster', 'block', 'plain', 'caption']),
+          ink: z.string(),
+          x: z.number(),
+          y: z.number(),
+          scale: z.number().positive(),
+          angle: z.number(),
+          fade: z.boolean(),
+        }),
+      )
+      .optional(),
+    /** One song under the whole film, from `start` seconds into it. */
+    music: z.object({ media_id: z.string(), name: z.string(), seconds: z.number().positive(), start: z.number(), volume: z.number(), fade: z.boolean() }).optional(),
   })
   .passthrough();
 

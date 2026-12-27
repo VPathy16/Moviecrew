@@ -35,8 +35,42 @@ class ClipRecord : Record {
   @Field val colour: List<Float>? = null
 }
 
+class LayerRecord : Record {
+  @Field val keys: List<List<Double>> = emptyList()
+  @Field val colour: String? = null
+  @Field val uri: String? = null
+  @Field val clip: Int? = null
+  @Field val width: Float = 0f
+  @Field val height: Float = 0f
+  @Field val x: Float = 0f
+  @Field val y: Float = 0f
+  @Field val angle: Float = 0f
+}
+
+class MusicRecord : Record {
+  @Field val uri: String = ""
+  @Field val start: Double = 0.0
+  @Field val length: Double = 0.0
+  @Field val volume: Float = 1f
+  @Field val fade: Double = 0.0
+}
+
+class TitleRecord : Record {
+  @Field val text: String = ""
+  @Field val font: String? = null
+  @Field val size: Float = 0f
+  @Field val pitch: Float = 1f
+  @Field val ink: String = "#FFFFFF"
+  @Field val ground: String? = null
+  @Field val shadow: Boolean = false
+  @Field val maxWidth: Float = 0f
+  @Field val detail: Float = 1f
+}
+
 class ExportRecord : Record {
   @Field val clips: List<ClipRecord> = emptyList()
+  @Field val layers: List<LayerRecord> = emptyList()
+  @Field val music: MusicRecord? = null
   @Field val output: String = ""
   @Field val width: Int = 0
   @Field val height: Int = 0
@@ -67,7 +101,26 @@ class FilmVideoModule : Module() {
     }
 
     AsyncFunction("cutOut") { uri: String, output: String, ground: String ->
-      CutOut.cut(File(requireNotNull(Uri.parse(uri).path)), File(requireNotNull(Uri.parse(output).path)), green = ground == "green")
+      CutOut.cut(fileOf(uri), fileOf(output), green = ground == "green")
+    }
+
+    AsyncFunction("drawTitle") { title: TitleRecord ->
+      val picture = Titles.draw(
+        TitleSpec(
+          title.text,
+          title.font?.let(::fileOf),
+          title.size,
+          title.pitch,
+          colourOf(title.ink),
+          title.ground?.let(::colourOf),
+          title.shadow,
+          title.maxWidth,
+          title.detail
+        )
+      )
+      val file = File(context.cacheDir, "film-video/${UUID.randomUUID()}.png")
+      Titles.save(picture, file)
+      mapOf("uri" to Uri.fromFile(file).toString(), "width" to picture.width / title.detail, "height" to picture.height / title.detail)
     }
 
     AsyncFunction("exportFilm") { request: ExportRecord, promise: Promise ->
@@ -75,20 +128,23 @@ class FilmVideoModule : Module() {
         promise.reject(error("ERR_EXPORT_BUSY", "Another export is still running."))
         return@AsyncFunction
       }
+      val clips = request.clips.map {
+        ExportClip(
+          Uri.parse(it.uri),
+          micros(it.start),
+          it.end?.let(::micros),
+          it.mute,
+          it.speed,
+          it.volume,
+          Placement(it.cover, it.turns, it.angle, it.scale, it.x, it.y, it.flip),
+          it.colour
+        )
+      }
       val spec = ExportSpec(
-        clips = request.clips.map { 
-          ExportClip(
-            Uri.parse(it.uri),
-            micros(it.start),
-            it.end?.let(::micros),
-            it.mute,
-            it.speed,
-            it.volume,
-            Placement(it.cover, it.turns, it.angle, it.scale, it.x, it.y, it.flip),
-            it.colour
-          )
-        },
-        output = File(requireNotNull(Uri.parse(request.output).path)),
+        clips = clips,
+        layers = request.layers.map { layerOf(it, clips) },
+        music = request.music?.let { ExportMusic(Uri.parse(it.uri), micros(it.start), micros(it.length), it.volume, micros(it.fade)) },
+        output = fileOf(request.output),
         width = request.width,
         height = request.height,
         videoBitrate = request.videoBitrate,
@@ -126,12 +182,22 @@ class FilmVideoModule : Module() {
     }.runOnQueue(Queues.MAIN)
 
     AsyncFunction("saveToGallery") { uri: String, name: String ->
-      saveToGallery(File(requireNotNull(Uri.parse(uri).path)), name)
+      saveToGallery(fileOf(uri), name)
     }
 
     OnDestroy {
       android.os.Handler(android.os.Looper.getMainLooper()).post { exporter?.cancel() }
     }
+  }
+
+  private fun fileOf(uri: String) = File(requireNotNull(Uri.parse(uri).path))
+
+  private fun layerOf(layer: LayerRecord, clips: List<ExportClip>): Layer {
+    val keys = layer.keys.map { LayerKey(it[0], Pose(it[1].toFloat(), it[2].toFloat(), it[3].toFloat(), it[4].toFloat())) }
+    layer.colour?.let { return Layer.Flat(keys, colourOf(it)) }
+    val file = fileOf(requireNotNull(layer.uri))
+    val clip = layer.clip?.let(clips::get) ?: return Layer.Picture(keys, file, layer.width, layer.height, layer.x, layer.y, layer.angle)
+    return Layer.Still(keys, file, clip.placement, clip.colour)
   }
 
   /** The screen going off mid-export would let the system pause the work. */

@@ -1,10 +1,11 @@
-import { AlertCircle, Plus } from 'lucide-react-native';
+import { AlertCircle, Blend, Music as Note, Plus, Type } from 'lucide-react-native';
 import { useEffect, useMemo, useRef } from 'react';
 import { ActivityIndicator, ScrollView, StyleSheet, useWindowDimensions, View, type ScrollViewInstance } from 'react-native';
 
 import type { Clip } from '@/api/schema';
 import { color, radius, space, type Block } from '@/design/tokens';
-import { activeTake, frameAtX, layoutStrip, toSeconds, xAtFrame, type Job, type Rate } from '@/lib/timeline';
+import { musicLength, titleRows, type Music, type Title } from '@/lib/layers';
+import { activeTake, frameAtX, layoutStrip, toFrames, toSeconds, xAtFrame, type Job, type Rate } from '@/lib/timeline';
 
 import { Filmstrip } from './Filmstrip';
 
@@ -18,6 +19,10 @@ const STRIP_HEIGHT = FILM_HEIGHT + NAME_HEIGHT;
 const JOB_WIDTH = 104;
 const GAP = 5;
 const ADD_SIZE = 48;
+/** Titles and music, on lanes of their own under the clips. */
+const LANE_HEIGHT = 30;
+const LANE_GAP = 4;
+const JOIN_SIZE = 26;
 
 type Props = {
   rate: Rate;
@@ -33,6 +38,11 @@ type Props = {
   onSelect: (clipId: string) => void;
   onExtend: (mode: 'before' | 'after') => void;
   onJob: (job: Job) => void;
+  titles: readonly Title[];
+  music: Music | undefined;
+  onTitle: (id: string) => void;
+  onMusic: () => void;
+  onTransition: (clipId: string) => void;
 };
 
 /**
@@ -40,19 +50,27 @@ type Props = {
  * the strip scrubs; while the film plays, the strip moves under the
  * playhead. Pending generations show where they will land.
  */
-export function ClipStrip({ rate, primary, jobs, pxPerFrame, frame, current, about, onScrub, onSelect, onExtend, onJob }: Props) {
+export function ClipStrip({ rate, primary, jobs, pxPerFrame, frame, current, about, onScrub, onSelect, onExtend, onJob, titles, music, onTitle, onMusic, onTransition }: Props) {
   const { width: screen } = useWindowDimensions();
   const scroll = useRef<ScrollViewInstance>(null);
   const dragging = useRef(false);
   const { segments, width, total } = useMemo(() => layoutStrip(primary, jobs, pxPerFrame, JOB_WIDTH, GAP), [primary, jobs, pxPerFrame]);
   const half = screen / 2;
+  const rows = useMemo(() => titleRows(titles, total), [titles, total]);
+  const lanes = rows.length + (music ? 1 : 0);
+  const laneTop = (lane: number) => STRIP_HEIGHT + LANE_GAP + lane * (LANE_HEIGHT + LANE_GAP);
+  /** Where a stretch of the film lies on the strip. */
+  const over = (start: number, end: number) => {
+    const left = xAtFrame(segments, start);
+    return { left, width: Math.max(LANE_HEIGHT, xAtFrame(segments, Math.min(end, total)) - left) };
+  };
 
   useEffect(() => {
     if (!dragging.current) scroll.current?.scrollTo({ x: xAtFrame(segments, frame), animated: false });
   }, [frame, segments]);
 
   return (
-    <View style={styles.wrap}>
+    <View style={[styles.wrap, { height: laneTop(lanes) + space.xl }]}>
       <ScrollView
         ref={scroll}
         horizontal
@@ -74,7 +92,7 @@ export function ClipStrip({ rate, primary, jobs, pxPerFrame, frame, current, abo
         }}
         accessibilityLabel="Timeline. Drag to move through the film."
       >
-        <View style={{ width, height: STRIP_HEIGHT }}>
+        <View style={{ width, height: laneTop(lanes) }}>
           {primary.length ? (
             <>
               <AddTile side="before" style={{ left: -ADD_SIZE - space.sm }} onPress={() => onExtend('before')} />
@@ -126,6 +144,53 @@ export function ClipStrip({ rate, primary, jobs, pxPerFrame, frame, current, abo
               </ScalePressable>
             ),
           )}
+          {segments.map((s) =>
+            s.kind === 'clip' && s.clip.transition ? (
+              <ScalePressable
+                key={`into-${s.clip.id}`}
+                onPress={() => onTransition(s.clip.id)}
+                hitSlop={8}
+                accessibilityRole="button"
+                accessibilityLabel={`Transition into clip ${s.index + 1}`}
+                style={[styles.join, { left: s.x - (s.index ? GAP / 2 : 0) - JOIN_SIZE / 2 }]}
+              >
+                <Blend size={15} color={color.textOnAccent} strokeWidth={2.6} />
+              </ScalePressable>
+            ) : null,
+          )}
+          {rows.flatMap((row, lane) =>
+            row.map((t) => (
+              <ScalePressable
+                key={t.id}
+                onPress={() => onTitle(t.id)}
+                pressScale={0.98}
+                haptic="selection"
+                accessibilityRole="button"
+                accessibilityLabel={`Title: ${t.text}`}
+                style={[styles.lane, styles.words, { top: laneTop(lane) }, over(t.start, t.start + t.frames)]}
+              >
+                <Type size={14} color={color.ink} strokeWidth={2.6} />
+                <Text variant="label" numberOfLines={1} maxFontSizeMultiplier={1.1} style={styles.wordsText}>
+                  {t.text.replace(/\s+/g, ' ')}
+                </Text>
+              </ScalePressable>
+            )),
+          )}
+          {music && total ? (
+            <ScalePressable
+              onPress={onMusic}
+              pressScale={0.98}
+              haptic="selection"
+              accessibilityRole="button"
+              accessibilityLabel={`Music: ${music.name}`}
+              style={[styles.lane, styles.song, { top: laneTop(rows.length) }, over(0, toFrames(musicLength(music, toSeconds(total, rate)), rate))]}
+            >
+              <Note size={14} color={color.cream} strokeWidth={2.6} />
+              <Text variant="label" numberOfLines={1} maxFontSizeMultiplier={1.1} style={styles.songText}>
+                {music.name}
+              </Text>
+            </ScalePressable>
+          ) : null}
         </View>
       </ScrollView>
       <View pointerEvents="none" style={[styles.playhead, { left: half - 2.5 }]} />
@@ -152,7 +217,7 @@ function AddTile({ side, style, onPress }: { side: 'before' | 'after'; style: ob
 
 const styles = StyleSheet.create({
   name: { height: NAME_HEIGHT, justifyContent: 'center', paddingHorizontal: space.sm },
-  wrap: { height: STRIP_HEIGHT + space.xl, justifyContent: 'center' },
+  wrap: { justifyContent: 'center' },
   clip: { position: 'absolute', top: 0, height: STRIP_HEIGHT, borderRadius: 14, overflow: 'hidden' },
   selected: { ...StyleSheet.absoluteFill, borderRadius: 14, borderWidth: 4, borderColor: color.cream },
   job: {
@@ -176,5 +241,20 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  join: {
+    position: 'absolute',
+    top: (FILM_HEIGHT - JOIN_SIZE) / 2,
+    width: JOIN_SIZE,
+    height: JOIN_SIZE,
+    borderRadius: 8,
+    backgroundColor: color.accent,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  lane: { position: 'absolute', height: LANE_HEIGHT, flexDirection: 'row', alignItems: 'center', gap: space.xs, paddingHorizontal: space.sm, borderRadius: radius.sm, overflow: 'hidden' },
+  words: { backgroundColor: color.cream },
+  wordsText: { flexShrink: 1, color: color.ink },
+  song: { backgroundColor: color.violet },
+  songText: { flexShrink: 1, color: color.cream },
   playhead: { position: 'absolute', top: 0, bottom: 0, width: 5, borderRadius: 3, backgroundColor: color.cream, borderWidth: 1, borderColor: color.ink },
 });

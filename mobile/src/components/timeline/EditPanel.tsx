@@ -1,9 +1,9 @@
-import { Check, CopyCheck, Expand, FlipVertical2, RotateCcw, RotateCw, Shrink, Volume2, VolumeX } from 'lucide-react-native';
-import { useState, type ReactNode } from 'react';
+import { CopyCheck, Expand, FlipVertical2, RotateCw, Shrink, Volume2, VolumeX } from 'lucide-react-native';
+import { useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 
 import type { Clip, Sequence } from '@/api/schema';
-import { color, gutter, radius, space } from '@/design/tokens';
+import { space } from '@/design/tokens';
 import {
   COLOUR,
   colourOf,
@@ -28,7 +28,7 @@ import { clipFrames, toSeconds, type Rate } from '@/lib/timeline';
 
 import { ChoiceRow } from '../ChoiceRow';
 import { IconButton } from '../IconButton';
-import { Text } from '../Text';
+import { PanelFrame } from './PanelFrame';
 import { Slider } from './Slider';
 import { ToolButton } from './ToolButton';
 
@@ -62,13 +62,13 @@ export function EditPanel({ panel, rate, canvas, many, onKeepAll, onCanvas, onCl
   switch (panel) {
     case 'size':
       return (
-        <Frame title="Size" hint="Pinch, drag or twist the picture." onClose={onClose} onReset={() => onKeep({ framing: undefined }, 'Reset size')} resettable={!sameFraming(framingOf(clip), FRAMING)}>
+        <PanelFrame title="Size" hint="Pinch, drag or twist the picture." onClose={onClose} onReset={() => onKeep({ framing: undefined }, 'Reset size')} resettable={!sameFraming(framingOf(clip), FRAMING)}>
           <SizeTools {...props} />
-        </Frame>
+        </PanelFrame>
       );
     case 'speed':
       return (
-        <Frame
+        <PanelFrame
           title="Speed"
           hint={`Lasts ${toSeconds(clipFrames(clip), rate).toFixed(1)} seconds.`}
           onClose={onClose}
@@ -82,11 +82,11 @@ export function EditPanel({ panel, rate, canvas, many, onKeepAll, onCanvas, onCl
             value={speedOf(clip)}
             onChange={(speed) => onKeep({ speed: speed === 1 ? undefined : speed }, 'Change speed')}
           />
-        </Frame>
+        </PanelFrame>
       );
     case 'sound':
       return (
-        <Frame
+        <PanelFrame
           title="Sound"
           hint={volumeOf(clip) > 1 ? 'You’ll hear it louder in the saved film.' : undefined}
           onClose={onClose}
@@ -95,11 +95,11 @@ export function EditPanel({ panel, rate, canvas, many, onKeepAll, onCanvas, onCl
           extra={everywhere({ mute: clip.mute, gain_db: clip.gain_db }, 'Set every sound')}
         >
           <SoundTools {...props} />
-        </Frame>
+        </PanelFrame>
       );
     case 'colour':
       return (
-        <Frame
+        <PanelFrame
           title="Colour"
           onClose={onClose}
           onReset={() => onKeep({ colour: undefined }, 'Reset colour')}
@@ -107,11 +107,11 @@ export function EditPanel({ panel, rate, canvas, many, onKeepAll, onCanvas, onCl
           extra={everywhere({ colour: clip.colour }, 'Colour every clip')}
         >
           <ColourTools {...props} />
-        </Frame>
+        </PanelFrame>
       );
     case 'shape':
       return (
-        <Frame title="Film shape" hint="For the whole film." onClose={onClose}>
+        <PanelFrame title="Film shape" hint="For the whole film." onClose={onClose}>
           <ChoiceRow
             label="Shape"
             options={SHAPES}
@@ -127,7 +127,7 @@ export function EditPanel({ panel, rate, canvas, many, onKeepAll, onCanvas, onCl
             value={canvas.fit}
             onChange={(fit) => onCanvas({ aspect_ratio: canvas.aspect_ratio, fit })}
           />
-        </Frame>
+        </PanelFrame>
       );
   }
 }
@@ -140,29 +140,6 @@ const SHAPES = [
   { value: '3:4', label: '3:4' },
   { value: '21:9', label: 'Cinema 21:9' },
 ];
-
-type FrameProps = { title: string; hint?: string; children: ReactNode; extra?: ReactNode; resettable?: boolean; onReset?: () => void; onClose: () => void };
-
-function Frame({ title, hint, children, extra, resettable = false, onReset, onClose }: FrameProps) {
-  return (
-    <View style={styles.panel}>
-      <View style={styles.head}>
-        <View style={styles.grow}>
-          <Text variant="cardTitle">{title}</Text>
-          {hint ? (
-            <Text variant="caption" tone="secondary" numberOfLines={1}>
-              {hint}
-            </Text>
-          ) : null}
-        </View>
-        {extra}
-        {onReset ? <IconButton icon={RotateCcw} label={`Reset ${title.toLowerCase()}`} variant="plain" disabled={!resettable} onPress={onReset} /> : null}
-        <IconButton icon={Check} label="Done" variant="accent" onPress={onClose} />
-      </View>
-      {children}
-    </View>
-  );
-}
 
 function SizeTools({ clip, onTry, onKeep }: ClipProps) {
   const f = framingOf(clip);
@@ -262,8 +239,6 @@ function ColourTools({ clip, onTry, onKeep }: ClipProps) {
 }
 
 const styles = StyleSheet.create({
-  panel: { gap: space.sm, marginHorizontal: gutter / 2, padding: space.md, borderRadius: radius.xl, backgroundColor: color.ink },
-  head: { flexDirection: 'row', alignItems: 'center', gap: space.xs, minHeight: 46 },
   grow: { flex: 1 },
   tools: { gap: space.md },
   sound: { flexDirection: 'row', alignItems: 'center', gap: space.md },

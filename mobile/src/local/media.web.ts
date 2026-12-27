@@ -75,6 +75,14 @@ export function filmstripTile(mediaId: string, second: number) {
   return tiles.get(key)!;
 }
 
+const held = new Map<string, Promise<string>>();
+
+export function heldFrame(mediaId: string, seconds: number) {
+  const key = `${mediaId}-${seconds}`;
+  if (!held.has(key)) held.set(key, grabFrame(mediaUri(mediaId), seconds, 0.95));
+  return held.get(key)!;
+}
+
 export async function asDataUrl(uri: string) {
   return uri;
 }
@@ -88,7 +96,7 @@ export function adoptMedia(mediaId: string, uri: string) {
   remember(mediaId, uri);
 }
 
-export async function importVideo(mediaId: string, uri: string) {
+export async function importMedia(mediaId: string, uri: string) {
   uris[mediaId] = uri;
   return uri;
 }

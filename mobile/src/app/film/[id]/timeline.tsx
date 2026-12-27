@@ -1,6 +1,7 @@
 import * as Crypto from 'expo-crypto';
 import { router, useLocalSearchParams } from 'expo-router';
 import {
+  Blend,
   ChevronLeft,
   ChevronsLeft,
   ChevronsRight,
@@ -13,6 +14,7 @@ import {
   ListEnd,
   ListStart,
   Maximize,
+  Music as Note,
   Palette,
   Pause,
   PersonStanding,
@@ -25,6 +27,7 @@ import {
   Sparkles,
   SquareSplitHorizontal,
   Trash2,
+  Type,
   Undo2,
   UserRoundPen,
   Volume2,
@@ -41,6 +44,7 @@ import { Button } from '@/components/Button';
 import { IconButton } from '@/components/IconButton';
 import { ScalePressable } from '@/components/Pressable';
 import { lettering, Text } from '@/components/Text';
+import { MusicPanel, TitlePanel, TransitionPanel } from '@/components/timeline/AddPanels';
 import { ClipStrip } from '@/components/timeline/ClipStrip';
 import { EditPanel, type Panel } from '@/components/timeline/EditPanel';
 import { Preview } from '@/components/timeline/Preview';
@@ -49,18 +53,23 @@ import { color, gutter, radius, space, type } from '@/design/tokens';
 import { updateFilm } from '@/local/films';
 import { dismissJob, dropQueue } from '@/local/jobs';
 import { bringVideo } from '@/local/ownVideo';
+import { bringSong } from '@/local/song';
 import { speedOf } from '@/lib/edits';
+import { newTitle, TITLE_SECONDS, type Title as FilmTitle } from '@/lib/layers';
 import { blockAt } from '@/lib/looks';
-import { apply, type ClipEdit } from '@/lib/sequence';
+import { apply, EditError, type ClipEdit, type Command } from '@/lib/sequence';
 import { plannedShots } from '@/lib/story';
-import { clipStarts, locate, pendingJobs, timecode, toSeconds } from '@/lib/timeline';
+import { clipStarts, locate, pendingJobs, timecode, toFrames, toSeconds } from '@/lib/timeline';
 
 const PX_PER_SECOND = 40;
 /** Below this height, in points, an open tool and the clip strip leave no room for the picture. */
 const SHORT_SCREEN = 720;
 
 /** An edit shown before it is kept, on the revision it was tried on. */
-type Draft = { revision: number; clip_id: string; patch: ClipEdit };
+type Draft = { revision: number; command: Command };
+
+/** What the open tools are for: the clip under the playhead, the film, or one title or transition. A title brings the words it starts from, which a new one doesn't have on the timeline yet. */
+type Open = Panel | 'music' | { title: FilmTitle } | { into: string };
 
 /** The film as clips under a fixed playhead. The tools work on whichever clip the playhead is on. */
 export default function Timeline() {
@@ -79,9 +88,11 @@ export default function Timeline() {
   const [dismissed, setDismissed] = useState<ReadonlySet<string>>(new Set());
   const [notice, setNotice] = useState<string | null>(null);
   const [bringing, setBringing] = useState(false);
-  const [tools, setTools] = useState<'edit' | 'make'>('edit');
-  const [panel, setPanel] = useState<Panel | null>(null);
+  const [tools, setTools] = useState<'edit' | 'add' | 'make'>('edit');
+  const [panel, setPanel] = useState<Open | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
+  /** Plays up to a frame, then goes back to another: a look at a transition. */
+  const [glance, setGlance] = useState<{ until: number; back: number } | null>(null);
   /** A film started straight on the timeline has no idea, so no story and no pictures. */
   const scripted = Boolean(film.data?.logline);
 
@@ -89,8 +100,14 @@ export default function Timeline() {
   const revision = sequence.data?.revision ?? 0;
   // Dropped by itself once the timeline it was tried on has changed, which is when the kept edit arrives.
   const shown = useMemo(() => {
-    if (!seq || draft?.revision !== revision || !seq.primary.some((c) => c.id === draft.clip_id)) return seq;
-    return apply(seq, { op: 'edit_clip', clip_id: draft.clip_id, patch: draft.patch });
+    if (!seq || draft?.revision !== revision) return seq;
+    try {
+      return apply(seq, draft.command);
+    } catch (e) {
+      // A title with no words yet, or a clip that has gone.
+      if (e instanceof EditError) return seq;
+      throw e;
+    }
   }, [seq, draft, revision]);
   const primary = useMemo(() => seq?.primary ?? [], [seq]);
   const jobs = useMemo(() => pendingJobs(items.data ?? [], dismissed), [items.data, dismissed]);
@@ -122,21 +139,14 @@ export default function Timeline() {
     edit.mutate({ commands, label, base: sequence.data }, { onSuccess: after, onError: (e) => setNotice(e.message || 'Couldn’t save that change.') });
   };
 
-  /** Keeps an edit to one clip. It says what the clip becomes, so it holds even if a new shot has just landed. */
-  const keep = (clip_id: string, patch: ClipEdit, label: string) => {
+  /** Keeps a change. It says what something becomes, so it holds even if a new shot has just landed. */
+  const settleOn = (command: Command, label: string, after?: () => void) => {
     setNotice(null);
-    setDraft({ revision, clip_id, patch });
-    const at = primary.findIndex((c) => c.id === clip_id);
+    setDraft({ revision, command });
     edit.mutate(
-      { commands: [{ op: 'edit_clip', clip_id, patch }], label, base: undefined },
+      { commands: [command], label, base: undefined },
       {
-        onSuccess: () => {
-          // A new speed changes how long the clip is, so the playhead goes back to its start.
-          if ('speed' in patch) {
-            setPlaying(false);
-            setFrame(starts[at] ?? 0);
-          }
-        },
+        onSuccess: after,
         onError: (e) => {
           setDraft(null);
           setNotice(e.message || 'Couldn’t save that change.');
@@ -145,16 +155,68 @@ export default function Timeline() {
     );
   };
 
+  const keep = (clip_id: string, patch: ClipEdit, label: string) => {
+    const at = primary.findIndex((c) => c.id === clip_id);
+    settleOn({ op: 'edit_clip', clip_id, patch }, label, () => {
+      // A new speed changes how long the clip is, so the playhead goes back to its start.
+      if ('speed' in patch) {
+        setPlaying(false);
+        setFrame(starts[at] ?? 0);
+      }
+      // Seen from a little before it.
+      if (patch.transition) {
+        const cut = starts[at] ?? 0;
+        setFrame(Math.max(0, cut - toFrames(1, rate)));
+        setGlance({ until: cut + toFrames(patch.transition.seconds + 0.7, rate), back: cut });
+        setPlaying(true);
+      }
+    });
+  };
+
   /** A copy of the clip, straight after it. */
   const duplicate = () => {
     if (!clip) return;
-    const copy = { ...clip, id: Crypto.randomUUID() };
+    const copy = { ...clip, id: Crypto.randomUUID(), transition: undefined };
     run([{ op: 'insert_clip', clip: copy, index: index + 1 }], 'Duplicate clip', () => setFrame(starts[index + 1] ?? total));
   };
 
-  const open = (which: Panel) => {
+  const open = (which: Open) => {
     setDraft(null);
+    setPlaying(false);
     setPanel(which);
+  };
+  const close = () => {
+    setDraft(null);
+    setPanel(null);
+  };
+
+  /** Opens a title's tools with the playhead on it. */
+  const openTitle = (title: FilmTitle) => {
+    if (frame < title.start || frame >= title.start + title.frames) setFrame(Math.min(title.start, Math.max(0, total - 1)));
+    open({ title });
+  };
+  const addTitle = () => {
+    const start = Math.min(frame, Math.max(0, total - toFrames(TITLE_SECONDS.min, rate)));
+    open({ title: newTitle(Crypto.randomUUID(), start, toFrames(TITLE_SECONDS.usual, rate)) });
+  };
+
+  const chooseSong = async () => {
+    setNotice(null);
+    setPlaying(false);
+    setBringing(true);
+    try {
+      if (await bringSong(id)) open('music');
+    } catch (e) {
+      setNotice(e instanceof Error && e.message ? e.message : 'That song couldn’t be opened. Try another one.');
+    } finally {
+      setBringing(false);
+    }
+  };
+
+  const goBack = (way: 'undo' | 'redo') => {
+    // The open tools may be for something that this takes away.
+    if (typeof panel === 'object' || panel === 'music') close();
+    step.mutate(way);
   };
 
   /** Adds a video from the gallery after the current clip, then goes on to replace someone in it if that's what it is for. */
@@ -199,6 +261,13 @@ export default function Timeline() {
   const [w = 16, h = 9] = seq.canvas.aspect_ratio.split(':').map(Number);
   // An open tool needs the picture above it, so what isn't about the tool waits, and on a short screen so do the clips.
   const working = Boolean(clip && panel);
+  const editing = panel && typeof panel === 'object' && 'title' in panel ? panel.title : null;
+  // As it is on the preview, with what is being tried.
+  const title = editing && (shown?.titles?.find((t) => t.id === editing.id) ?? editing);
+  const music = shown?.music;
+  // The one the tools were opened on, wherever the playhead has gone since.
+  const into = panel && typeof panel === 'object' && 'into' in panel ? shown?.primary.findIndex((c) => c.id === panel.into) : undefined;
+  const joined = into === undefined ? undefined : shown?.primary[into];
   const cramped = working && height < SHORT_SCREEN;
   const trouble = notice ?? (failed && !working ? failed.item.error || failed.item.place_error || 'A shot could not be made.' : null);
 
@@ -228,12 +297,28 @@ export default function Timeline() {
             sequence={shown ?? seq}
             frame={frame}
             playing={playing}
-            onFrame={setFrame}
-            onEnded={() => setPlaying(false)}
+            onFrame={(f) => {
+              const done = glance && playing && f >= glance.until;
+              if (done) {
+                setPlaying(false);
+                setGlance(null);
+              }
+              setFrame(done ? glance.back : f);
+            }}
+            onEnded={() => {
+              setPlaying(false);
+              setGlance(null);
+            }}
             adjusting={panel === 'size'}
             onFraming={(clip_id, framing) => {
               open('size');
               keep(clip_id, { framing }, 'Adjust picture');
+            }}
+            editing={editing?.id}
+            onTitle={(t) => settleOn({ op: 'put_title', title: t }, 'Move title')}
+            onOpenTitle={(which) => {
+              const found = seq.titles?.find((t) => t.id === which);
+              if (found) openTitle(found);
             }}
           />
         </View>
@@ -264,12 +349,13 @@ export default function Timeline() {
             variant="accent"
             onPress={() => {
               if (!playing && frame >= total) setFrame(0);
+              setGlance(null);
               setPlaying(!playing);
             }}
           />
           <View style={[styles.side, styles.sideEnd]}>
-            <IconButton icon={Undo2} label="Undo" variant="ink" disabled={!sequence.data?.can_undo || step.isPending} onPress={() => step.mutate('undo')} />
-            <IconButton icon={Redo2} label="Redo" variant="ink" disabled={!sequence.data?.can_redo || step.isPending} onPress={() => step.mutate('redo')} />
+            <IconButton icon={Undo2} label="Undo" variant="ink" disabled={!sequence.data?.can_undo || step.isPending} onPress={() => goBack('undo')} />
+            <IconButton icon={Redo2} label="Redo" variant="ink" disabled={!sequence.data?.can_redo || step.isPending} onPress={() => goBack('redo')} />
           </View>
         </View>
       ) : null}
@@ -293,6 +379,17 @@ export default function Timeline() {
           }}
           onExtend={(mode) => go('generate', { mode, clip: (mode === 'before' ? primary[0] : primary.at(-1))?.id ?? '' })}
           onJob={(job) => (job.state === 'failed' ? setNotice(job.item.error || job.item.place_error || 'This shot could not be made.') : null)}
+          titles={shown?.titles ?? []}
+          music={music}
+          onTitle={(which) => {
+            const found = seq.titles?.find((t) => t.id === which);
+            if (found) openTitle(found);
+          }}
+          onMusic={() => open('music')}
+          onTransition={(clip_id) => {
+            setFrame(starts[primary.findIndex((c) => c.id === clip_id)] ?? 0);
+            open({ into: clip_id });
+          }}
         />
       ) : (
         <View style={styles.start}>
@@ -334,26 +431,60 @@ export default function Timeline() {
       ) : null}
 
       <View style={[styles.tools, { paddingBottom: insets.bottom + space.md }]}>
-        {!clip ? null : panel ? (
+        {!clip ? null : title ? (
+          <TitlePanel
+            key={title.id}
+            title={title}
+            rate={rate}
+            total={total}
+            onTry={(t) => setDraft({ revision, command: { op: 'put_title', title: t } })}
+            onKeep={(t, label) => (t.text.trim() ? settleOn({ op: 'put_title', title: t }, label) : setPanel({ title: t }))}
+            onDelete={() => {
+              close();
+              if (seq.titles?.some((t) => t.id === title.id)) run([{ op: 'remove_title', title_id: title.id }], 'Delete title');
+            }}
+            onClose={close}
+          />
+        ) : panel === 'music' && music ? (
+          <MusicPanel
+            music={music}
+            onTry={(m) => setDraft({ revision, command: { op: 'set_music', music: m } })}
+            onKeep={(m, label) => settleOn({ op: 'set_music', music: m }, label)}
+            onSwap={() => void chooseSong()}
+            onDelete={() => {
+              close();
+              run([{ op: 'set_music', music: null }], 'Take music off');
+            }}
+            onClose={close}
+          />
+        ) : joined ? (
+          <TransitionPanel
+            clip={joined}
+            first={into === 0}
+            many={primary.length > 2}
+            onTry={(transition) => setDraft({ revision, command: { op: 'edit_clip', clip_id: joined.id, patch: { transition } } })}
+            onKeep={(transition, label) => keep(joined.id, { transition }, label)}
+            onKeepAll={(transition, label) => run(primary.slice(1).map((c) => ({ op: 'edit_clip', clip_id: c.id, patch: { transition } })), label)}
+            onClose={close}
+          />
+        ) : panel && typeof panel === 'string' && panel !== 'music' ? (
           <EditPanel
             panel={panel}
             clip={shown?.primary[index] ?? clip}
             rate={rate}
             canvas={seq.canvas}
             many={primary.length > 1}
-            onTry={(patch) => setDraft({ revision, clip_id: clip.id, patch })}
+            onTry={(patch) => setDraft({ revision, command: { op: 'edit_clip', clip_id: clip.id, patch } })}
             onKeep={(patch, label) => keep(clip.id, patch, label)}
             onKeepAll={(patch, label) => run(primary.map((c) => ({ op: 'edit_clip', clip_id: c.id, patch })), label, () => setFrame(0))}
             onCanvas={(canvas) => run([{ op: 'set_canvas', resolution: seq.canvas.resolution, ...canvas }], 'Change film shape')}
-            onClose={() => {
-              setDraft(null);
-              setPanel(null);
-            }}
+            onClose={close}
           />
         ) : (
           <>
             <View style={styles.tabs} accessibilityRole="tablist">
               <Tab label="Edit" on={tools === 'edit'} onPress={() => setTools('edit')} />
+              <Tab label="Add" on={tools === 'add'} onPress={() => setTools('add')} />
               <Tab label="New shots" on={tools === 'make'} onPress={() => setTools('make')} />
             </View>
             {tools === 'edit' ? (
@@ -370,12 +501,18 @@ export default function Timeline() {
                 <ToolButton icon={Ratio} label="Film shape" onPress={() => open('shape')} />
                 <ToolButton icon={Trash2} label="Delete" tone="danger" onPress={() => run([{ op: 'remove_clip', clip_id: clip.id }], 'Delete clip', () => setFrame(starts[index]!))} />
               </ScrollView>
+            ) : tools === 'add' ? (
+              <ScrollView key="add" horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.toolRow}>
+                <ToolButton icon={Type} label="Title" hint="Writes over the film from here on" onPress={addTitle} />
+                <ToolButton icon={Note} label="Music" hint="Plays a song from your phone under the film" disabled={bringing} onPress={() => (seq.music ? open('music') : void chooseSong())} />
+                <ToolButton icon={Blend} label="Transition" hint={index === 0 ? 'How the film opens' : 'How the clip before turns into this one'} onPress={() => open({ into: clip.id })} />
+                <ToolButton icon={Film} label="My video" hint="Adds a video from your gallery after this clip" disabled={bringing} onPress={() => void bring()} />
+              </ScrollView>
             ) : (
               <ScrollView key="make" horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.toolRow}>
                 <ToolButton icon={RotateCcw} label="Try again" tone="accent" onPress={() => go('generate', { mode: 'again', clip: clip.id })} />
                 <ToolButton icon={ListEnd} label="Next shot" onPress={() => go('generate', { mode: 'after', clip: clip.id })} />
                 <ToolButton icon={UserRoundPen} label="Replace" hint="Puts someone else in this clip" onPress={() => go('swap', { clip: clip.id })} />
-                <ToolButton icon={Film} label="My video" hint="Adds a video from your gallery after this clip" disabled={bringing} onPress={() => void bring()} />
                 {takes > 1 ? (
                   <ToolButton icon={Layers} label={`Take ${clip.active + 1} of ${takes}`} onPress={() => run([{ op: 'set_take', clip_id: clip.id, active: (clip.active + 1) % takes }], 'Switch take', () => setFrame(starts[index]!))} />
                 ) : null}

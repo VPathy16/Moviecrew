@@ -26,28 +26,31 @@ struct Placement {
   }
 }
 
-/// One clip's stretch of a film in which some clip is recoloured.
-final class RecolourInstruction: NSObject, AVVideoCompositionInstructionProtocol {
+/// One clip's stretch of a film that needs more than AVFoundation's own compositor, which can only place a picture.
+final class FilmInstruction: NSObject, AVVideoCompositionInstructionProtocol {
   let timeRange: CMTimeRange
   let enablePostProcessing = false
-  let containsTweening = false
+  let containsTweening: Bool
   let requiredSourceTrackIDs: [NSValue]?
   let passthroughTrackID = kCMPersistentTrackID_Invalid
   let track: CMPersistentTrackID
   let place: CGAffineTransform
   let colour: [Double]?
+  let layers: [ReadyLayer]
 
-  init(timeRange: CMTimeRange, track: CMPersistentTrackID, place: CGAffineTransform, colour: [Double]?) {
+  init(timeRange: CMTimeRange, track: CMPersistentTrackID, place: CGAffineTransform, colour: [Double]?, layers: [ReadyLayer]) {
     self.timeRange = timeRange
     self.track = track
     self.place = place
     self.colour = colour
+    self.layers = layers
+    containsTweening = !layers.isEmpty
     requiredSourceTrackIDs = [NSNumber(value: track)]
   }
 }
 
-/// Places and recolours each frame. AVFoundation's own compositor can place a picture but not recolour it.
-final class Recolourer: NSObject, AVVideoCompositing {
+/// Places and recolours each frame, then draws what lies over the film.
+final class FilmCompositor: NSObject, AVVideoCompositing {
   let sourcePixelBufferAttributes: [String: Any]? = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA]
   let requiredPixelBufferAttributesForRenderContext: [String: Any] = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA]
 
@@ -57,7 +60,7 @@ final class Recolourer: NSObject, AVVideoCompositing {
   func renderContextChanged(_ newRenderContext: AVVideoCompositionRenderContext) {}
 
   func startRequest(_ request: AVAsynchronousVideoCompositionRequest) {
-    guard let step = request.videoCompositionInstruction as? RecolourInstruction,
+    guard let step = request.videoCompositionInstruction as? FilmInstruction,
           let source = request.sourceFrame(byTrackID: step.track),
           let target = request.renderContext.newPixelBuffer() else {
       request.finish(with: ExportError("Couldn't draw a frame."))
@@ -65,22 +68,10 @@ final class Recolourer: NSObject, AVVideoCompositing {
     }
     let frame = CGRect(origin: .zero, size: request.renderContext.size)
     let picture = CIImage(cvPixelBuffer: source, options: [.colorSpace: NSNull()])
-    // Core Image counts up from the bottom, so the picture and the frame are both turned over around the placement.
-    let place = CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: picture.extent.height)
-      .concatenating(step.place)
-      .concatenating(CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: frame.height))
-    var image = picture.transformed(by: place)
-    if let m = step.colour, m.count == 12 {
-      func row(_ i: Int) -> CIVector { CIVector(x: m[i], y: m[i + 1], z: m[i + 2], w: 0) }
-      image = image.applyingFilter("CIColorMatrix", parameters: [
-        "inputRVector": row(0),
-        "inputGVector": row(4),
-        "inputBVector": row(8),
-        "inputBiasVector": CIVector(x: m[3], y: m[7], z: m[11], w: 0)
-      ])
-    }
-    let black = CIImage(color: CIColor(red: 0, green: 0, blue: 0)).cropped(to: frame)
-    context.render(image.composited(over: black), to: target, bounds: frame, colorSpace: nil)
+    let film = picture.placed(step.place, in: frame).recoloured(step.colour).composited(over: .black(frame))
+    let seconds = request.compositionTime.seconds
+    let image = step.layers.reduce(film) { $1.draw(over: $0, at: seconds) }
+    context.render(image, to: target, bounds: frame, colorSpace: nil)
     request.finish(withComposedVideoFrame: target)
   }
 }

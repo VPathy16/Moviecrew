@@ -4,12 +4,15 @@ import * as Sharing from 'expo-sharing';
 import { create } from 'zustand';
 
 import type { SequenceState } from '@/api/schema';
-import { exportName, exportPlan, type Quality } from '@/lib/exportPlan';
+import { exportName, exportPlan, type ExportPlan, type Quality } from '@/lib/exportPlan';
+import { TITLE_FRAME, type Key } from '@/lib/layers';
+import { heldAt } from '@/lib/timeline';
 
 import * as FilmVideo from '../../modules/film-video';
 import { notify, serial } from './films';
-import { mediaUri } from './media';
+import { heldFrame, mediaUri } from './media';
 import { readDoc, writeDoc } from './store';
+import { titlePicture } from './titles';
 
 /**
  * Finished films. An export renders on the phone and keeps going if its
@@ -45,12 +48,35 @@ function clearLeftovers() {
   for (const entry of folder.list()) if (entry instanceof File && entry.name.includes('.part')) entry.delete();
 }
 
+/** Makes the pictures that go over the film: titles, and the last frames that transitions hold on. */
+async function drawLayers({ layers, width, height }: ExportPlan, { sequence }: SequenceState): Promise<FilmVideo.ExportLayer[]> {
+  const { rate, canvas, primary } = sequence;
+  const timed = (keys: readonly Key[]) => keys.map((k) => [(k.at * rate.den) / rate.num, k.opacity, k.x, k.scale, k.cut]);
+  const made: FilmVideo.ExportLayer[] = [];
+  // One after another: each still opens a video.
+  for (const layer of layers) {
+    const keys = timed(layer.keys);
+    if (layer.kind === 'colour') made.push({ keys, colour: layer.colour });
+    else if (layer.kind === 'still') {
+      const { mediaId, seconds } = heldAt(primary[layer.from]!, rate);
+      made.push({ keys, uri: await heldFrame(mediaId, seconds), clip: layer.from });
+    } else {
+      const { title } = layer;
+      const picture = await titlePicture(title, canvas.aspect_ratio);
+      const by = (Math.min(width, height) / TITLE_FRAME) * title.scale;
+      made.push({ keys, uri: picture.uri, width: picture.width * by, height: picture.height * by, x: title.x, y: title.y, angle: title.angle });
+    }
+  }
+  return made;
+}
+
 export async function startExport(film: string, title: string, state: SequenceState, choice: { resolution: string; quality: Quality }) {
   if (useExportState.getState().running) return;
   useExportState.setState({ running: { film, fraction: 0 }, failed: null });
   try {
     const plan = exportPlan(state.sequence, state.media ?? {}, choice);
     if (!plan.clips.length) throw new Error('Add a clip to the timeline first.');
+    if (plan.music && !new File(mediaUri(plan.music.mediaId)).exists) throw new Error('The song is missing from this phone. Take it off or add it again.');
     if (plan.clips.some((c) => !new File(mediaUri(c.mediaId)).exists)) throw new Error('A clip’s video is missing from this phone.');
     if (!folder.exists) folder.create({ intermediates: true, idempotent: true });
     clearLeftovers();
@@ -62,6 +88,8 @@ export async function startExport(film: string, title: string, state: SequenceSt
     await FilmVideo.exportFilm(
       {
         clips: plan.clips.map(({ mediaId, ...clip }) => ({ ...clip, uri: mediaUri(mediaId) })),
+        layers: await drawLayers(plan, state),
+        music: plan.music && { ...plan.music, uri: mediaUri(plan.music.mediaId) },
         output: file.uri,
         width: plan.width,
         height: plan.height,

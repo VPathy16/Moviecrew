@@ -1,6 +1,7 @@
 import type { Sequence } from '../api/schema.ts';
 
 import { colourMatrix, colourOf, framingOf, speedOf, volumeOf, type ColourMatrix, type Framing } from './edits.ts';
+import { covers, musicLength, titleKeys, MUSIC_FADE, type Key, type Title } from './layers.ts';
 import { activeTake, clipStarts, toSeconds } from './timeline.ts';
 
 /** What an export will make, worked out from the timeline. Pure, so it is tested in node (exportPlan.test.ts). */
@@ -21,6 +22,9 @@ export function exportSize(aspectRatio: string, resolution: string) {
   return w >= h ? { width: even((short * w) / h), height: even(short) } : { width: even(short), height: even((short * h) / w) };
 }
 
+/** A picture over the film: a flat colour, the last frame of a clip placed as that clip is, or a title. */
+export type PlannedLayer = { keys: Key[] } & ({ kind: 'colour'; colour: string } | { kind: 'still'; from: number } | { kind: 'title'; title: Title });
+
 export type ExportPlan = {
   /** Seconds inside each video. A null end plays to the end of the file. */
   clips: (Omit<Framing, 'fit'> & {
@@ -33,6 +37,10 @@ export type ExportPlan = {
     cover: boolean;
     colour: ColourMatrix | null;
   })[];
+  /** The first is drawn first. */
+  layers: PlannedLayer[];
+  /** In seconds. `length` is how much of the song is heard and `fade` how long it takes to come and go. */
+  music: { mediaId: string; start: number; length: number; volume: number; fade: number } | null;
   width: number;
   height: number;
   videoBitrate: number;
@@ -48,7 +56,10 @@ export function exportPlan(
 ): ExportPlan {
   const { width, height } = exportSize(sequence.canvas.aspect_ratio, choice.resolution);
   const videoBitrate = Math.round(width * height * FPS * BITS_PER_PIXEL[choice.quality]);
-  const seconds = toSeconds(clipStarts(sequence.primary).total, sequence.rate);
+  const { total } = clipStarts(sequence.primary);
+  const seconds = toSeconds(total, sequence.rate);
+  const { music } = sequence;
+  const heard = music ? musicLength(music, seconds) : 0;
   return {
     clips: sequence.primary.map((clip) => {
       const take = activeTake(clip);
@@ -68,6 +79,14 @@ export function exportPlan(
         colour: colourMatrix(colourOf(clip)),
       };
     }),
+    layers: [
+      ...covers(sequence.primary),
+      ...(sequence.titles ?? []).map((title): PlannedLayer => ({ kind: 'title', title, keys: titleKeys(title, total) })).filter((l) => l.keys.length),
+    ],
+    music:
+      music && music.volume > 0 && heard > 0
+        ? { mediaId: music.media_id, start: music.start, length: heard, volume: music.volume, fade: music.fade ? Math.min(MUSIC_FADE, heard / 2) : 0 }
+        : null,
     width,
     height,
     videoBitrate,

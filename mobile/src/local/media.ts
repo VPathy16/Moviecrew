@@ -21,8 +21,11 @@ const ensure = (dir: Directory) => {
   if (!dir.exists) dir.create({ intermediates: true, idempotent: true });
 };
 
+/** Songs keep the ending of the file they came from, because iOS goes by it; every video is an MP4. */
+const nameOf = (mediaId: string) => (mediaId.includes('.') ? mediaId : `${mediaId}.mp4`);
+
 export function mediaUri(mediaId: string) {
-  return new File(videos, `${mediaId}.mp4`).uri;
+  return new File(videos, nameOf(mediaId)).uri;
 }
 
 export async function downloadVideo(mediaId: string, url: string, headers?: Record<string, string>) {
@@ -31,10 +34,10 @@ export async function downloadVideo(mediaId: string, url: string, headers?: Reco
   return file.uri;
 }
 
-/** Keep a video from the camera or gallery. */
-export async function importVideo(mediaId: string, uri: string) {
+/** Keep a video from the camera or gallery, or a song from the phone's files. */
+export async function importMedia(mediaId: string, uri: string) {
   ensure(videos);
-  const file = new File(videos, `${mediaId}.mp4`);
+  const file = new File(videos, nameOf(mediaId));
   await new File(uri).copy(file);
   return file.uri;
 }
@@ -98,7 +101,7 @@ export function removePoster(id: string) {
 }
 
 export function removeMedia(mediaId: string) {
-  const file = new File(videos, `${mediaId}.mp4`);
+  const file = new File(videos, nameOf(mediaId));
   if (file.exists) file.delete();
 }
 
@@ -134,11 +137,16 @@ export function filmstripTile(mediaId: string, second: number) {
   return tile;
 }
 
-async function makeTile(mediaId: string, second: number, name: string) {
+const makeTile = (mediaId: string, second: number, name: string) => keepFrame(name, () => grabFrame(mediaUri(mediaId), second + 0.5, 0.6, 240));
+
+/** The frame of a video at `seconds`, whole and sharp, for a transition to hold on. */
+export const heldFrame = (mediaId: string, seconds: number) => keepFrame(`${mediaId}-held-${Math.round(seconds * 1000)}.jpg`, () => grabFrame(mediaUri(mediaId), seconds, 0.95));
+
+async function keepFrame(name: string, make: () => Promise<string>) {
   ensure(frames);
   const cached = new File(frames, name);
   if (cached.exists) return cached.uri;
-  const still = new File(await grabFrame(mediaUri(mediaId), second + 0.5, 0.6, 240));
+  const still = new File(await make());
   await still.move(cached, { overwrite: true });
   return cached.uri;
 }

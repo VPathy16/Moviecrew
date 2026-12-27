@@ -1,6 +1,8 @@
 import type { Clip, Sequence } from '../api/schema.ts';
 
-import { SPEED } from './edits.ts';
+import { SPEED, VOLUME_MAX } from './edits.ts';
+import { TRANSITION_SECONDS, type Music, type Title } from './layers.ts';
+import { clipFrames, clipStarts, locate } from './timeline.ts';
 
 /**
  * Timeline edits, run on the phone. The same commands and rules as the
@@ -29,9 +31,13 @@ export type Command =
   | { op: 'set_take'; clip_id: string; active: number }
   /** Changes how a clip looks, sounds or runs. An undefined value goes back to the clip as filmed. */
   | { op: 'edit_clip'; clip_id: string; patch: ClipEdit }
+  /** Adds a title, or changes the one with its id. */
+  | { op: 'put_title'; title: Title }
+  | { op: 'remove_title'; title_id: string }
+  | { op: 'set_music'; music: Music | null }
   | { op: 'set_canvas'; aspect_ratio: string; fit: string; resolution: string };
 
-export type ClipEdit = Partial<Pick<Clip, 'framing' | 'colour' | 'speed' | 'mute' | 'gain_db'>>;
+export type ClipEdit = Partial<Pick<Clip, 'framing' | 'colour' | 'speed' | 'mute' | 'gain_db' | 'transition'>>;
 
 type Take = Clip['takes'][number];
 
@@ -72,11 +78,34 @@ function checkClip(clip: Clip, media: MediaFrames) {
   }
   const speed = clip.speed ?? 1;
   if (!(speed >= SPEED.min && speed <= SPEED.max)) throw new EditError(`A clip can run from ${SPEED.min} to ${SPEED.max} times its speed.`);
+  const { transition } = clip;
+  if (transition && !(transition.seconds >= TRANSITION_SECONDS.min && transition.seconds <= TRANSITION_SECONDS.max)) throw new EditError('That transition is too short or too long.');
   if (clip.active < 0 || clip.active >= clip.takes.length) throw new EditError('That take does not exist.');
 }
 
+/** Titles stay on the moment they were put on when the clips under them move, change length or go. */
+function follow(before: Sequence, after: Sequence): Sequence {
+  if (!before.titles?.length) return after;
+  const { starts, total } = clipStarts(after.primary);
+  const titles = before.titles.map((title) => {
+    const under = locate(before.primary, title.start);
+    if (!under) return title;
+    const at = after.primary.findIndex((c) => c.id === under.clip.id);
+    if (at < 0) return { ...title, start: Math.max(0, Math.min(title.start - under.offset, total - 1)) };
+    return { ...title, start: starts[at]! + Math.min(under.offset, clipFrames(after.primary[at]!) - 1) };
+  });
+  return { ...after, titles };
+}
+
 export function apply(seq: Sequence, command: Command, media: MediaFrames = {}): Sequence {
+  const next = change(seq, command, media);
+  // Splitting moves nothing, and the later half has a new id.
+  return next.primary === seq.primary || command.op === 'split_clip' ? next : follow(seq, next);
+}
+
+function change(seq: Sequence, command: Command, media: MediaFrames): Sequence {
   const primary = [...seq.primary];
+  const titles = seq.titles ?? [];
   switch (command.op) {
     case 'insert_clip': {
       if (primary.some((c) => c.id === command.clip.id)) throw new EditError('That clip is already on the timeline.');
@@ -113,7 +142,7 @@ export function apply(seq: Sequence, command: Command, media: MediaFrames = {}):
       // Takes that don't reach the cut can't be in both halves.
       const takes = clip.takes.filter((t) => t.source_in < command.at && command.at < t.source_out);
       const half = (id: string, cut: (t: Take) => Take) => ({ ...clip, id, active: takes.indexOf(now), takes: takes.map(cut) });
-      const halves = [half(clip.id, (t) => ({ ...t, source_out: command.at })), half(command.new_id, (t) => ({ ...t, source_in: command.at }))];
+      const halves = [half(clip.id, (t) => ({ ...t, source_out: command.at })), { ...half(command.new_id, (t) => ({ ...t, source_in: command.at })), transition: undefined }];
       halves.forEach((c) => checkClip(c, media));
       primary.splice(index, 1, ...halves);
       return { ...seq, primary };
@@ -144,6 +173,21 @@ export function apply(seq: Sequence, command: Command, media: MediaFrames = {}):
       checkClip(next, media);
       primary[index] = next;
       return { ...seq, primary };
+    }
+    case 'put_title': {
+      const { title } = command;
+      if (!title.text.trim()) throw new EditError('Write something first.');
+      if (!Number.isInteger(title.start) || !Number.isInteger(title.frames) || title.start < 0 || title.frames < 1) throw new EditError('A title needs whole frames.');
+      const there = titles.some((t) => t.id === title.id);
+      return { ...seq, titles: there ? titles.map((t) => (t.id === title.id ? title : t)) : [...titles, title] };
+    }
+    case 'remove_title':
+      return { ...seq, titles: titles.filter((t) => t.id !== command.title_id) };
+    case 'set_music': {
+      const { music } = command;
+      if (music && !(music.start >= 0 && music.start < music.seconds)) throw new EditError('That is past the end of the song.');
+      if (music && !(music.volume >= 0 && music.volume <= VOLUME_MAX)) throw new EditError('Music can’t be that loud.');
+      return { ...seq, music: music ?? undefined };
     }
     case 'set_canvas': {
       if (!(RATIOS as readonly string[]).includes(command.aspect_ratio)) throw new EditError(`${command.aspect_ratio} is not a supported shape.`);

@@ -6,7 +6,7 @@ import { canvasResolution, newClip, placementCommands } from '@/lib/sequence';
 import { toFrames } from '@/lib/timeline';
 
 import { commit, getTimeline } from './films';
-import { grabFrame, importVideo, probeDuration, removeMedia } from './media';
+import { grabFrame, importMedia, probeDuration, removeMedia } from './media';
 import { pick, type From } from './pick';
 
 /** Videos the person already has, brought in from the camera or gallery. */
@@ -31,7 +31,7 @@ export async function bringVideo(film: string, from: From, after?: string) {
   if (!asset) return null;
   const media_id = `${OWN}${Crypto.randomUUID()}`;
   try {
-    const { seconds, width, height } = await measure(await importVideo(media_id, asset.uri));
+    const { seconds, width, height } = await measure(await importMedia(media_id, asset.uri));
     const { sequence } = await getTimeline(film);
     const frames = Math.max(1, toFrames(seconds, sequence.rate));
     const clip = newClip(`clip-${media_id}`, media_id, 0, frames);

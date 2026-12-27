@@ -2,16 +2,21 @@ import { useEventListener } from 'expo';
 import { useVideoPlayer, VideoView, type VideoPlayer } from 'expo-video';
 import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
+import { Easing, useSharedValue, withTiming } from 'react-native-reanimated';
 
 import type { Sequence } from '@/api/schema';
 import { color } from '@/design/tokens';
 import { colourFilters, colourOf, framingOf, speedOf, volumeOf, type Framing } from '@/lib/edits';
+import { covers, type Title } from '@/lib/layers';
 import { activeTake, clipStarts, locate, offsetAt, toFrames, toSeconds } from '@/lib/timeline';
 import { mediaUri } from '@/local/media';
 import { useShape } from '@/local/useShape';
 
 import { Text } from '../Text';
+import { CoverLayer } from './CoverLayer';
 import { Picture } from './Picture';
+import { TitleLayer } from './TitleLayer';
+import { useMusic } from './useMusic';
 
 type Props = {
   sequence: Sequence;
@@ -24,7 +29,17 @@ type Props = {
   onFraming?: (clipId: string, framing: Framing) => void;
   /** One finger moves the picture too; otherwise it takes two, so a stray touch changes nothing. */
   adjusting?: boolean;
+  /** The title whose tools are open. */
+  editing?: string | null;
+  onTitle?: (title: Title) => void;
+  onOpenTitle?: (id: string) => void;
 };
+
+/** How often the player says where it is, and how far ahead of that a transition may run, in seconds. */
+const TICK = 1 / 15;
+const AHEAD = TICK * 1.5;
+/** How long before a transition its pictures are made ready. */
+const READY = 3;
 
 /** The player is an imperative native object; seeking is a command to it, not React state. */
 function seek(player: VideoPlayer, seconds: number) {
@@ -44,9 +59,9 @@ function dress(player: VideoPlayer, speed: number, volume: number) {
  * playing, time updates move the playhead and the next clip is loaded when
  * one runs past its out point.
  */
-export function Preview({ sequence, frame, playing, onFrame, onEnded, onFraming, adjusting = false }: Props) {
+export function Preview({ sequence, frame, playing, onFrame, onEnded, onFraming, adjusting = false, editing = null, onTitle, onOpenTitle }: Props) {
   const player = useVideoPlayer(null, (p) => {
-    p.timeUpdateEventInterval = 1 / 15;
+    p.timeUpdateEventInterval = TICK;
     p.loop = false;
   });
   const [box, setBox] = useState({ width: 0, height: 0 });
@@ -54,6 +69,19 @@ export function Preview({ sequence, frame, playing, onFrame, onEnded, onFraming,
   const reported = useRef(frame);
   const { rate, primary } = sequence;
   const { starts, total } = clipStarts(primary);
+
+  // The player speaks up too seldom for a smooth transition, so what lies over the film runs on a clock of its own between times.
+  const clock = useSharedValue(frame);
+  const perSecond = rate.num / rate.den;
+  useEffect(() => {
+    clock.set(frame);
+    if (playing) clock.set(withTiming(frame + AHEAD * perSecond, { duration: AHEAD * 1000, easing: Easing.linear }));
+  }, [clock, frame, perSecond, playing]);
+
+  const playMusic = useMusic(sequence.music, playing, toSeconds(total, rate));
+  useEffect(() => {
+    if (playing) playMusic(toSeconds(frame, rate));
+  }, [frame, playMusic, playing, rate]);
 
   const shown = locate(primary, Math.min(frame, Math.max(0, total - 1)))?.clip;
   const shape = useShape(shown ? activeTake(shown).media_id : null);
@@ -143,6 +171,7 @@ export function Preview({ sequence, frame, playing, onFrame, onEnded, onFraming,
   // The largest canvas-shaped box that fits the space the screen gives us.
   const fit = box.width && box.height ? Math.min(box.width, box.height * (w / h)) : 0;
   const stage = { width: fit, height: fit * (h / w) };
+  const near = covers(primary).filter(({ keys }) => frame >= keys[0]!.at - READY * perSecond && frame < keys.at(-1)!.at);
   return (
     <View style={styles.area} onLayout={(e) => setBox(e.nativeEvent.layout)}>
       <View style={[styles.frame, stage]}>
@@ -166,6 +195,24 @@ export function Preview({ sequence, frame, playing, onFrame, onEnded, onFraming,
             </Text>
           </View>
         )}
+        {near.map((cover) => (
+          <CoverLayer key={cover.id} cover={cover} sequence={sequence} stage={stage} clock={clock} />
+        ))}
+        {(sequence.titles ?? [])
+          .filter((t) => t.id === editing || (frame >= t.start - READY * perSecond && frame < t.start + t.frames))
+          .map((t) => (
+            <TitleLayer
+              key={t.id}
+              title={t}
+              total={total}
+              aspectRatio={sequence.canvas.aspect_ratio}
+              stage={stage}
+              clock={clock}
+              editing={t.id === editing}
+              onChange={onTitle}
+              onOpen={onOpenTitle ? () => onOpenTitle(t.id) : undefined}
+            />
+          ))}
       </View>
     </View>
   );

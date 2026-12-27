@@ -62,13 +62,35 @@ export function fittedSize(picture: Size, frame: Size, framing: Pick<Framing, 'f
   return { width: picture.width * by, height: picture.height * by };
 }
 
+/** The untouched picture's box in the frame, and what moves it to its place: a view's style, for the preview. */
+export function placedStyle(picture: Size, frame: Size, framing: Framing, filmFit: string) {
+  'worklet';
+  const size = fittedSize(picture, frame, framing, filmFit);
+  return {
+    width: size.width,
+    height: size.height,
+    left: (frame.width - size.width) / 2,
+    top: (frame.height - size.height) / 2,
+    transform: [
+      { translateX: framing.x * frame.width },
+      { translateY: framing.y * frame.height },
+      { rotate: `${framing.turns * 90 + framing.angle}deg` },
+      { scaleX: framing.flip ? -framing.scale : framing.scale },
+      { scaleY: framing.scale },
+    ],
+  };
+}
+
 const within = (n: number, low: number, high: number) => {
   'worklet';
   return Math.min(high, Math.max(low, n));
 };
 
+/** What fingers can move, size and turn: a clip's picture or a title. */
+export type Placed = Pick<Framing, 'x' | 'y' | 'scale' | 'angle'>;
+
 /** Settles what fingers left: sizes and places in range, and near enough to straight or centred made exact. */
-export function settle(f: Framing): Framing {
+export function settle<T extends Placed>(f: T): T {
   'worklet';
   // An angle past half a turn is the same picture the other way round.
   const angle = f.angle - 360 * Math.round(f.angle / 360);

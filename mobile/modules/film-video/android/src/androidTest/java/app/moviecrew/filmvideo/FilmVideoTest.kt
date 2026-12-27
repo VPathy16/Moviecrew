@@ -195,6 +195,114 @@ class FilmVideoTest {
     }
   }
 
+  private val shown = Pose(opacity = 1f, x = 0f, scale = 1f, cut = 0f)
+  private fun assertNear(message: String, wanted: Int, got: Int, slack: Float = 14f) {
+    for (channel in listOf(Color::red, Color::green, Color::blue)) assertEquals(message, channel(wanted).toFloat(), channel(got).toFloat(), slack)
+  }
+
+  private fun picture(name: String, bitmap: Bitmap) = File(context.cacheDir, name).also { Titles.save(bitmap, it) }
+
+  /** The first clip's last frame is held over the second: whole at the cut, half gone midway and gone when its time is up. */
+  @Test
+  fun carriesOneClipIntoTheNext() {
+    val half = Placement(scale = 0.5f, x = 0.2f)
+    val tint = listOf(0.8f, 0f, 0f, 0.1f, 0f, 0.8f, 0f, 0.1f, 0f, 0f, 0.8f, 0.1f)
+    val green = ExportClip(asset("green-silent.mp4"), 0, 1_000_000, mute = true, placement = half, colour = tint)
+    val red = ExportClip(asset("red-then-blue.mp4"), 0, 1_000_000, mute = true)
+    val held = picture("held.png", FrameGrabber.grab(context, green.uri, 958_333)!!)
+    val wipe = listOf(LayerKey(1.0, shown), LayerKey(1.5, shown.copy(cut = 1f)))
+    val film = export(spec("wipe.mp4", green, red).copy(layers = listOf(Layer.Still(wipe, held, half, tint)))).getOrThrow()
+    fun at(us: Long) = FrameGrabber.grab(context, Uri.fromFile(film), us)!!
+    val before = at(916_667)
+    val cut = at(1_000_000)
+    val middle = at(1_250_000)
+    for ((x, y) in listOf(0.7f to 0.5f, 0.1f to 0.5f, 0.7f to 0.1f)) assertNear("at the cut, $x $y", before.at(x, y), cut.at(x, y))
+    assertMostly(Color.RED, Bitmap.createBitmap(middle, 0, 0, middle.width / 3, middle.height))
+    assertNear("not wiped yet", before.at(0.8f, 0.5f), middle.at(0.8f, 0.5f))
+    assertMostly(Color.RED, at(1_600_000))
+  }
+
+  @Test
+  fun writesTitlesAndDipsToBlack() {
+    val clip = ExportClip(asset("red-then-blue.mp4"), 0, 1_000_000, mute = true)
+    val block = Titles.draw(TitleSpec("I I", null, 100f, 1.1f, Color.BLUE, colourOf("#00FF00"), shadow = false, maxWidth = 900f, detail = 2f))
+    val title = Layer.Picture(listOf(LayerKey(0.0, shown), LayerKey(0.5, shown)), picture("title.png", block), 80f, 40f, 0.25f, -0.25f, 0f)
+    val dip = Layer.Flat(listOf(LayerKey(0.5, shown.copy(opacity = 0f)), LayerKey(0.75, shown), LayerKey(1.0, shown)), Color.BLACK)
+    val film = export(spec("title.mp4", clip).copy(layers = listOf(dip, title))).getOrThrow()
+    val early = FrameGrabber.grab(context, Uri.fromFile(film), 250_000)!!
+    // Its corners are ground: 80 by 40 about (240, 45).
+    for ((x, y) in listOf(206 to 30, 274 to 30, 206 to 60, 274 to 60)) assertTrue("$x $y", Color.green(early.getPixel(x, y)) > 180)
+    for ((x, y) in listOf(190 to 45, 290 to 45, 240 to 80)) assertTrue("$x $y", Color.red(early.getPixel(x, y)) > 150)
+    assertBlack(FrameGrabber.grab(context, Uri.fromFile(film), 875_000)!!.at(0.5f, 0.5f))
+  }
+
+  @Test
+  fun wrapsATitleAndKeepsItsWordsWhole() {
+    val one = Titles.draw(TitleSpec("RAIN", null, 100f, 1.1f, Color.WHITE, null, shadow = true, maxWidth = 900f, detail = 1f))
+    val three = Titles.draw(TitleSpec("RAIN RAIN\nRAIN", null, 100f, 1.1f, Color.WHITE, null, shadow = true, maxWidth = 320f, detail = 1f))
+    assertEquals(one.width.toFloat(), three.width.toFloat(), 2f)
+    assertEquals(one.height + 220f, three.height.toFloat(), 2f)
+    assertEquals(Color.argb(0x80, 1, 2, 3), colourOf("#01020380"))
+  }
+
+  /** A steady tone, as a WAV file. */
+  private fun song(rate: Int, seconds: Int): Uri {
+    val sound = java.nio.ByteBuffer.allocate(44 + rate * seconds * 2).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+    sound.put("RIFF".toByteArray()).putInt(sound.capacity() - 8).put("WAVEfmt ".toByteArray()).putInt(16).putShort(1).putShort(1)
+    sound.putInt(rate).putInt(rate * 2).putShort(2).putShort(16).put("data".toByteArray()).putInt(rate * seconds * 2)
+    for (i in 0 until rate * seconds) sound.putShort((16_000 * kotlin.math.sin(i * 2 * Math.PI * 440 / rate)).toInt().toShort())
+    return Uri.fromFile(File(context.cacheDir, "song.wav").also { it.writeBytes(sound.array()) })
+  }
+
+  /** The loudest sample in each tenth of a second. */
+  private fun peaks(film: File): List<Int> {
+    val extractor = MediaExtractor().apply { setDataSource(film.path) }
+    val track = (0 until extractor.trackCount).first { extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME)!!.startsWith("audio/") }
+    val format = extractor.getTrackFormat(track)
+    extractor.selectTrack(track)
+    val codec = android.media.MediaCodec.createDecoderByType(format.getString(MediaFormat.KEY_MIME)!!).apply { configure(format, null, null, 0); start() }
+    val samples = format.getInteger(MediaFormat.KEY_SAMPLE_RATE) * format.getInteger(MediaFormat.KEY_CHANNEL_COUNT) / 10
+    val heard = mutableListOf<Short>()
+    val info = android.media.MediaCodec.BufferInfo()
+    var fed = false
+    while (info.flags and android.media.MediaCodec.BUFFER_FLAG_END_OF_STREAM == 0) {
+      val slot = if (fed) -1 else codec.dequeueInputBuffer(10_000)
+      if (slot >= 0) {
+        val size = extractor.readSampleData(codec.getInputBuffer(slot)!!, 0)
+        fed = size < 0
+        codec.queueInputBuffer(slot, 0, maxOf(0, size), maxOf(0, extractor.sampleTime), if (fed) android.media.MediaCodec.BUFFER_FLAG_END_OF_STREAM else 0)
+        extractor.advance()
+      }
+      val out = codec.dequeueOutputBuffer(info, 10_000)
+      if (out >= 0) {
+        val pcm = codec.getOutputBuffer(out)!!.asShortBuffer()
+        while (pcm.hasRemaining()) heard.add(pcm.get())
+        codec.releaseOutputBuffer(out, false)
+      }
+    }
+    codec.release()
+    extractor.release()
+    return heard.chunked(samples) { part -> part.maxOf { kotlin.math.abs(it.toInt()) } }
+  }
+
+  /** Half as loud, coming and going over half a second, and over before the film is. */
+  @Test
+  fun putsASongUnderTheFilm() {
+    val clip = ExportClip(asset("green-silent.mp4"), 0, 2_000_000, mute = true)
+    val music = ExportMusic(song(44_100, 3), 1_000_000, 1_500_000, volume = 0.5f, fadeUs = 500_000)
+    val film = export(spec("song.mp4", clip).copy(music = music)).getOrThrow()
+    val loud = peaks(film)
+    assertTrue("$loud", loud[0] < 3_000)
+    assertEquals("$loud", 8_000f, loud[8].toFloat(), 1_500f)
+    assertTrue("$loud", loud[13] in 500..5_500)
+    assertTrue("$loud", loud[18] < 300)
+    assertMostly(Color.GREEN, FrameGrabber.grab(context, Uri.fromFile(film), 1_500_000))
+    MediaMetadataRetriever().use {
+      it.setDataSource(film.path)
+      assertTrue(it.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)!!.toLong() in 1_900..2_150)
+    }
+  }
+
   @Test
   fun cancellingLeavesNoFile() {
     val spec = spec("cancelled.mp4", ExportClip(asset("red-then-blue.mp4"), 0, null, mute = false))

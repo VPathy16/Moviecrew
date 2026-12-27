@@ -32,6 +32,12 @@ export function offsetAt(clip: Clip, mediaFrame: number) {
   return Math.min(clipFrames(clip) - 1, Math.max(0, Math.floor((mediaFrame - activeTake(clip).source_in) / speedOf(clip))));
 }
 
+/** The last frame a clip shows, as a moment inside that frame rather than on its edge. */
+export function heldAt(clip: Clip, rate: Rate) {
+  const take = activeTake(clip);
+  return { mediaId: take.media_id, seconds: toSeconds(take.source_out - 0.75, rate) };
+}
+
 /** Each clip's start frame on the timeline; the storyline is gapless. */
 export function clipStarts(primary: readonly Clip[]) {
   const starts: number[] = [];

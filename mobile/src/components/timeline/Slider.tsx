@@ -17,7 +17,7 @@ type Props = {
   value: number;
   min: number;
   max: number;
-  /** Where the clip is untouched. The slider catches there, and a notch marks it. */
+  /** Its usual place. The slider catches there, and a notch marks it. */
   rest: number;
   onChange: (value: number) => void;
   /** The finger has left. */

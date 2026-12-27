@@ -67,6 +67,13 @@ jobs:
           xcrun simctl io "$device" screenshot first-screen.png
           # Still running, so it did not crash on opening.
           xcrun simctl spawn "$device" launchctl list | grep app.moviecrew.studio
+      # The same kinds of checks as the Android module's own tests, on the simulator that is already running.
+      - name: Save films on the simulator and check them
+        run: |
+          module=modules/film-video
+          xcrun --sdk iphonesimulator swiftc -O -target arm64-apple-ios17.0-simulator -o film-check \
+            $module/ios/{FilmExporter,Placed,Layers,Titles}.swift $module/ios-check/main.swift
+          xcrun simctl spawn booted "$PWD/film-check" "$PWD/$module/android/src/androidTest/assets" "$RUNNER_TEMP/films"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

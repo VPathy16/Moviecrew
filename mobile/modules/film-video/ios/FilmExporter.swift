@@ -15,8 +15,20 @@ struct ExportClip {
   let colour: [Double]?
 }
 
+/// A song under the film, in seconds.
+struct ExportMusic {
+  let url: URL
+  let start: Double
+  let length: Double
+  let volume: Float
+  let fade: Double
+}
+
 struct ExportSpec {
   let clips: [ExportClip]
+  /// The first is drawn first.
+  let layers: [Layer]
+  let music: ExportMusic?
   let output: URL
   let size: CGSize
   let videoBitrate: Int
@@ -188,7 +200,9 @@ final class FilmExporter {
     var sound: AVMutableCompositionTrack?
     var instructions: [any AVVideoCompositionInstructionProtocol] = []
     var loudness: [(CMTime, Float)] = []
-    let recoloured = spec.clips.contains { $0.colour != nil }
+    // Worked out here only when a clip is recoloured or something lies over the film.
+    let drawn = !spec.layers.isEmpty || spec.clips.contains { $0.colour != nil }
+    let layers = try spec.layers.map { try ReadyLayer($0, frame: spec.size) }
     var cursor = CMTime.zero
 
     for clip in spec.clips {
@@ -228,8 +242,8 @@ final class FilmExporter {
 
       let time = CMTimeRange(start: cursor, duration: length)
       let place = clip.placement.transform(natural: natural, upright: transform, frame: spec.size)
-      if recoloured {
-        instructions.append(RecolourInstruction(timeRange: time, track: video.trackID, place: place, colour: clip.colour))
+      if drawn {
+        instructions.append(FilmInstruction(timeRange: time, track: video.trackID, place: place, colour: clip.colour, layers: layers))
       } else {
         let layer = AVMutableVideoCompositionLayerInstruction(assetTrack: video)
         layer.setTransform(place, at: cursor)
@@ -241,19 +255,48 @@ final class FilmExporter {
       cursor = cursor + length
     }
 
-    var audioMix: AVMutableAudioMix?
+    var mixed: [AVAudioMixInputParameters] = []
     if let sound, loudness.contains(where: { $0.1 != 1 }) {
       let levels = AVMutableAudioMixInputParameters(track: sound)
       for (time, volume) in loudness { levels.setVolume(volume, at: time) }
+      mixed.append(levels)
+    }
+    if let music = spec.music { mixed.append(try await lay(music, under: composition)) }
+    var audioMix: AVMutableAudioMix?
+    if !mixed.isEmpty {
       audioMix = AVMutableAudioMix()
-      audioMix?.inputParameters = [levels]
+      audioMix?.inputParameters = mixed
     }
 
     let videoComposition = AVMutableVideoComposition()
-    if recoloured { videoComposition.customVideoCompositorClass = Recolourer.self }
+    if drawn { videoComposition.customVideoCompositorClass = FilmCompositor.self }
     videoComposition.instructions = instructions
     videoComposition.renderSize = spec.size
     videoComposition.frameDuration = CMTime(value: 1, timescale: 24)
     return (composition, videoComposition, audioMix)
+  }
+
+  /// Puts the song on a track of its own, coming and going as asked.
+  private func lay(_ music: ExportMusic, under film: AVMutableComposition) async throws -> AVAudioMixInputParameters {
+    let asset = AVURLAsset(url: music.url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
+    guard let song = try await asset.loadTracks(withMediaType: .audio).first,
+          let track = film.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid) else {
+      throw ExportError("The song couldn't be read.")
+    }
+    func time(_ seconds: Double) -> CMTime { CMTime(seconds: seconds, preferredTimescale: 90_000) }
+    let wanted = CMTimeRange(start: time(music.start), duration: CMTimeMinimum(time(music.length), film.duration))
+    let heard = CMTimeRangeGetIntersection(wanted, otherRange: try await song.load(.timeRange))
+    guard heard.duration > .zero else { throw ExportError("The song ends before it starts.") }
+    try track.insertTimeRange(heard, of: song, at: .zero)
+
+    let levels = AVMutableAudioMixInputParameters(track: track)
+    let fade = time(min(music.fade, heard.duration.seconds / 2))
+    if fade > .zero {
+      levels.setVolumeRamp(fromStartVolume: 0, toEndVolume: music.volume, timeRange: CMTimeRange(start: .zero, duration: fade))
+      levels.setVolumeRamp(fromStartVolume: music.volume, toEndVolume: 0, timeRange: CMTimeRange(start: heard.duration - fade, duration: fade))
+    } else {
+      levels.setVolume(music.volume, at: .zero)
+    }
+    return levels
   }
 }
