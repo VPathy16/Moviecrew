@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import type { Tier, VideoModel } from '../api/schema.ts';
-import { boardEstimate, choiceFor, groundFor, partsShown, posterPrompt, stillPrompt } from './board.ts';
+import { boardEstimate, choiceFor, groundFor, openingFromSheetPrompt, panelsFor, partsShown, posterPrompt, sheetLayout, sheetPrompt, sheetVideoPrompt, stillPrompt } from './board.ts';
 import { plannedShots, storyParts, type Story } from './story.ts';
 
 const shot = (id: string, line = '') => ({
@@ -61,4 +61,54 @@ test('the price of seeing an idea grows with its length, then stops at one stret
   assert.equal(boardEstimate(2, 0.04), 1.1);
   assert.ok(boardEstimate(1, 0.04) < boardEstimate(2, 0.04));
   assert.equal(boardEstimate(30, 0.04), boardEstimate(120, 0.04));
+});
+
+test('a take becomes a near-square grid of timed panels in a shape the picture model draws', () => {
+  assert.deepEqual([4, 5, 8, 10, 15].map(panelsFor), [6, 8, 9, 12, 16]);
+  const wide = sheetLayout(10, '16:9');
+  assert.deepEqual([wide.panels, wide.columns, wide.rows, wide.ratio, wide.panel], [12, 3, 4, '1:1', '16:9']);
+  assert.deepEqual(wide.times.slice(0, 3), [0, 0.8, 1.7]);
+  assert.equal(wide.times.at(-1), 9.2);
+  const upright = sheetLayout(10, '9:16');
+  assert.deepEqual([upright.columns, upright.rows], [6, 2]);
+  assert.ok(['4:3', '3:2', '5:4'].includes(upright.ratio));
+  assert.equal(sheetLayout(5, '16:9').panels % sheetLayout(5, '16:9').columns, 0);
+});
+
+test('a sheet is told the whole take, panel by panel, with which picture is which', () => {
+  const layout = sheetLayout(7, '16:9');
+  const words = sheetPrompt(story, first!, [{ ref: 'meera', name: 'Meera', kind: 'person' }, { name: '', kind: 'before' }], layout);
+  assert.match(words, /one continuous 7-second take shown as 9 panels, 3 rows of 3/);
+  assert.match(words, /"01 0\.0s", "02 0\.8s" and so on to "09 6\.2s"/);
+  assert.match(words, /Framing: Close shot\.\nWhere everyone is at the start: Meera on the right, facing left\.\nLight: Firelight from below\.\nWhat happens, from panel 1 to panel 9: She lifts the lid/);
+  assert.match(words, /image 1 is Meera; image 2 is the storyboard of the shot just before this one/);
+  assert.match(words, /its last panel leads into panel 1 here/);
+  assert.doesNotMatch(words, /cotton sari/);
+  assert.match(words, /no cuts/);
+});
+
+test('the video prompt puts the sheet first and names the faces after it', () => {
+  const layout = sheetLayout(8, '16:9');
+  const words = sheetVideoPrompt('She lifts the lid.', layout, 8, [{ name: 'Meera' }, { name: 'Ravi' }]);
+  assert.match(words, /^Image 1 is the storyboard of this shot\. Film it as one continuous 8-second take that moves through its 9 panels in order/);
+  assert.match(words, /She lifts the lid\.\nImages 2 to 3: image 2 is Meera; image 3 is Ravi\./);
+  assert.doesNotMatch(sheetVideoPrompt('x', layout, 8), /Images? 2/);
+  assert.match(openingFromSheetPrompt(), /Draw panel 1 alone/);
+});
+
+test('with a sheet, a model that follows pictures is chosen over the director’s frame-only one, unless picked', () => {
+  const sheeted = { ...first!, shot: { ...first!.shot, sheet: 'sheet-a' } };
+  const usual = tier('blockbuster', 'google/veo-3.1');
+  const indie = tier('indie', 'alibaba/wan-3.0');
+  const all = [model('google/veo-3.1'), model('alibaba/wan-3.0', { frame_positions: ['first_frame', 'last_frame'] }), model('meta/muse-video-2', { frame_positions: [], picture_as_reference: true })];
+  assert.equal(choiceFor(all, usual, [usual, indie], sheeted, '16:9')!.model, 'alibaba/wan-3.0');
+  assert.equal(choiceFor(all, usual, [usual, indie], sheeted, '16:9', { model: 'google/veo-3.1' })!.model, 'google/veo-3.1');
+  assert.equal(choiceFor(all, usual, [usual, indie], sheeted, '16:9', { model: 'meta/muse-video-2' })!.model, 'meta/muse-video-2');
+  // Without a sheet, nothing changes: the director's model, and only models that start on a frame.
+  assert.equal(choiceFor(all, usual, [usual, indie], first!, '16:9')!.model, 'google/veo-3.1');
+  assert.equal(choiceFor(all, usual, [usual, indie], first!, '16:9', { model: 'meta/muse-video-2' })!.model, 'google/veo-3.1');
+});
+
+test('sheets can cost more than other pictures in the estimate', () => {
+  assert.ok(boardEstimate(2, 0.04, 0.06) > boardEstimate(2, 0.04));
 });

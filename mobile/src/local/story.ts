@@ -5,7 +5,7 @@ import { create } from 'zustand';
 
 import type { Catalogue } from '@/api/schema';
 import { givenFrom } from '@/lib/library';
-import { outlineRequest, outlineSchema, plannedShots, shotListSchema, shotsRequest, storyFrom, upToDate, withShot, withShots, type FilmBrief, type ShotPatch, type Story } from '@/lib/story';
+import { outlineRequest, outlineSchema, plannedShots, shotListSchema, shotsRequest, storyFrom, upToDate, withShot, withShots, type FilmBrief, type Shot, type ShotPatch, type Story } from '@/lib/story';
 import { askClaude, type Ask } from '@/providers/claude';
 import { useLibrary } from '@/state/library';
 
@@ -48,10 +48,11 @@ function change(film: string, edit: (story: Story | null) => Story) {
   });
 }
 
-/** Pictures no shot uses any more. */
+/** Sheets and stills no shot uses any more. */
 function dropStills(before: Story | null, now: Story) {
-  const kept = new Set(plannedShots(now).map((p) => p.shot.still));
-  for (const { shot } of plannedShots(before)) if (shot.still && !kept.has(shot.still)) removePicture(shot.still);
+  const used = (shot: Shot) => [shot.still, shot.sheet].filter((x): x is string => Boolean(x));
+  const kept = new Set(plannedShots(now).flatMap((p) => used(p.shot)));
+  for (const { shot } of plannedShots(before)) for (const picture of used(shot)) if (!kept.has(picture)) removePicture(picture);
 }
 
 /** The film's picks, looked up in the catalogue. */

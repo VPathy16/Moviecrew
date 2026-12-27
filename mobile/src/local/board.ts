@@ -3,11 +3,11 @@ import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { create } from 'zustand';
 
 import type { Catalogue } from '@/api/schema';
-import { groundFor, partsShown, posterPrompt, stillPrompt, type StillReference } from '@/lib/board';
+import { groundFor, partsShown, posterPrompt, sheetLayout, sheetPrompt, type StillReference } from '@/lib/board';
 import { castItems, givenFrom } from '@/lib/library';
-import { dressed, plannedShots, storyParts, type PlannedShot, type Story } from '@/lib/story';
+import { boardPicture, dressed, plannedShots, storyParts, type PlannedShot, type Story } from '@/lib/story';
 import { together } from '@/lib/together';
-import { drawPicture } from '@/providers/openrouter';
+import { drawPicture, IMAGE_MODEL } from '@/providers/openrouter';
 import { useLibrary } from '@/state/library';
 
 import { getFilm, getTimeline, updateFilm, type Film } from './films';
@@ -72,7 +72,7 @@ async function scene(film: string) {
 
 async function write(film: Film, catalogue: Catalogue) {
   const story = await getStory(film.id);
-  const undrawn = plannedShots(story).some((p) => !p.shot.still);
+  const undrawn = plannedShots(story).some((p) => !boardPicture(p.shot));
   if (story && (undrawn || story.scenes.every((s) => s.shots))) return;
   await (story ? continueStory : writeStory)(film, catalogue);
   const problem = useWriter.getState().failed;
@@ -91,7 +91,7 @@ async function cast(film: string) {
 async function stills(film: string) {
   const { story } = await scene(film);
   const made = new Set((await getTimeline(film)).sequence.primary.map((c) => c.story_shot));
-  const wanted = plannedShots(story).filter((p) => !p.shot.still && !made.has(p.shot.id));
+  const wanted = plannedShots(story).filter((p) => !boardPicture(p.shot) && !made.has(p.shot.id));
   if (!wanted.length) return;
   at({ step: 'stills', done: 0, total: wanted.length });
   // A scene's shots are drawn in order, each from the one before; scenes don't wait for each other.
@@ -101,7 +101,7 @@ async function stills(film: string) {
     for (const { shot } of shots) {
       if (failed || stopped()) return;
       try {
-        await drawStill(film, shot.id);
+        await drawSheet(film, shot.id);
         at({ done: (useBoard.getState().running?.done ?? 0) + 1 });
       } catch (e) {
         failed ??= e;
@@ -111,8 +111,8 @@ async function stills(film: string) {
   if (failed) throw failed;
 }
 
-/** Draws one shot's still, from its cast's pictures and the still before it. */
-async function drawStill(film: string, shotId: string) {
+/** Draws one shot's storyboard sheet, from its cast's pictures and the sheet before it. */
+async function drawSheet(film: string, shotId: string) {
   useBoard.setState((s) => ({ drawing: { ...s.drawing, [shotId]: true } }));
   try {
     const { story, seen, cast: known, aspect_ratio } = await scene(film);
@@ -124,12 +124,21 @@ async function drawStill(film: string, shotId: string) {
       const picture = known.find((c) => c.ref === p.ref)?.item.picture;
       return picture ? [{ ref: p.ref, name: p.name, kind: p.kind as StillReference['kind'], picture }] : [];
     });
-    const before = stillBefore(planned, index);
+    const before = sheetBefore(planned, index);
     const pictures = before ? [...parts, { name: '', kind: 'before' as const, picture: before }] : parts;
-    const drawn = await drawPicture(openRouterKey(), stillPrompt(seen, shot, pictures), await Promise.all(pictures.map((p) => asDataUrl(pictureUri(p.picture)))), aspect_ratio);
-    const still = Crypto.randomUUID();
-    await keepPicture(still, await saveDataUrl(`still-${shotId}`, drawn));
-    await editShot(film, shotId, { still });
+    const layout = sheetLayout(shot.shot.seconds, aspect_ratio);
+    const drawn = await drawPicture(
+      openRouterKey(),
+      sheetPrompt(seen, shot, pictures, layout),
+      await Promise.all(pictures.map((p) => asDataUrl(pictureUri(p.picture)))),
+      layout.ratio,
+      IMAGE_MODEL,
+      '2K',
+    );
+    const sheet = Crypto.randomUUID();
+    await keepPicture(sheet, await saveDataUrl(`sheet-${shotId}`, drawn));
+    // A frame drawn from the old sheet no longer matches it.
+    await editShot(film, shotId, { sheet, still: undefined });
   } finally {
     useBoard.setState((s) => {
       const { [shotId]: _done, ...drawing } = s.drawing;
@@ -138,17 +147,17 @@ async function drawStill(film: string, shotId: string) {
   }
 }
 
-/** The still before a shot in the same scene. */
-function stillBefore(planned: readonly PlannedShot[], index: number) {
+/** The sheet (or an older version's still) of the shot before, in the same scene. */
+function sheetBefore(planned: readonly PlannedShot[], index: number) {
   const last = planned[index - 1];
-  return last?.scene.id === planned[index]?.scene.id ? last?.shot.still : undefined;
+  return last?.scene.id === planned[index]?.scene.id && last ? boardPicture(last.shot) : undefined;
 }
 
-/** Draw one still again, after its words changed or because it came out wrong. */
+/** Draw one shot's sheet again, after its words changed or because it came out wrong. */
 export async function redraw(film: string, shotId: string) {
   useBoard.setState({ failed: null });
   try {
-    await drawStill(film, shotId);
+    await drawSheet(film, shotId);
   } catch (e) {
     useBoard.setState({ failed: { film, message: messageOf(e) } });
   }
