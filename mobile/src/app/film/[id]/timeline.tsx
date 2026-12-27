@@ -55,7 +55,7 @@ import { dismissJob, dropQueue } from '@/local/jobs';
 import { bringVideo } from '@/local/ownVideo';
 import { bringSong } from '@/local/song';
 import { speedOf } from '@/lib/edits';
-import { newTitle, TITLE_SECONDS, type Title as FilmTitle } from '@/lib/layers';
+import { clearFrame, newTitle, TITLE_SECONDS, type Title as FilmTitle } from '@/lib/layers';
 import { blockAt } from '@/lib/looks';
 import { apply, EditError, type ClipEdit, type Command } from '@/lib/sequence';
 import { plannedShots } from '@/lib/story';
@@ -167,7 +167,8 @@ export default function Timeline() {
       if (patch.transition) {
         const cut = starts[at] ?? 0;
         setFrame(Math.max(0, cut - toFrames(1, rate)));
-        setGlance({ until: cut + toFrames(patch.transition.seconds + 0.7, rate), back: cut });
+        const over = cut + toFrames(patch.transition.seconds, rate);
+        setGlance({ until: over + toFrames(0.7, rate), back: over });
         setPlaying(true);
       }
     });
@@ -375,7 +376,7 @@ export default function Timeline() {
           }}
           onSelect={(chosen) => {
             setPlaying(false);
-            setFrame(starts[primary.findIndex((c) => c.id === chosen)] ?? 0);
+            setFrame(clearFrame(primary, primary.findIndex((c) => c.id === chosen)));
           }}
           onExtend={(mode) => go('generate', { mode, clip: (mode === 'before' ? primary[0] : primary.at(-1))?.id ?? '' })}
           onJob={(job) => (job.state === 'failed' ? setNotice(job.item.error || job.item.place_error || 'This shot could not be made.') : null)}
@@ -387,7 +388,7 @@ export default function Timeline() {
           }}
           onMusic={() => open('music')}
           onTransition={(clip_id) => {
-            setFrame(starts[primary.findIndex((c) => c.id === clip_id)] ?? 0);
+            setFrame(clearFrame(primary, primary.findIndex((c) => c.id === clip_id)));
             open({ into: clip_id });
           }}
         />

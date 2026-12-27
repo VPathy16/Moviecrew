@@ -99,6 +99,13 @@ export function covers(primary: readonly Clip[]): Cover[] {
   });
 }
 
+/** The first frame that is a clip's own, once the way into it is over: where the playhead goes to show the clip. */
+export function clearFrame(primary: readonly Clip[], index: number) {
+  const start = clipStarts(primary).starts[index] ?? 0;
+  const cover = covers(primary).find((c) => c.id === `into-${primary[index]?.id}`);
+  return cover ? Math.min(cover.keys.at(-1)!.at, start + clipFrames(primary[index]!) - 1) : start;
+}
+
 /* ---- titles -------------------------------------------------------------- */
 
 export const TITLE_SECONDS = { min: 0.5, max: 10, usual: 3 } as const;

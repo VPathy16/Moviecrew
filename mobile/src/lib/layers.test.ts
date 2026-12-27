@@ -4,7 +4,7 @@ import { test } from 'node:test';
 
 import type { Sequence } from '../api/schema.ts';
 import { exportPlan } from './exportPlan.ts';
-import { covers, INKS, musicFade, newTitle, poseAt, titleKeys, titleLook, titleRows, titleWidth, type Title } from './layers.ts';
+import { clearFrame, covers, INKS, musicFade, newTitle, poseAt, titleKeys, titleLook, titleRows, titleWidth, type Title } from './layers.ts';
 import { apply, applyAll, emptySequence, newClip, type Command } from './sequence.ts';
 
 const three = applyAll(
@@ -41,6 +41,7 @@ test('a transition is never longer than its clip, and a split leaves the later h
   assert.equal(covers(short.primary)[0]!.keys.at(-1)!.at, 58);
   const split = apply(into(three, 'b', 'dissolve'), { op: 'split_clip', clip_id: 'b', at: 20, new_id: 'b2' });
   assert.deepEqual(split.primary.map((c) => c.transition?.kind), [undefined, 'dissolve', undefined, undefined]);
+  assert.deepEqual([clearFrame(three.primary, 1), clearFrame(into(three, 'b', 'dissolve').primary, 1), clearFrame(short.primary, 1)], [48, 60, 57], 'the playhead shows the clip, not the way into it');
   assert.throws(() => into(three, 'b', 'dissolve', 9), /too short or too long/);
 });
 
