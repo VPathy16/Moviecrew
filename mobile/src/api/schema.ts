@@ -73,6 +73,21 @@ export const clipSchema = z
     mute: z.boolean(),
     gain_db: z.number(),
     story_shot: z.string().optional().default(''),
+    /** How many times faster it plays than it was filmed; absent is 1. */
+    speed: z.number().positive().optional(),
+    /** Edits explained in lib/edits.ts; absent leaves the picture as it is. */
+    framing: z
+      .object({
+        fit: z.enum(['cover', 'contain']).nullable(),
+        turns: z.number().int(),
+        angle: z.number(),
+        scale: z.number().positive(),
+        x: z.number(),
+        y: z.number(),
+        flip: z.boolean(),
+      })
+      .optional(),
+    colour: z.object({ brightness: z.number(), contrast: z.number(), saturation: z.number(), warmth: z.number() }).optional(),
   })
   .passthrough();
 
@@ -88,6 +103,8 @@ export const sequenceSchema = z
 
 export const sequenceStateSchema = z.object({
   revision: z.number().int(),
+  can_undo: z.boolean().optional(),
+  can_redo: z.boolean().optional(),
   sequence: sequenceSchema,
   media: z.record(
     z.string(),

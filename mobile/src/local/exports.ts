@@ -65,7 +65,6 @@ export async function startExport(film: string, title: string, state: SequenceSt
         output: file.uri,
         width: plan.width,
         height: plan.height,
-        cover: plan.cover,
         videoBitrate: plan.videoBitrate,
       },
       (fraction) => useExportState.setState({ running: { film, fraction } }),

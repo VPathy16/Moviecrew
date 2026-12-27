@@ -4,16 +4,22 @@ import {
   ChevronLeft,
   ChevronsLeft,
   ChevronsRight,
+  CopyPlus,
+  Crop,
   Film,
+  Gauge,
   Images,
   Layers,
   ListEnd,
   ListStart,
   Maximize,
+  Palette,
   Pause,
   PersonStanding,
   Play,
+  Redo2,
   RotateCcw,
+  Ratio,
   Scissors,
   Share,
   Sparkles,
@@ -21,6 +27,8 @@ import {
   Trash2,
   Undo2,
   UserRoundPen,
+  Volume2,
+  VolumeX,
   X,
 } from 'lucide-react-native';
 import { useMemo, useState } from 'react';
@@ -28,22 +36,29 @@ import { ActivityIndicator, ScrollView, StyleSheet, TextInput, View } from 'reac
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type { Clip } from '@/api/schema';
-import { useEdit, useFilm, useFilmItems, useSequence, useStory, useUndo } from '@/api/timeline';
+import { useEdit, useFilm, useFilmItems, useSequence, useStep, useStory } from '@/api/timeline';
 import { Button } from '@/components/Button';
 import { IconButton } from '@/components/IconButton';
+import { ScalePressable } from '@/components/Pressable';
 import { lettering, Text } from '@/components/Text';
 import { ClipStrip } from '@/components/timeline/ClipStrip';
+import { EditPanel, type Panel } from '@/components/timeline/EditPanel';
 import { Preview } from '@/components/timeline/Preview';
 import { ToolButton } from '@/components/timeline/ToolButton';
 import { color, gutter, radius, space, type } from '@/design/tokens';
 import { updateFilm } from '@/local/films';
 import { dismissJob, dropQueue } from '@/local/jobs';
 import { bringVideo } from '@/local/ownVideo';
+import { speedOf } from '@/lib/edits';
 import { blockAt } from '@/lib/looks';
+import { apply, type ClipEdit } from '@/lib/sequence';
 import { plannedShots } from '@/lib/story';
 import { clipStarts, locate, pendingJobs, timecode, toSeconds } from '@/lib/timeline';
 
 const PX_PER_SECOND = 40;
+
+/** An edit shown before it is kept, on the revision it was tried on. */
+type Draft = { revision: number; clip_id: string; patch: ClipEdit };
 
 /** The film as clips under a fixed playhead. The tools work on whichever clip the playhead is on. */
 export default function Timeline() {
@@ -54,17 +69,26 @@ export default function Timeline() {
   const film = useFilm(id);
   const story = useStory(id);
   const edit = useEdit(id);
-  const undo = useUndo(id);
+  const step = useStep(id);
 
   const [frame, setFrame] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [dismissed, setDismissed] = useState<ReadonlySet<string>>(new Set());
   const [notice, setNotice] = useState<string | null>(null);
   const [bringing, setBringing] = useState(false);
+  const [tools, setTools] = useState<'edit' | 'make'>('edit');
+  const [panel, setPanel] = useState<Panel | null>(null);
+  const [draft, setDraft] = useState<Draft | null>(null);
   /** A film started straight on the timeline has no idea, so no story and no pictures. */
   const scripted = Boolean(film.data?.logline);
 
   const seq = sequence.data?.sequence;
+  const revision = sequence.data?.revision ?? 0;
+  // Dropped by itself once the timeline it was tried on has changed, which is when the kept edit arrives.
+  const shown = useMemo(() => {
+    if (!seq || draft?.revision !== revision || !seq.primary.some((c) => c.id === draft.clip_id)) return seq;
+    return apply(seq, { op: 'edit_clip', clip_id: draft.clip_id, patch: draft.patch });
+  }, [seq, draft, revision]);
   const primary = useMemo(() => seq?.primary ?? [], [seq]);
   const jobs = useMemo(() => pendingJobs(items.data ?? [], dismissed), [items.data, dismissed]);
   const planned = useMemo(() => new Map(plannedShots(story.data).map((p) => [p.shot.id, p])), [story.data]);
@@ -93,6 +117,41 @@ export default function Timeline() {
     setNotice(null);
     setPlaying(false);
     edit.mutate({ commands, label, base: sequence.data }, { onSuccess: after, onError: (e) => setNotice(e.message || 'Couldn’t save that change.') });
+  };
+
+  /** Keeps an edit to one clip. It says what the clip becomes, so it holds even if a new shot has just landed. */
+  const keep = (clip_id: string, patch: ClipEdit, label: string) => {
+    setNotice(null);
+    setDraft({ revision, clip_id, patch });
+    const at = primary.findIndex((c) => c.id === clip_id);
+    edit.mutate(
+      { commands: [{ op: 'edit_clip', clip_id, patch }], label, base: undefined },
+      {
+        onSuccess: () => {
+          // A new speed changes how long the clip is, so the playhead goes back to its start.
+          if ('speed' in patch) {
+            setPlaying(false);
+            setFrame(starts[at] ?? 0);
+          }
+        },
+        onError: (e) => {
+          setDraft(null);
+          setNotice(e.message || 'Couldn’t save that change.');
+        },
+      },
+    );
+  };
+
+  /** A copy of the clip, straight after it. */
+  const duplicate = () => {
+    if (!clip) return;
+    const copy = { ...clip, id: Crypto.randomUUID() };
+    run([{ op: 'insert_clip', clip: copy, index: index + 1 }], 'Duplicate clip', () => setFrame(starts[index + 1] ?? total));
+  };
+
+  const open = (which: Panel) => {
+    setDraft(null);
+    setPanel(which);
   };
 
   /** Adds a video from the gallery after the current clip, then goes on to replace someone in it if that's what it is for. */
@@ -143,12 +202,34 @@ export default function Timeline() {
         <IconButton icon={ChevronLeft} label="Back" variant="ink" onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))} />
         {film.data ? <Title key={film.data.title} film={id} title={film.data.title} /> : <View style={styles.grow} />}
         {scripted ? <IconButton icon={Images} label="The film as pictures" variant="ink" onPress={() => go('story')} /> : null}
+        {primary.length ? (
+          <IconButton
+            icon={Maximize}
+            label="Full screen"
+            variant="ink"
+            onPress={() => {
+              setPlaying(false);
+              router.push({ pathname: '/play', params: { id, from: frame < total ? frame : 0 } });
+            }}
+          />
+        ) : null}
         <IconButton icon={Share} label="Save or share the film" variant="accent" disabled={!primary.length} onPress={() => go('export')} />
       </View>
 
       {primary.length || jobs.length ? <View style={styles.stage}>
         <View style={w > h ? { aspectRatio: w / h } : styles.grow}>
-          <Preview sequence={seq} frame={frame} playing={playing} onFrame={setFrame} onEnded={() => setPlaying(false)} />
+          <Preview
+            sequence={shown ?? seq}
+            frame={frame}
+            playing={playing}
+            onFrame={setFrame}
+            onEnded={() => setPlaying(false)}
+            adjusting={panel === 'size'}
+            onFraming={(clip_id, framing) => {
+              open('size');
+              keep(clip_id, { framing }, 'Adjust picture');
+            }}
+          />
         </View>
         {line ? (
           <View style={styles.line}>
@@ -181,16 +262,8 @@ export default function Timeline() {
             }}
           />
           <View style={[styles.side, styles.sideEnd]}>
-            <IconButton icon={Undo2} label="Undo" variant="ink" disabled={(sequence.data?.revision ?? 0) < 2 || undo.isPending} onPress={() => undo.mutate(undefined, { onError: () => setNotice('Nothing to undo.') })} />
-            <IconButton
-              icon={Maximize}
-              label="Full screen"
-              variant="ink"
-              onPress={() => {
-                setPlaying(false);
-                router.push({ pathname: '/play', params: { id, from: frame < total ? frame : 0 } });
-              }}
-            />
+            <IconButton icon={Undo2} label="Undo" variant="ink" disabled={!sequence.data?.can_undo || step.isPending} onPress={() => step.mutate('undo')} />
+            <IconButton icon={Redo2} label="Redo" variant="ink" disabled={!sequence.data?.can_redo || step.isPending} onPress={() => step.mutate('redo')} />
           </View>
         </View>
       ) : null}
@@ -255,26 +328,69 @@ export default function Timeline() {
       ) : null}
 
       <View style={[styles.tools, { paddingBottom: insets.bottom + space.md }]}>
-        {clip ? (
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.toolRow}>
-            <ToolButton icon={RotateCcw} label="Try again" tone="accent" onPress={() => go('generate', { mode: 'again', clip: clip.id })} />
-            <ToolButton icon={ListEnd} label="Next shot" onPress={() => go('generate', { mode: 'after', clip: clip.id })} />
-            <ToolButton icon={UserRoundPen} label="Replace" hint="Puts someone else in this clip" onPress={() => go('swap', { clip: clip.id })} />
-            <ToolButton icon={Scissors} label="Trim" onPress={() => go('trim', { clip: clip.id })} />
-            <ToolButton icon={SquareSplitHorizontal} label="Split" disabled={frame >= total || frame === starts[index]} onPress={split} />
-            <ToolButton icon={Film} label="My video" hint="Adds a video from your gallery after this clip" disabled={bringing} onPress={() => void bring()} />
-            {takes > 1 ? (
-              <ToolButton icon={Layers} label={`Take ${clip.active + 1} of ${takes}`} onPress={() => run([{ op: 'set_take', clip_id: clip.id, active: (clip.active + 1) % takes }], 'Switch take', () => setFrame(starts[index]!))} />
-            ) : null}
-            <ToolButton icon={ListStart} label="Shot before" onPress={() => go('generate', { mode: 'before', clip: clip.id })} />
-            <ToolButton icon={PersonStanding} label="Movement" onPress={() => go('motion', { clip: clip.id })} />
-            <ToolButton icon={ChevronsLeft} label="Earlier" disabled={index === 0} onPress={() => move(-1)} />
-            <ToolButton icon={ChevronsRight} label="Later" disabled={index === primary.length - 1} onPress={() => move(1)} />
-            <ToolButton icon={Trash2} label="Delete" tone="danger" onPress={() => run([{ op: 'remove_clip', clip_id: clip.id }], 'Delete clip', () => setFrame(starts[index]!))} />
-          </ScrollView>
-        ) : null}
+        {!clip ? null : panel ? (
+          <EditPanel
+            panel={panel}
+            clip={shown?.primary[index] ?? clip}
+            rate={rate}
+            canvas={seq.canvas}
+            many={primary.length > 1}
+            onTry={(patch) => setDraft({ revision, clip_id: clip.id, patch })}
+            onKeep={(patch, label) => keep(clip.id, patch, label)}
+            onKeepAll={(patch, label) => run(primary.map((c) => ({ op: 'edit_clip', clip_id: c.id, patch })), label, () => setFrame(0))}
+            onCanvas={(canvas) => run([{ op: 'set_canvas', resolution: seq.canvas.resolution, ...canvas }], 'Change film shape')}
+            onClose={() => {
+              setDraft(null);
+              setPanel(null);
+            }}
+          />
+        ) : (
+          <>
+            <View style={styles.tabs} accessibilityRole="tablist">
+              <Tab label="Edit" on={tools === 'edit'} onPress={() => setTools('edit')} />
+              <Tab label="New shots" on={tools === 'make'} onPress={() => setTools('make')} />
+            </View>
+            {tools === 'edit' ? (
+              <ScrollView key="edit" horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.toolRow}>
+                <ToolButton icon={SquareSplitHorizontal} label="Split" disabled={frame >= total || frame === starts[index]} onPress={split} />
+                <ToolButton icon={Scissors} label="Trim" onPress={() => go('trim', { clip: clip.id })} />
+                <ToolButton icon={Crop} label="Size" hint="Scale, move, rotate or mirror this clip" onPress={() => open('size')} />
+                <ToolButton icon={Gauge} label={speedOf(clip) === 1 ? 'Speed' : `${speedOf(clip)}×`} hint="Slow this clip down or speed it up" onPress={() => open('speed')} />
+                <ToolButton icon={clip.mute ? VolumeX : Volume2} label="Sound" onPress={() => open('sound')} />
+                <ToolButton icon={Palette} label="Colour" onPress={() => open('colour')} />
+                <ToolButton icon={CopyPlus} label="Duplicate" onPress={duplicate} />
+                <ToolButton icon={ChevronsLeft} label="Earlier" disabled={index === 0} onPress={() => move(-1)} />
+                <ToolButton icon={ChevronsRight} label="Later" disabled={index === primary.length - 1} onPress={() => move(1)} />
+                <ToolButton icon={Ratio} label="Film shape" onPress={() => open('shape')} />
+                <ToolButton icon={Trash2} label="Delete" tone="danger" onPress={() => run([{ op: 'remove_clip', clip_id: clip.id }], 'Delete clip', () => setFrame(starts[index]!))} />
+              </ScrollView>
+            ) : (
+              <ScrollView key="make" horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.toolRow}>
+                <ToolButton icon={RotateCcw} label="Try again" tone="accent" onPress={() => go('generate', { mode: 'again', clip: clip.id })} />
+                <ToolButton icon={ListEnd} label="Next shot" onPress={() => go('generate', { mode: 'after', clip: clip.id })} />
+                <ToolButton icon={UserRoundPen} label="Replace" hint="Puts someone else in this clip" onPress={() => go('swap', { clip: clip.id })} />
+                <ToolButton icon={Film} label="My video" hint="Adds a video from your gallery after this clip" disabled={bringing} onPress={() => void bring()} />
+                {takes > 1 ? (
+                  <ToolButton icon={Layers} label={`Take ${clip.active + 1} of ${takes}`} onPress={() => run([{ op: 'set_take', clip_id: clip.id, active: (clip.active + 1) % takes }], 'Switch take', () => setFrame(starts[index]!))} />
+                ) : null}
+                <ToolButton icon={ListStart} label="Shot before" onPress={() => go('generate', { mode: 'before', clip: clip.id })} />
+                <ToolButton icon={PersonStanding} label="Movement" onPress={() => go('motion', { clip: clip.id })} />
+              </ScrollView>
+            )}
+          </>
+        )}
       </View>
     </View>
+  );
+}
+
+function Tab({ label, on, onPress }: { label: string; on: boolean; onPress: () => void }) {
+  return (
+    <ScalePressable accessibilityRole="tab" accessibilityLabel={label} accessibilityState={{ selected: on }} haptic="selection" onPress={onPress} style={[styles.tab, on && styles.tabOn]}>
+      <Text variant="label" tone={on ? 'primary' : 'secondary'}>
+        {label}
+      </Text>
+    </ScalePressable>
   );
 }
 
@@ -303,7 +419,7 @@ const styles = StyleSheet.create({
   centerText: { textAlign: 'center' },
   grow: { flex: 1 },
   header: { flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingHorizontal: gutter, paddingBottom: space.md },
-  title: { flex: 1, paddingHorizontal: space.xs, paddingVertical: 0, color: color.text },
+  title: { flex: 1, minWidth: 0, paddingHorizontal: space.xs, paddingVertical: 0, color: color.text },
   stage: { flex: 1, justifyContent: 'center' },
   line: { paddingHorizontal: gutter, paddingVertical: space.md, backgroundColor: color.vermilion },
   transport: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: gutter, paddingVertical: space.md },
@@ -314,5 +430,8 @@ const styles = StyleSheet.create({
   start: { flex: 1, justifyContent: 'flex-end', paddingHorizontal: gutter, gap: space.md },
   notice: { flexDirection: 'row', alignItems: 'center', gap: space.sm, minHeight: 46, marginHorizontal: gutter, marginTop: space.sm, paddingLeft: space.lg, borderRadius: radius.md, backgroundColor: color.ink },
   tools: { paddingTop: space.md },
+  tabs: { flexDirection: 'row', gap: space.lg, paddingHorizontal: gutter, paddingBottom: space.sm },
+  tab: { minHeight: 34, justifyContent: 'center', borderBottomWidth: 3, borderBottomColor: 'transparent' },
+  tabOn: { borderBottomColor: color.accent },
   toolRow: { paddingHorizontal: gutter, gap: space.sm, minWidth: '100%' },
 });

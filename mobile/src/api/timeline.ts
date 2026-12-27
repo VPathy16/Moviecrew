@@ -1,7 +1,7 @@
 import { useMutation, useQuery } from '@tanstack/react-query';
 
 import { listExports } from '@/local/exports';
-import { commit, getFilm, getTimeline, undo } from '@/local/films';
+import { commit, getFilm, getTimeline, step } from '@/local/films';
 import { listJobs, startShot, type ShotRequest } from '@/local/jobs';
 import { getStory } from '@/local/story';
 import type { Command } from '@/lib/sequence';
@@ -57,8 +57,9 @@ export function useEdit(id: string) {
   });
 }
 
-export function useUndo(id: string) {
-  return useMutation({ mutationFn: () => undo(id) });
+/** Steps back through the edits, or forward again. */
+export function useStep(id: string) {
+  return useMutation({ mutationFn: (way: 'undo' | 'redo') => step(id, way) });
 }
 
 export function useStartShot(id: string) {

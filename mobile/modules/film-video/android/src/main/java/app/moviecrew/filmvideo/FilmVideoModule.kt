@@ -23,6 +23,16 @@ class ClipRecord : Record {
   @Field val start: Double = 0.0
   @Field val end: Double? = null
   @Field val mute: Boolean = false
+  @Field val cover: Boolean = true
+  @Field val speed: Float = 1f
+  @Field val volume: Float = 1f
+  @Field val turns: Int = 0
+  @Field val angle: Float = 0f
+  @Field val scale: Float = 1f
+  @Field val x: Float = 0f
+  @Field val y: Float = 0f
+  @Field val flip: Boolean = false
+  @Field val colour: List<Float>? = null
 }
 
 class ExportRecord : Record {
@@ -30,7 +40,6 @@ class ExportRecord : Record {
   @Field val output: String = ""
   @Field val width: Int = 0
   @Field val height: Int = 0
-  @Field val cover: Boolean = true
   @Field val videoBitrate: Int = 0
   @Field val upright: Boolean = false
 }
@@ -67,11 +76,21 @@ class FilmVideoModule : Module() {
         return@AsyncFunction
       }
       val spec = ExportSpec(
-        clips = request.clips.map { ExportClip(Uri.parse(it.uri), micros(it.start), it.end?.let(::micros), it.mute) },
+        clips = request.clips.map { 
+          ExportClip(
+            Uri.parse(it.uri),
+            micros(it.start),
+            it.end?.let(::micros),
+            it.mute,
+            it.speed,
+            it.volume,
+            Placement(it.cover, it.turns, it.angle, it.scale, it.x, it.y, it.flip),
+            it.colour
+          )
+        },
         output = File(requireNotNull(Uri.parse(request.output).path)),
         width = request.width,
         height = request.height,
-        cover = request.cover,
         videoBitrate = request.videoBitrate,
         upright = request.upright
       )

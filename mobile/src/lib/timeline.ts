@@ -1,5 +1,7 @@
 import type { Clip, FilmItem, Sequence } from '../api/schema.ts';
 
+import { speedOf } from './edits.ts';
+
 /**
  * Timeline arithmetic, kept pure so it is tested without React
  * (timeline.test.ts). The server stores time as whole frames at the
@@ -15,9 +17,19 @@ export function activeTake(clip: Clip) {
   return clip.takes[clip.active] ?? clip.takes[0]!;
 }
 
+/** How long a clip lasts on the timeline, at its speed. */
 export function clipFrames(clip: Clip) {
   const take = activeTake(clip);
-  return take.source_out - take.source_in;
+  return Math.max(1, Math.round((take.source_out - take.source_in) / speedOf(clip)));
+}
+
+/** The frame of a clip's video that plays `offset` frames into the clip, and back again. */
+export function mediaFrameAt(clip: Clip, offset: number) {
+  const take = activeTake(clip);
+  return Math.min(take.source_out - 1, take.source_in + Math.floor(offset * speedOf(clip)));
+}
+export function offsetAt(clip: Clip, mediaFrame: number) {
+  return Math.min(clipFrames(clip) - 1, Math.max(0, Math.floor((mediaFrame - activeTake(clip).source_in) / speedOf(clip))));
 }
 
 /** Each clip's start frame on the timeline; the storyline is gapless. */
@@ -37,7 +49,7 @@ export function locate(primary: readonly Clip[], frame: number) {
   for (let index = 0; index < primary.length; index++) {
     const clip = primary[index]!;
     const length = clipFrames(clip);
-    if (frame < at + length) return { index, clip, offset: frame - at, mediaFrame: activeTake(clip).source_in + (frame - at) };
+    if (frame < at + length) return { index, clip, offset: frame - at, mediaFrame: mediaFrameAt(clip, frame - at) };
     at += length;
   }
   return null;

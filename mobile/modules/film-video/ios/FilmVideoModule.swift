@@ -9,6 +9,16 @@ struct ClipRecord: Record {
   @Field var start: Double = 0
   @Field var end: Double?
   @Field var mute: Bool = false
+  @Field var cover: Bool = true
+  @Field var speed: Double = 1
+  @Field var volume: Double = 1
+  @Field var turns: Int = 0
+  @Field var angle: Double = 0
+  @Field var scale: Double = 1
+  @Field var x: Double = 0
+  @Field var y: Double = 0
+  @Field var flip: Bool = false
+  @Field var colour: [Double]?
 }
 
 struct ExportRecord: Record {
@@ -16,7 +26,6 @@ struct ExportRecord: Record {
   @Field(.required) var output: URL = URL(fileURLWithPath: "/")
   @Field var width: Int = 0
   @Field var height: Int = 0
-  @Field var cover: Bool = true
   @Field var videoBitrate: Int = 0
 }
 
@@ -53,10 +62,20 @@ public class FilmVideoModule: Module {
 
     AsyncFunction("exportFilm") { (request: ExportRecord) async throws -> String in
       let spec = ExportSpec(
-        clips: request.clips.map { ExportClip(url: $0.uri, start: $0.start, end: $0.end, mute: $0.mute) },
+        clips: request.clips.map {
+          ExportClip(
+            url: $0.uri,
+            start: $0.start,
+            end: $0.end,
+            mute: $0.mute,
+            speed: $0.speed,
+            volume: Float($0.volume),
+            placement: Placement(cover: $0.cover, turns: $0.turns, angle: $0.angle, scale: $0.scale, x: $0.x, y: $0.y, flip: $0.flip),
+            colour: $0.colour
+          )
+        },
         output: request.output,
         size: CGSize(width: request.width, height: request.height),
-        cover: request.cover,
         videoBitrate: request.videoBitrate
       )
       let exporter = FilmExporter(spec: spec) { [weak self] fraction in

@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { clipStarts, jobIndex, locate, pendingJobs, span, timecode, toFrames, toSeconds } from './timeline.ts';
+import { clipStarts, jobIndex, locate, offsetAt, pendingJobs, span, timecode, toFrames, toSeconds } from './timeline.ts';
 
 const rate = { num: 24, den: 1 };
 const clip = (id: string, a: number, b: number, media = `m-${id}`) => ({
@@ -22,6 +22,16 @@ test('clips start where the one before ends', () => {
 test('locate finds the clip and media frame under the playhead', () => {
   assert.deepEqual(locate(primary, 50), { index: 1, clip: primary[1], offset: 2, mediaFrame: 14 });
   assert.equal(locate(primary, 72), null);
+});
+
+test('speed changes how long a clip lasts and which frame plays', () => {
+  const fast = { ...clip('f', 10, 106), speed: 2 };
+  const slow = { ...clip('s', 0, 24), speed: 0.5 };
+  assert.deepEqual(clipStarts([fast, slow]), { starts: [0, 48], total: 96 });
+  assert.equal(locate([fast, slow], 10)?.mediaFrame, 30);
+  assert.equal(locate([fast, slow], 95)?.mediaFrame, 23);
+  assert.equal(offsetAt(fast, 30), 10);
+  assert.equal(offsetAt(slow, 23), 46);
 });
 
 test('timecode prints minutes and hours', () => {

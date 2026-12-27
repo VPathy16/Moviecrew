@@ -47,7 +47,7 @@ async function withMovement<T>(mediaId: string, { start, end, ratio, edit = fals
   ensure(frames);
   const file = new File(frames, `${mediaId}-send.mp4`);
   try {
-    await exportFilm({ clips: [{ uri: mediaUri(mediaId), start, end, mute: !edit }], output: file.uri, cover: true, upright: true, ...motionFrame(ratio, sharp) }, () => undefined).catch(() => {
+    await exportFilm({ clips: [{ uri: mediaUri(mediaId), start, end, mute: !edit, cover: true }], output: file.uri, upright: true, ...motionFrame(ratio, sharp) }, () => undefined).catch(() => {
       throw new Error('Your phone couldn’t prepare this video. Keep a shorter part of it, or try another one.');
     });
     return await lend(new File(file.uri));

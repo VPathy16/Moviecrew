@@ -6,14 +6,19 @@ struct ExportClip {
   let start: Double
   let end: Double?
   let mute: Bool
+  /// How many times faster it plays. The sound keeps its pitch.
+  let speed: Double
+  /// A multiple of the clip's own loudness.
+  let volume: Float
+  let placement: Placement
+  /// Three rows of four, for colours from 0 to 1. Nil leaves them alone.
+  let colour: [Double]?
 }
 
 struct ExportSpec {
   let clips: [ExportClip]
   let output: URL
   let size: CGSize
-  /// True fills the frame and crops the overhang; false fits with bars.
-  let cover: Bool
   let videoBitrate: Int
 }
 
@@ -70,7 +75,7 @@ final class FilmExporter {
   }
 
   private func encode(to url: URL) async throws {
-    let (composition, videoComposition) = try await assemble()
+    let (composition, videoComposition, audioMix) = try await assemble()
     let duration = composition.duration.seconds
 
     let reader = try AVAssetReader(asset: composition)
@@ -108,6 +113,8 @@ final class FilmExporter {
         AVLinearPCMIsBigEndianKey: false,
         AVLinearPCMIsNonInterleaved: false
       ])
+      output.audioMix = audioMix
+      output.audioTimePitchAlgorithm = .spectral
       reader.add(output)
       let input = AVAssetWriterInput(mediaType: .audio, outputSettings: [
         AVFormatIDKey: kAudioFormatMPEG4AAC,
@@ -173,13 +180,15 @@ final class FilmExporter {
   }
 
   /// Lays the clips end to end. A clip without sound leaves a silent gap of its own length.
-  private func assemble() async throws -> (AVMutableComposition, AVMutableVideoComposition) {
+  private func assemble() async throws -> (AVMutableComposition, AVMutableVideoComposition, AVMutableAudioMix?) {
     let composition = AVMutableComposition()
     guard let video = composition.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid) else {
       throw ExportError("Couldn't prepare the film.")
     }
     var sound: AVMutableCompositionTrack?
-    var instructions: [AVMutableVideoCompositionInstruction] = []
+    var instructions: [any AVVideoCompositionInstructionProtocol] = []
+    var loudness: [(CMTime, Float)] = []
+    let recoloured = spec.clips.contains { $0.colour != nil }
     var cursor = CMTime.zero
 
     for clip in spec.clips {
@@ -202,34 +211,49 @@ final class FilmExporter {
         }
       }
 
-      let layer = AVMutableVideoCompositionLayerInstruction(assetTrack: video)
-      layer.setTransform(placed(natural, transform), at: cursor)
-      let instruction = AVMutableVideoCompositionInstruction()
-      instruction.timeRange = CMTimeRange(start: cursor, duration: range.duration)
-      instruction.layerInstructions = [layer]
-      instructions.append(instruction)
-      cursor = cursor + range.duration
+      var length = range.duration
+      if clip.speed != 1 {
+        length = CMTimeMultiplyByFloat64(length, multiplier: 1 / clip.speed)
+        let filmed = CMTimeRange(start: cursor, duration: range.duration)
+        video.scaleTimeRange(filmed, toDuration: length)
+        // Sound that ends early leaves the track short, and scaling the rest of the range would fail.
+        if let sound {
+          let heard = CMTimeRangeGetIntersection(filmed, otherRange: CMTimeRange(start: .zero, end: sound.timeRange.end))
+          if heard.duration > .zero {
+            sound.scaleTimeRange(heard, toDuration: CMTimeMultiplyByFloat64(heard.duration, multiplier: 1 / clip.speed))
+          }
+        }
+      }
+      loudness.append((cursor, clip.volume))
+
+      let time = CMTimeRange(start: cursor, duration: length)
+      let place = clip.placement.transform(natural: natural, upright: transform, frame: spec.size)
+      if recoloured {
+        instructions.append(RecolourInstruction(timeRange: time, track: video.trackID, place: place, colour: clip.colour))
+      } else {
+        let layer = AVMutableVideoCompositionLayerInstruction(assetTrack: video)
+        layer.setTransform(place, at: cursor)
+        let instruction = AVMutableVideoCompositionInstruction()
+        instruction.timeRange = time
+        instruction.layerInstructions = [layer]
+        instructions.append(instruction)
+      }
+      cursor = cursor + length
+    }
+
+    var audioMix: AVMutableAudioMix?
+    if let sound, loudness.contains(where: { $0.1 != 1 }) {
+      let levels = AVMutableAudioMixInputParameters(track: sound)
+      for (time, volume) in loudness { levels.setVolume(volume, at: time) }
+      audioMix = AVMutableAudioMix()
+      audioMix?.inputParameters = [levels]
     }
 
     let videoComposition = AVMutableVideoComposition()
+    if recoloured { videoComposition.customVideoCompositorClass = Recolourer.self }
     videoComposition.instructions = instructions
     videoComposition.renderSize = spec.size
     videoComposition.frameDuration = CMTime(value: 1, timescale: 24)
-    return (composition, videoComposition)
-  }
-
-  /// Turns the picture upright, then scales and centres it in the film's frame.
-  private func placed(_ natural: CGSize, _ transform: CGAffineTransform) -> CGAffineTransform {
-    let box = CGRect(origin: .zero, size: natural).applying(transform)
-    let across = spec.size.width / box.width
-    let down = spec.size.height / box.height
-    let scale = spec.cover ? max(across, down) : min(across, down)
-    return transform
-      .concatenating(CGAffineTransform(translationX: -box.minX, y: -box.minY))
-      .concatenating(CGAffineTransform(scaleX: scale, y: scale))
-      .concatenating(CGAffineTransform(
-        translationX: (spec.size.width - box.width * scale) / 2,
-        y: (spec.size.height - box.height * scale) / 2
-      ))
+    return (composition, videoComposition, audioMix)
   }
 }

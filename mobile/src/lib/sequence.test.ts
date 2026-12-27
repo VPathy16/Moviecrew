@@ -90,3 +90,12 @@ test('a clip splits at the playhead with nothing lost', () => {
   assert.deepEqual(cut.primary.map((c) => c.takes), [[{ media_id: 'm1', source_in: 10, source_out: 40 }], [{ media_id: 'm1', source_in: 40, source_out: 100 }]]);
   assert.throws(() => apply(s, { op: 'split_clip', clip_id: 'a', at: 10, new_id: 'b' }), EditError);
 });
+
+test('a clip edit changes that clip alone, holds through a split and can be taken back', () => {
+  const s = apply(three(), { op: 'edit_clip', clip_id: 'b', patch: { speed: 2, mute: true } });
+  assert.deepEqual([s.primary[1]!.speed, s.primary[1]!.mute, s.primary[0]!.speed], [2, true, undefined]);
+  const halves = apply(s, { op: 'split_clip', clip_id: 'b', at: 40, new_id: 'b2' });
+  assert.deepEqual(halves.primary.slice(1, 3).map((c) => c.speed), [2, 2]);
+  assert.equal(apply(s, { op: 'edit_clip', clip_id: 'b', patch: { speed: undefined } }).primary[1]!.speed, undefined);
+  assert.throws(() => apply(s, { op: 'edit_clip', clip_id: 'b', patch: { speed: 9 } }), EditError);
+});

@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { COLOUR, FRAMING } from './edits.ts';
 import { exportName, exportPlan, exportSize, fileSize } from './exportPlan.ts';
 import { applyAll, emptySequence, newClip } from './sequence.ts';
 
@@ -18,12 +19,24 @@ test('clips keep timeline order; a trimmed end is in seconds and an untrimmed on
     { op: 'insert_clip', clip: newClip('a', 'ma', 24, 72), index: 0 },
   ]);
   const plan = exportPlan(s, { ma: { frames: 120 }, mb: { frames: 120 } }, { resolution: '720p', quality: 'standard' });
+  const plain = { mute: false, volume: 1, speed: 1, cover: true, turns: 0, angle: 0, scale: 1, x: 0, y: 0, flip: false, colour: null };
   assert.deepEqual(plan.clips, [
-    { mediaId: 'ma', start: 1, end: 3, mute: false },
-    { mediaId: 'mb', start: 1 / 24, end: null, mute: false },
+    { mediaId: 'ma', start: 1, end: 3, ...plain },
+    { mediaId: 'mb', start: 1 / 24, end: null, ...plain },
   ]);
-  assert.equal(plan.cover, true);
   assert.equal(plan.seconds, (48 + 119) / 24);
+});
+
+test('edits to a clip reach the saved film', () => {
+  const s = applyAll(emptySequence(), [
+    { op: 'insert_clip', clip: newClip('a', 'ma', 0, 96), index: 0 },
+    { op: 'edit_clip', clip_id: 'a', patch: { speed: 2, mute: true, framing: { ...FRAMING, fit: 'contain', turns: 1, x: 0.2 }, colour: { ...COLOUR, saturation: 0 } } },
+  ]);
+  const plan = exportPlan(s, {}, { resolution: '720p', quality: 'high' });
+  const [clip] = plan.clips;
+  assert.equal(plan.seconds, 2);
+  assert.deepEqual([clip!.end, clip!.speed, clip!.mute, clip!.cover, clip!.turns, clip!.x], [4, 2, true, false, 1, 0.2]);
+  assert.equal(clip!.colour?.length, 12);
 });
 
 test('better quality asks for more bits', () => {

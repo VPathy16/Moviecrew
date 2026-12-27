@@ -1,14 +1,33 @@
 import { requireNativeModule, type NativeModule } from 'expo';
 
+export type ExportClip = {
+  uri: string;
+  start: number;
+  end: number | null;
+  mute: boolean;
+  /** True fills the frame and crops the overhang; false fits with bars. */
+  cover: boolean;
+  speed?: number;
+  /** A multiple of the clip's own loudness. */
+  volume?: number;
+  /** The picture's place in the frame, as lib/edits.ts describes a Framing. */
+  turns?: number;
+  angle?: number;
+  scale?: number;
+  x?: number;
+  y?: number;
+  flip?: boolean;
+  /** Three rows of four, for colours from 0 to 1; null leaves them alone. */
+  colour?: readonly number[] | null;
+};
+
 export type ExportRequest = {
   /** Times in seconds; a null end plays to the end of the file. */
-  clips: { uri: string; start: number; end: number | null; mute: boolean }[];
+  clips: ExportClip[];
   /** file: URI the finished MP4 is written to. */
   output: string;
   width: number;
   height: number;
-  /** True fills the frame and crops the overhang; false fits with bars. */
-  cover: boolean;
   videoBitrate: number;
   /** Store a portrait picture upright, for readers that ignore Android's rotate flag. iOS always does. */
   upright?: boolean;

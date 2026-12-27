@@ -1,5 +1,6 @@
 import type { Sequence } from '../api/schema.ts';
 
+import { colourMatrix, colourOf, framingOf, speedOf, volumeOf, type ColourMatrix, type Framing } from './edits.ts';
 import { activeTake, clipStarts, toSeconds } from './timeline.ts';
 
 /** What an export will make, worked out from the timeline. Pure, so it is tested in node (exportPlan.test.ts). */
@@ -22,10 +23,18 @@ export function exportSize(aspectRatio: string, resolution: string) {
 
 export type ExportPlan = {
   /** Seconds inside each video. A null end plays to the end of the file. */
-  clips: { mediaId: string; start: number; end: number | null; mute: boolean }[];
+  clips: (Omit<Framing, 'fit'> & {
+    mediaId: string;
+    start: number;
+    end: number | null;
+    mute: boolean;
+    speed: number;
+    volume: number;
+    cover: boolean;
+    colour: ColourMatrix | null;
+  })[];
   width: number;
   height: number;
-  cover: boolean;
   videoBitrate: number;
   seconds: number;
   /** A guess at the file's size, for the person and the free-space check. */
@@ -43,18 +52,24 @@ export function exportPlan(
   return {
     clips: sequence.primary.map((clip) => {
       const take = activeTake(clip);
+      const { fit, ...framing } = framingOf(clip);
+      const volume = volumeOf(clip);
       const length = media[take.media_id]?.frames;
       return {
         mediaId: take.media_id,
         start: toSeconds(take.source_in, sequence.rate),
         // The measured length is rounded to frames, so an untrimmed end is left to the file itself.
         end: length != null && take.source_out >= length ? null : toSeconds(take.source_out, sequence.rate),
-        mute: clip.mute,
+        mute: volume === 0,
+        volume,
+        speed: speedOf(clip),
+        ...framing,
+        cover: (fit ?? sequence.canvas.fit) !== 'contain',
+        colour: colourMatrix(colourOf(clip)),
       };
     }),
     width,
     height,
-    cover: sequence.canvas.fit !== 'contain',
     videoBitrate,
     seconds,
     bytes: Math.round(((videoBitrate + AUDIO_BITRATE) * seconds) / 8),

@@ -5,10 +5,13 @@ import { StyleSheet, View } from 'react-native';
 
 import type { Sequence } from '@/api/schema';
 import { color } from '@/design/tokens';
+import { colourFilters, colourOf, framingOf, speedOf, volumeOf, type Framing } from '@/lib/edits';
+import { activeTake, clipStarts, locate, offsetAt, toFrames, toSeconds } from '@/lib/timeline';
 import { mediaUri } from '@/local/media';
-import { activeTake, clipStarts, locate, toFrames, toSeconds } from '@/lib/timeline';
+import { useShape } from '@/local/useShape';
 
 import { Text } from '../Text';
+import { Picture } from './Picture';
 
 type Props = {
   sequence: Sequence;
@@ -17,11 +20,22 @@ type Props = {
   playing: boolean;
   onFrame: (frame: number) => void;
   onEnded: () => void;
+  /** Fingers have moved, sized or turned the picture. Without it the picture can't be touched. */
+  onFraming?: (clipId: string, framing: Framing) => void;
+  /** One finger moves the picture too; otherwise it takes two, so a stray touch changes nothing. */
+  adjusting?: boolean;
 };
 
 /** The player is an imperative native object; seeking is a command to it, not React state. */
 function seek(player: VideoPlayer, seconds: number) {
   player.currentTime = seconds;
+}
+
+/** Sets the player to run and sound as the clip does. A phone can't play louder than the recording, so that is only heard in the saved film. */
+function dress(player: VideoPlayer, speed: number, volume: number) {
+  player.playbackRate = speed;
+  player.volume = Math.min(1, volume);
+  player.muted = volume === 0;
 }
 
 /**
@@ -30,7 +44,7 @@ function seek(player: VideoPlayer, seconds: number) {
  * playing, time updates move the playhead and the next clip is loaded when
  * one runs past its out point.
  */
-export function Preview({ sequence, frame, playing, onFrame, onEnded }: Props) {
+export function Preview({ sequence, frame, playing, onFrame, onEnded, onFraming, adjusting = false }: Props) {
   const player = useVideoPlayer(null, (p) => {
     p.timeUpdateEventInterval = 1 / 15;
     p.loop = false;
@@ -40,6 +54,12 @@ export function Preview({ sequence, frame, playing, onFrame, onEnded }: Props) {
   const reported = useRef(frame);
   const { rate, primary } = sequence;
   const { starts, total } = clipStarts(primary);
+
+  const shown = locate(primary, Math.min(frame, Math.max(0, total - 1)))?.clip;
+  const shape = useShape(shown ? activeTake(shown).media_id : null);
+  const speed = shown ? speedOf(shown) : 1;
+  const volume = shown ? volumeOf(shown) : 1;
+  useEffect(() => dress(player, speed, volume), [player, speed, volume]);
 
   // Load and seek when the playhead lands somewhere this player is not.
   useEffect(() => {
@@ -70,6 +90,13 @@ export function Preview({ sequence, frame, playing, onFrame, onEnded }: Props) {
     else player.pause();
   }, [player, playing]);
 
+  // Loading a video can put its speed back to normal, or stop one that was told to play too soon.
+  useEventListener(player, 'statusChange', ({ status }) => {
+    if (status !== 'readyToPlay') return;
+    dress(player, speed, volume);
+    if (playing) player.play();
+  });
+
   useEventListener(player, 'timeUpdate', ({ currentTime }) => {
     if (!playing || !loaded.current) return;
     const index = primary.findIndex((c) => c.id === loaded.current?.clipId);
@@ -90,7 +117,13 @@ export function Preview({ sequence, frame, playing, onFrame, onEnded }: Props) {
       reported.current = nextFrame;
       onFrame(nextFrame);
       const nextTake = activeTake(next);
+      const same = loaded.current.mediaId === nextTake.media_id;
       loaded.current = { clipId: next.id, mediaId: nextTake.media_id };
+      if (same) {
+        // The other half of a split clip plays straight on.
+        if (Math.abs(nextTake.source_in - mediaFrame) > 2) seek(player, toSeconds(nextTake.source_in, rate));
+        return;
+      }
       void player
         .replaceAsync({
           uri: mediaUri(nextTake.media_id),
@@ -101,7 +134,7 @@ export function Preview({ sequence, frame, playing, onFrame, onEnded }: Props) {
         });
       return;
     }
-    const timelineFrame = starts[index]! + Math.max(0, mediaFrame - take.source_in);
+    const timelineFrame = starts[index]! + offsetAt(clip, mediaFrame);
     reported.current = timelineFrame;
     onFrame(timelineFrame);
   });
@@ -109,11 +142,23 @@ export function Preview({ sequence, frame, playing, onFrame, onEnded }: Props) {
   const [w = 16, h = 9] = sequence.canvas.aspect_ratio.split(':').map(Number);
   // The largest canvas-shaped box that fits the space the screen gives us.
   const fit = box.width && box.height ? Math.min(box.width, box.height * (w / h)) : 0;
+  const stage = { width: fit, height: fit * (h / w) };
   return (
     <View style={styles.area} onLayout={(e) => setBox(e.nativeEvent.layout)}>
-      <View style={[styles.frame, { width: fit, height: fit * (h / w) }]}>
-        {primary.length ? (
-          <VideoView player={player} style={StyleSheet.absoluteFill} contentFit="contain" nativeControls={false} />
+      <View style={[styles.frame, stage]}>
+        {shown ? (
+          <Picture
+            stage={stage}
+            shape={shape ?? { width: w, height: h }}
+            framing={framingOf(shown)}
+            filmFit={sequence.canvas.fit}
+            filter={colourFilters(colourOf(shown))}
+            adjusting={adjusting}
+            onFraming={onFraming ? (framing) => onFraming(shown.id, framing) : undefined}
+          >
+            {/* Only a texture can be turned, sized and recoloured with the view it is in. */}
+            <VideoView player={player} style={styles.video} contentFit="fill" surfaceType="textureView" nativeControls={false} />
+          </Picture>
         ) : (
           <View style={styles.empty}>
             <Text variant="caption" tone="secondary">
@@ -133,6 +178,7 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     alignSelf: 'center',
   },
+  video: { width: '100%', height: '100%' },
   empty: {
     flex: 1,
     alignItems: 'center',

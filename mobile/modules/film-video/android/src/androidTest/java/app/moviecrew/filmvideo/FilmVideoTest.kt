@@ -56,7 +56,7 @@ class FilmVideoTest {
   }
 
   private fun spec(name: String, vararg clips: ExportClip) =
-    ExportSpec(clips.toList(), File(context.cacheDir, "exports/$name"), 320, 180, cover = true, videoBitrate = 500_000)
+    ExportSpec(clips.toList(), File(context.cacheDir, "exports/$name"), 320, 180, videoBitrate = 500_000)
 
   @Test
   fun lastFrameIsNotTheKeyframe() {
@@ -100,7 +100,7 @@ class FilmVideoTest {
   @Test
   fun keepsPartOfATurnedRecording() {
     val clip = ExportClip(asset("turned.mp4"), 1_000_000, 3_000_000, mute = true)
-    val part = export(ExportSpec(listOf(clip), File(context.cacheDir, "exports/part.mp4"), 180, 320, cover = true, videoBitrate = 500_000, upright = true)).getOrThrow()
+    val part = export(ExportSpec(listOf(clip), File(context.cacheDir, "exports/part.mp4"), 180, 320, videoBitrate = 500_000, upright = true)).getOrThrow()
     MediaMetadataRetriever().use {
       it.setDataSource(part.path)
       val ms = it.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)!!.toLong()
@@ -130,6 +130,58 @@ class FilmVideoTest {
     assertTrue("edge alpha ${Color.alpha(edge)}", Color.alpha(edge) in 1..254)
     assertTrue(Color.green(edge) <= Color.red(edge) + 2)
     assertFalse(CutOut.cut(input, output, green = false))
+  }
+
+  private fun still(name: String, clip: ExportClip): Bitmap =
+    FrameGrabber.grab(context, Uri.fromFile(export(spec(name, clip)).getOrThrow()), 300_000)!!
+
+  private fun Bitmap.at(x: Float, y: Float) = getPixel((x * width).toInt(), (y * height).toInt())
+  private fun assertBlack(pixel: Int) = assertTrue("pixel was ${Integer.toHexString(pixel)}", maxOf(Color.red(pixel), Color.green(pixel), Color.blue(pixel)) < 40)
+
+  @Test
+  fun putsASmallerPictureWhereItWasDragged() {
+    val clip = ExportClip(asset("green-silent.mp4"), 0, 700_000, mute = true, placement = Placement(scale = 0.4f, x = 0.25f, y = -0.25f))
+    val frame = still("moved.mp4", clip)
+    assertTrue(Color.green(frame.at(0.75f, 0.25f)) > 100)
+    assertBlack(frame.at(0.25f, 0.75f))
+    assertBlack(frame.at(0.25f, 0.25f))
+    assertBlack(frame.at(0.75f, 0.75f))
+  }
+
+  /** The recording's left and right differ, so a clockwise quarter turn puts its left on top, and mirroring first its right. */
+  @Test
+  fun turnsClockwiseAndMirrors() {
+    val whole = Placement(cover = false)
+    val upright = still("upright.mp4", ExportClip(asset("turned.mp4"), 0, 700_000, mute = true, placement = whole))
+    val left = Color.red(upright.at(0.45f, 0.5f))
+    val right = Color.red(upright.at(0.55f, 0.5f))
+    assertTrue("left $left right $right", kotlin.math.abs(left - right) > 60)
+    assertBlack(upright.at(0.1f, 0.5f))
+    for (placement in listOf(whole.copy(turns = 1), whole.copy(angle = 90f), whole.copy(turns = 1, flip = true))) {
+      val frame = still("turn.mp4", ExportClip(asset("turned.mp4"), 0, 700_000, mute = true, placement = placement))
+      val (top, bottom) = if (placement.flip) right to left else left to right
+      assertEquals("$placement", top.toFloat(), Color.red(frame.at(0.5f, 0.3f)).toFloat(), 40f)
+      assertEquals("$placement", bottom.toFloat(), Color.red(frame.at(0.5f, 0.7f)).toFloat(), 40f)
+    }
+  }
+
+  @Test
+  fun changesSpeedLoudnessAndColour() {
+    val grey = listOf(0.213f, 0.715f, 0.072f, 0f, 0.213f, 0.715f, 0.072f, 0f, 0.213f, 0.715f, 0.072f, 0f)
+    val fast = ExportClip(asset("red-then-blue.mp4"), 0, 2_000_000, mute = false, speed = 2f, volume = 0.5f, colour = grey)
+    val film = export(spec("fast.mp4", fast, fast.copy(speed = 0.5f, endUs = 500_000))).getOrThrow()
+    MediaMetadataRetriever().use {
+      it.setDataSource(film.path)
+      val ms = it.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)!!.toLong()
+      assertTrue("lasted $ms ms", ms in 1_900..2_150)
+      assertEquals("yes", it.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO))
+    }
+    // CSS gives red 21 percent of full and blue 7. Red, blue at twice the speed, then the slow red clip from one second in.
+    for ((timeUs, grey) in listOf(300_000L to 54f, 800_000L to 18f, 1_300_000L to 54f, 1_800_000L to 54f)) {
+      val pixel = FrameGrabber.grab(context, Uri.fromFile(film), timeUs)!!.at(0.5f, 0.5f)
+      assertEquals(Color.red(pixel).toFloat(), Color.green(pixel).toFloat(), 12f)
+      assertEquals("at $timeUs", grey, Color.red(pixel).toFloat(), 15f)
+    }
   }
 
   @Test

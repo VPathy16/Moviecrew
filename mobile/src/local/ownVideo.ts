@@ -15,14 +15,14 @@ import { pick, type From } from './pick';
 const OWN = 'own-';
 export const isOwnVideo = (mediaId: string) => mediaId.startsWith(OWN);
 
-const size = (uri: string) => new Promise<{ width: number; height: number }>((resolve, reject) => Image.getSize(uri, (width, height) => resolve({ width, height }), reject));
+export const pictureSize = (uri: string) => new Promise<{ width: number; height: number }>((resolve, reject) => Image.getSize(uri, (width, height) => resolve({ width, height }), reject));
 
 /** What a video on the phone is: its length and the size it plays at. */
 export async function measure(uri: string) {
   const seconds = await probeDuration(uri);
   if (!seconds) throw new Error('This video couldn’t be read. Try another one.');
   // A still is already turned the right way up, unlike the sizes stored in a phone's video.
-  return { seconds, ...(await size(await grabFrame(uri, 0, 0.5))) };
+  return { seconds, ...(await pictureSize(await grabFrame(uri, 0, 0.5))) };
 }
 
 /** Puts a video on the timeline after a clip, or at the end. The first one gives the film its shape. Answers with its clip's id, or null when the person backs out. */

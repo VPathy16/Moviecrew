@@ -1,5 +1,7 @@
 import type { Clip, Sequence } from '../api/schema.ts';
 
+import { SPEED } from './edits.ts';
+
 /**
  * Timeline edits, run on the phone. The same commands and rules as the
  * studio's moviecrew/sequence.py, for the primary storyline the app edits:
@@ -25,7 +27,11 @@ export type Command =
   /** `whole` keeps all of the new video instead of the clip's trim, for one made from the trimmed part alone. */
   | { op: 'add_take'; clip_id: string; media_id: string; whole?: boolean }
   | { op: 'set_take'; clip_id: string; active: number }
+  /** Changes how a clip looks, sounds or runs. An undefined value goes back to the clip as filmed. */
+  | { op: 'edit_clip'; clip_id: string; patch: ClipEdit }
   | { op: 'set_canvas'; aspect_ratio: string; fit: string; resolution: string };
+
+export type ClipEdit = Partial<Pick<Clip, 'framing' | 'colour' | 'speed' | 'mute' | 'gain_db'>>;
 
 type Take = Clip['takes'][number];
 
@@ -64,6 +70,8 @@ function checkClip(clip: Clip, media: MediaFrames) {
     const length = media[take.media_id];
     if (length !== undefined && take.source_out > length) throw new EditError('That runs past the end of the video.');
   }
+  const speed = clip.speed ?? 1;
+  if (!(speed >= SPEED.min && speed <= SPEED.max)) throw new EditError(`A clip can run from ${SPEED.min} to ${SPEED.max} times its speed.`);
   if (clip.active < 0 || clip.active >= clip.takes.length) throw new EditError('That take does not exist.');
 }
 
@@ -126,6 +134,13 @@ export function apply(seq: Sequence, command: Command, media: MediaFrames = {}):
     case 'set_take': {
       const index = indexOf(seq, command.clip_id);
       const next = { ...primary[index]!, active: command.active };
+      checkClip(next, media);
+      primary[index] = next;
+      return { ...seq, primary };
+    }
+    case 'edit_clip': {
+      const index = indexOf(seq, command.clip_id);
+      const next = { ...primary[index]!, ...command.patch };
       checkClip(next, media);
       primary[index] = next;
       return { ...seq, primary };

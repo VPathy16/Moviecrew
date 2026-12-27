@@ -38,12 +38,16 @@ export type Film = {
 
 export type MediaInfo = { frames: number; duration_s: number };
 
+type Past = { revision: number; label: string; sequence: Sequence };
+
 type Timeline = {
   revision: number;
   sequence: Sequence;
   media: Record<string, MediaInfo>;
   /** Earlier revisions, newest last, for undo. */
-  history: { revision: number; label: string; sequence: Sequence }[];
+  history: Past[];
+  /** What undo took back, newest last, until something else is changed. */
+  undone?: Past[];
 };
 
 const HISTORY = 50;
@@ -153,7 +157,7 @@ async function readTimeline(id: string): Promise<Timeline> {
   return (await readDoc<Timeline>(timelineKey(id))) ?? { revision: 1, sequence: emptySequence(), media: {}, history: [] };
 }
 
-const stateOf = (t: Timeline): SequenceState => ({ revision: t.revision, sequence: t.sequence, media: t.media });
+const stateOf = (t: Timeline): SequenceState => ({ revision: t.revision, sequence: t.sequence, media: t.media, can_undo: t.history.length > 0, can_redo: Boolean(t.undone?.length) });
 
 export async function getTimeline(id: string) {
   return stateOf(await readTimeline(id));
@@ -164,6 +168,7 @@ async function save(id: string, t: Timeline, previous: Sequence, label: string, 
     ...t,
     revision: t.revision + 1,
     history: [...t.history, { revision: t.revision, label, sequence: previous }].slice(-HISTORY),
+    undone: [],
   };
   await writeDoc(timelineKey(id), next);
   notify(id, 'timeline');
@@ -188,13 +193,21 @@ export function commit(id: string, baseRevision: number | null, commands: readon
   });
 }
 
-/** Undo: the previous revision's timeline comes back as a new revision. */
-export function undo(id: string) {
+/** Undo or redo: that timeline comes back as a new revision, and the one it replaces can be stepped back to. */
+export function step(id: string, way: 'undo' | 'redo') {
   return serial(id, async () => {
     const t = await readTimeline(id);
-    const last = t.history.at(-1);
-    if (!last) throw new Error('Nothing to undo.');
-    const next: Timeline = { ...t, revision: t.revision + 1, sequence: last.sequence, history: t.history.slice(0, -1) };
+    const { history, undone = [] } = t;
+    const to = (way === 'undo' ? history : undone).at(-1);
+    if (!to) throw new Error(`Nothing to ${way}.`);
+    const now: Past = { revision: t.revision, label: to.label, sequence: t.sequence };
+    const next: Timeline = {
+      ...t,
+      revision: t.revision + 1,
+      sequence: to.sequence,
+      history: way === 'undo' ? history.slice(0, -1) : [...history, now],
+      undone: way === 'undo' ? [...undone, now] : undone.slice(0, -1),
+    };
     await writeDoc(timelineKey(id), next);
     notify(id, 'timeline');
     return stateOf(next);
