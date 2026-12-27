@@ -93,13 +93,13 @@ func wrapsATitle() {
   check(abs(one.width - three.width) < 3 && abs(one.height + 220 - three.height) < 3, "three lines of one word: \(one) \(three)")
 }
 
-/// The loudest sample in each tenth of a second.
+/// The loudest sample in each tenth of a second, on either side: put together as one, two alike sides read louder than each is.
 func peaks(_ film: URL) async throws -> [Int] {
   let asset = AVURLAsset(url: film)
   let reader = try AVAssetReader(asset: asset)
   let output = AVAssetReaderTrackOutput(track: try await asset.loadTracks(withMediaType: .audio).first!, outputSettings: [
     AVFormatIDKey: kAudioFormatLinearPCM, AVLinearPCMBitDepthKey: 16, AVLinearPCMIsFloatKey: false, AVLinearPCMIsBigEndianKey: false,
-    AVLinearPCMIsNonInterleaved: false, AVSampleRateKey: 48_000, AVNumberOfChannelsKey: 1
+    AVLinearPCMIsNonInterleaved: false, AVSampleRateKey: 48_000, AVNumberOfChannelsKey: 2
   ])
   reader.add(output)
   reader.startReading()
@@ -109,7 +109,7 @@ func peaks(_ film: URL) async throws -> [Int] {
     CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: part.count * 2, destination: &part)
     samples += part
   }
-  return stride(from: 0, to: samples.count, by: 4_800).map { start in samples[start..<min(samples.count, start + 4_800)].map { abs(Int($0)) }.max() ?? 0 }
+  return stride(from: 0, to: samples.count, by: 9_600).map { start in samples[start..<min(samples.count, start + 9_600)].map { abs(Int($0)) }.max() ?? 0 }
 }
 
 /// Half as loud, coming and going over half a second, and over before the film is.

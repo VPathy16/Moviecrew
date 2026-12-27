@@ -1,5 +1,5 @@
 import { CopyCheck, FolderOpen, Trash2 } from 'lucide-react-native';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, TextInput, View } from 'react-native';
 
 import type { Clip } from '@/api/schema';
@@ -19,8 +19,9 @@ import { Slider } from './Slider';
 const percent = (n: number) => `${Math.round(n * 100)}%`;
 const brief = (seconds: number) => `${seconds.toFixed(1)}s`;
 
-type TitlePart = 'look' | 'colour' | 'size' | 'time';
+type TitlePart = 'words' | 'look' | 'colour' | 'size' | 'time';
 const PARTS: readonly { value: TitlePart; label: string }[] = [
+  { value: 'words', label: 'Words' },
   { value: 'look', label: 'Look' },
   { value: 'colour', label: 'Colour' },
   { value: 'size', label: 'Size' },
@@ -40,36 +41,52 @@ type TitleProps = {
 };
 
 export function TitlePanel({ title, rate, total, onTry, onKeep, onDelete, onClose }: TitleProps) {
-  const [part, setPart] = useState<TitlePart>('look');
+  const [part, setPart] = useState<TitlePart>('words');
   const [text, setText] = useState(title.text);
-  const keep = (patch: Partial<Title>, label: string) => onKeep({ ...title, text, ...patch }, label);
+  /** The words as they are on the timeline. */
+  const kept = useRef(title.text);
+  const keep = (patch: Partial<Title>, label: string) => {
+    kept.current = text;
+    onKeep({ ...title, text, ...patch }, label);
+  };
   const attempt = (patch: Partial<Title>) => onTry({ ...title, text, ...patch });
+  // Closing the tools doesn't end the typing first, so words still being written are kept however they close.
+  const finish = useRef(() => {});
+  useEffect(() => {
+    finish.current = () => (text.trim() && text !== kept.current ? keep({}, 'Write title') : undefined);
+  });
+  useEffect(() => () => finish.current(), []);
   const start = toSeconds(title.start, rate);
   const length = toSeconds(title.frames, rate);
   const film = toSeconds(total, rate);
   const longest = Math.max(TITLE_SECONDS.min * 2, Math.min(TITLE_SECONDS.max, film));
   const frames = (seconds: number) => Math.max(1, toFrames(seconds, rate));
   return (
-    <PanelFrame title="Title" hint={text ? 'Drag, pinch or twist it on the picture.' : undefined} onClose={onClose} extra={<IconButton icon={Trash2} label="Delete title" variant="plain" onPress={onDelete} />}>
-      <TextInput
-        value={text}
-        onChangeText={(words) => {
-          setText(words);
-          onTry({ ...title, text: words });
-        }}
-        onEndEditing={() => (text.trim() ? keep({}, 'Write title') : undefined)}
-        autoFocus={!title.text}
-        multiline
-        submitBehavior="blurAndSubmit"
-        returnKeyType="done"
-        maxLength={120}
-        placeholder="Write your title"
-        placeholderTextColor={color.textSecondary}
-        selectionColor={color.accent}
-        accessibilityLabel="The title’s words"
-        style={[type.body, styles.input]}
-      />
+    <PanelFrame title="Title" hint={text ? 'Drag, pinch or twist it on the picture.' : undefined} onClose={onClose} extra={<IconButton icon={Trash2} label="Delete title" variant="plain" onPress={() => {
+              kept.current = text;
+              onDelete();
+            }} />}>
       <ChoiceRow label="What to change" options={PARTS} value={part} onChange={setPart} />
+      {part === 'words' ? (
+        <TextInput
+          value={text}
+          onChangeText={(words) => {
+            setText(words);
+            onTry({ ...title, text: words });
+          }}
+          onEndEditing={() => finish.current()}
+          autoFocus={!title.text}
+          multiline
+          submitBehavior="blurAndSubmit"
+          returnKeyType="done"
+          maxLength={120}
+          placeholder="Write your title"
+          placeholderTextColor={color.textSecondary}
+          selectionColor={color.accent}
+          accessibilityLabel="The title’s words"
+          style={[type.body, styles.input]}
+        />
+      ) : null}
       {part === 'look' ? <ChoiceRow label="Look" options={TITLE_STYLES} value={title.style} onChange={(style) => keep({ style }, 'Change title look')} /> : null}
       {part === 'colour' ? (
         <View style={styles.inks} accessibilityRole="radiogroup" accessibilityLabel="Colour">

@@ -1,6 +1,6 @@
 import { useEventListener } from 'expo';
 import { useVideoPlayer, VideoView, type VideoPlayer } from 'expo-video';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { Easing, useSharedValue, withTiming } from 'react-native-reanimated';
 
@@ -38,6 +38,8 @@ type Props = {
 /** How often the player says where it is, and how far ahead of that a transition may run, in seconds. */
 const TICK = 1 / 15;
 const AHEAD = TICK * 1.5;
+/** How close to where it was sent the player must be, in seconds. */
+const NEAR = 0.6;
 /** How long before a transition its pictures are made ready. */
 const READY = 3;
 
@@ -67,9 +69,32 @@ export function Preview({ sequence, frame, playing, onFrame, onEnded, onFraming,
   const [box, setBox] = useState({ width: 0, height: 0 });
   const loaded = useRef<{ clipId: string; mediaId: string } | null>(null);
   const reported = useRef(frame);
+  /** Counts the videos opened, so that one overtaken by another is left alone. */
+  const turns = useRef(0);
+  /** Where the player was sent, in seconds, until it is there. Before that its time says nothing about the film. */
+  const awaited = useRef<number | null>(null);
   const { rate, primary } = sequence;
   const { starts, total } = clipStarts(primary);
 
+  const goTo = useCallback(
+    (seconds: number) => {
+      awaited.current = seconds;
+      seek(player, seconds);
+    },
+    [player],
+  );
+  /** Puts a video in the player at a moment of it. */
+  const load = useCallback(
+    async (mediaId: string, seconds: number, play: boolean) => {
+      const turn = ++turns.current;
+      awaited.current = seconds;
+      await player.replaceAsync({ uri: mediaUri(mediaId) });
+      if (turn !== turns.current) return;
+      goTo(seconds);
+      if (play) player.play();
+    },
+    [goTo, player],
+  );
   // The player speaks up too seldom for a smooth transition, so what lies over the film runs on a clock of its own between times.
   const clock = useSharedValue(frame);
   const perSecond = rate.num / rate.den;
@@ -98,34 +123,35 @@ export function Preview({ sequence, frame, playing, onFrame, onEnded, onFraming,
     const seconds = toSeconds(at.mediaFrame, rate);
     if (loaded.current?.mediaId !== mediaId) {
       loaded.current = { clipId: at.clip.id, mediaId };
-      void player
-        .replaceAsync({
-          uri: mediaUri(mediaId),
-        })
-        .then(() => {
-          seek(player, seconds);
-          if (playing) player.play();
-        });
+      void load(mediaId, seconds, playing);
     } else {
       loaded.current = { clipId: at.clip.id, mediaId };
-      seek(player, seconds);
+      goTo(seconds);
     }
     reported.current = frame;
-  }, [frame, player, playing, primary, rate, total]);
+  }, [frame, goTo, load, playing, primary, rate, total]);
 
   useEffect(() => {
     if (playing) player.play();
     else player.pause();
   }, [player, playing]);
 
+  const there = (seconds: number) => awaited.current === null || Math.abs(seconds - awaited.current) < NEAR;
   // Loading a video can put its speed back to normal, or stop one that was told to play too soon.
   useEventListener(player, 'statusChange', ({ status }) => {
     if (status !== 'readyToPlay') return;
     dress(player, speed, volume);
+    // A place asked for before the video was open can be lost.
+    if (awaited.current !== null && !there(player.currentTime)) seek(player, awaited.current);
     if (playing) player.play();
+  });
+  useEventListener(player, 'playingChange', ({ isPlaying }) => {
+    if (!isPlaying && playing && awaited.current !== null) player.play();
   });
 
   useEventListener(player, 'timeUpdate', ({ currentTime }) => {
+    if (!there(currentTime)) return;
+    awaited.current = null;
     if (!playing || !loaded.current) return;
     const index = primary.findIndex((c) => c.id === loaded.current?.clipId);
     const clip = primary[index];
@@ -149,17 +175,10 @@ export function Preview({ sequence, frame, playing, onFrame, onEnded, onFraming,
       loaded.current = { clipId: next.id, mediaId: nextTake.media_id };
       if (same) {
         // The other half of a split clip plays straight on.
-        if (Math.abs(nextTake.source_in - mediaFrame) > 2) seek(player, toSeconds(nextTake.source_in, rate));
+        if (Math.abs(nextTake.source_in - mediaFrame) > 2) goTo(toSeconds(nextTake.source_in, rate));
         return;
       }
-      void player
-        .replaceAsync({
-          uri: mediaUri(nextTake.media_id),
-        })
-        .then(() => {
-          seek(player, toSeconds(nextTake.source_in, rate));
-          player.play();
-        });
+      void load(nextTake.media_id, toSeconds(nextTake.source_in, rate), true);
       return;
     }
     const timelineFrame = starts[index]! + offsetAt(clip, mediaFrame);
