@@ -32,7 +32,7 @@ import {
   X,
 } from 'lucide-react-native';
 import { useMemo, useState } from 'react';
-import { ActivityIndicator, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { ActivityIndicator, ScrollView, StyleSheet, TextInput, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type { Clip } from '@/api/schema';
@@ -56,6 +56,8 @@ import { plannedShots } from '@/lib/story';
 import { clipStarts, locate, pendingJobs, timecode, toSeconds } from '@/lib/timeline';
 
 const PX_PER_SECOND = 40;
+/** Below this height, in points, an open tool and the clip strip leave no room for the picture. */
+const SHORT_SCREEN = 720;
 
 /** An edit shown before it is kept, on the revision it was tried on. */
 type Draft = { revision: number; clip_id: string; patch: ClipEdit };
@@ -64,6 +66,7 @@ type Draft = { revision: number; clip_id: string; patch: ClipEdit };
 export default function Timeline() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const insets = useSafeAreaInsets();
+  const { height } = useWindowDimensions();
   const sequence = useSequence(id);
   const items = useFilmItems(id);
   const film = useFilm(id);
@@ -194,7 +197,10 @@ export default function Timeline() {
   }
 
   const [w = 16, h = 9] = seq.canvas.aspect_ratio.split(':').map(Number);
-  const trouble = notice ?? (failed ? failed.item.error || failed.item.place_error || 'A shot could not be made.' : null);
+  // An open tool needs the picture above it, so what isn't about the tool waits, and on a short screen so do the clips.
+  const working = Boolean(clip && panel);
+  const cramped = working && height < SHORT_SCREEN;
+  const trouble = notice ?? (failed && !working ? failed.item.error || failed.item.place_error || 'A shot could not be made.' : null);
 
   return (
     <View style={[styles.root, { paddingTop: insets.top + space.sm }]}>
@@ -231,7 +237,7 @@ export default function Timeline() {
             }}
           />
         </View>
-        {line ? (
+        {line && !cramped ? (
           <View style={styles.line}>
             <Text variant="headline" numberOfLines={2} style={styles.centerText}>
               “{line}”
@@ -268,7 +274,7 @@ export default function Timeline() {
         </View>
       ) : null}
 
-      {primary.length || jobs.length ? (
+      {cramped ? null : primary.length || jobs.length ? (
         <ClipStrip
           rate={rate}
           primary={primary}
@@ -318,7 +324,7 @@ export default function Timeline() {
             }}
           />
         </View>
-      ) : jobs.length ? (
+      ) : jobs.length && !working ? (
         <View style={styles.notice}>
           <Text variant="caption" style={styles.grow}>
             {waiting ? `${waiting} ${waiting === 1 ? 'shot waits' : 'shots wait'} for a turn. Keep MovieCrew open.` : 'Shots land here when they are done, or when you next open the app.'}
