@@ -18,8 +18,9 @@ import { useKeys } from '@/local/keys';
 import { pictureUri } from '@/local/media';
 import { editShot } from '@/local/story';
 import { usd } from '@/lib/pricing';
-import { plannedShots, shotsInHand, whereToMake } from '@/lib/story';
-import { PICTURE_USD } from '@/providers/openrouter';
+import { sheetLayout } from '@/lib/board';
+import { boardPicture, plannedShots, shotsInHand, whereToMake } from '@/lib/story';
+import { SHEET_USD } from '@/providers/openrouter';
 
 /** One planned shot: its picture, its words, and making it. */
 export default function ShotSheet() {
@@ -41,7 +42,9 @@ export default function ShotSheet() {
   const { shot } = mine;
   const inHand = shotsInHand(clips, items).has(shotId);
   const speaker = story.characters.find((c) => c.id === shot.speaker_id)?.name;
-  const [w = 16, h = 9] = film.aspect_ratio.split(':').map(Number);
+  const picture = boardPicture(shot);
+  // A sheet is shown whole, in its own shape; an older still in the film's.
+  const [w = 16, h = 9] = (shot.sheet ? sheetLayout(shot.seconds, film.aspect_ratio).ratio : film.aspect_ratio).split(':').map(Number);
   const video = plan(mine);
   const problem = error ?? failed;
 
@@ -70,14 +73,22 @@ export default function ShotSheet() {
     <View style={{ flex: 1 }}>
       <SheetHeader title={`Scene ${mine.sceneNumber}, shot ${mine.number}`} subtitle={`${shot.seconds} seconds. ${shot.summary}`} />
       <ScrollView contentContainerStyle={[styles.body, { paddingBottom: insets.bottom + space.xxl }]} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
-        <View style={[styles.picture, w > h ? { aspectRatio: w / h } : { height: 360, aspectRatio: w / h, alignSelf: 'center' }]}>
-          {shot.still ? <Image source={{ uri: pictureUri(shot.still) }} style={StyleSheet.absoluteFill} contentFit="cover" transition={200} /> : null}
+        <View style={[styles.picture, w >= h ? { aspectRatio: w / h } : { height: 360, aspectRatio: w / h, alignSelf: 'center' }]}>
+          {picture ? (
+            <Image
+              source={{ uri: pictureUri(picture) }}
+              style={StyleSheet.absoluteFill}
+              contentFit={shot.sheet ? 'contain' : 'cover'}
+              transition={200}
+              accessibilityLabel={shot.sheet ? 'Storyboard of the whole shot, panel by panel' : undefined}
+            />
+          ) : null}
           {drawing ? (
             <View style={styles.veil}>
               <ActivityIndicator color={color.accent} />
               <Text variant="caption">Drawing</Text>
             </View>
-          ) : shot.still ? null : (
+          ) : picture ? null : (
             <Paintbrush size={30} color={color.textTertiary} strokeWidth={1.8} />
           )}
         </View>
@@ -87,11 +98,11 @@ export default function ShotSheet() {
           </Text>
         ) : (
           <>
-            <Button title="Make this shot" detail={video?.cost ? usd(video.cost) : undefined} icon={Clapperboard} loading={Boolean(shot.still) && loading} disabled={!video || drawing} onPress={() => void make()} />
+            <Button title="Make this shot" detail={video?.cost ? usd(video.cost) : undefined} icon={Clapperboard} loading={Boolean(picture) && loading} disabled={!video || drawing} onPress={() => void make()} />
             <Button title={video ? video.name : 'Choose the model'} detail={video ? `${video.request.duration_s}s, ${video.request.resolution}` : undefined} icon={SlidersHorizontal} variant="secondary" accessibilityHint="Changes the model, length and sound" onPress={adjust} />
           </>
         )}
-        <Button title={shot.still ? 'Draw it again' : 'Draw it'} detail={usd(PICTURE_USD)} icon={Paintbrush} variant="secondary" disabled={drawing} onPress={draw} />
+        <Button title={shot.sheet ? 'Draw the storyboard again' : 'Draw the storyboard'} detail={usd(SHEET_USD)} icon={Paintbrush} variant="secondary" disabled={drawing} onPress={draw} />
         {problem ? (
           <Text variant="caption" tone="danger" accessibilityRole="alert">
             {problem}

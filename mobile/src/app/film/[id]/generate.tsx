@@ -33,6 +33,8 @@ import { useLibrary } from '@/state/library';
 import { usd } from '@/lib/pricing';
 import { activeTake, toSeconds } from '@/lib/timeline';
 import { shotPrice } from '@/lib/videoModels';
+import { sheetCast } from '@/api/shotPlan';
+import { sheetLayout, sheetVideoPrompt } from '@/lib/board';
 import { drawPicture, PICTURE_USD } from '@/providers/openrouter';
 
 type Mode = GenerateMode | 'again';
@@ -93,7 +95,9 @@ export default function Generate() {
         ? null
         : neighbour(planned, clip?.story_shot, mode, made);
   const plan = ownWords ? null : (next ?? null);
-  const still = plan?.shot.still;
+  // The planned shot's storyboard sheet, else an older version's still.
+  const sheet = plan?.shot.sheet;
+  const still = sheet ?? plan?.shot.still;
   // A cut starts on its own picture; anything else carries on from the clip's edge.
   const begins: Begin[] = mode === 'before' ? ['edge'] : [...(mode === 'first' ? [] : ['edge' as const]), ...(still ? ['still' as const] : []), 'new'];
   const usual: Begin = still && (mode !== 'after' || startsFresh(planned, plan!.shot.id, clip?.story_shot)) ? 'still' : mode === 'first' || (mode === 'after' && plan && startsFresh(planned, plan.shot.id, clip?.story_shot)) ? 'new' : 'edge';
@@ -201,6 +205,11 @@ export default function Generate() {
     if (mode !== 'before') {
       const place: ShotRequest['place'] = mode === 'first' ? { mode: 'append', clip_id: '' } : { mode: mode === 'again' ? 'take' : 'after', clip_id: clipId! };
       if (begin === 'new') return { ...common, place };
+      if (begin === 'still' && sheet) {
+        if (!takesReferences(model)) return { ...common, sheet, opening: true, place };
+        const faces = plan && story.data ? sheetCast(story.data, plan, cast) : [];
+        return { ...common, sheet, cast: faces, prompt: sheetVideoPrompt(prompt.trim(), sheetLayout(plan?.shot.seconds ?? seconds, wantedRatio), seconds, faces), place };
+      }
       const from = begin === 'still' ? pictureUri(still!) : edge;
       if (!from) return null;
       return { ...common, ...(model.frame_positions.includes('first_frame') ? { first_frame: from } : { reference: from }), place };
@@ -211,7 +220,9 @@ export default function Generate() {
 
   // Price before anything is paid, from OpenRouter's published rates.
   const entry = models.data?.entries.find((e) => e.id === model?.id);
-  const cost = request && model ? shotPrice(entry, { seconds: request.duration_s, resolution, ratio: request.aspect_ratio, audio }) : null;
+  const price = request && model ? shotPrice(entry, { seconds: request.duration_s, resolution, ratio: request.aspect_ratio, audio }) : null;
+  // A model that only starts on a frame gets the sheet's first panel drawn first, unless it already was.
+  const cost = price != null && request?.opening && !plan?.shot.still ? price + PICTURE_USD : price;
 
   const openPart = (p: { ref: string; kind: Kind }) => router.push({ pathname: '/film/[id]/cast', params: { id, part: p.ref } });
 
@@ -251,7 +262,7 @@ export default function Generate() {
 
   const noModels = models.data && !choices.length;
   const copy = mode === 'first' && plan && plan !== planned[0] ? { title: 'New shot', subtitle: 'It takes its place in the story when it’s done.' } : COPY[mode];
-  const beginWords: Record<Begin, string> = { edge: mode === 'again' ? 'Same first frame' : 'Last frame', still: 'Its picture', new: 'Only the words' };
+  const beginWords: Record<Begin, string> = { edge: mode === 'again' ? 'Same first frame' : 'Last frame', still: sheet ? 'Its storyboard' : 'Its picture', new: 'Only the words' };
   const starts = begin === 'still' ? pictureUri(still!) : edge;
 
   return (
@@ -279,7 +290,14 @@ export default function Generate() {
         {begin !== 'new' ? (
           <View style={styles.frames}>
             {mode === 'before' ? <FrameCard label="Starts on" uri={lead} busy={drawing} placeholder="Not drawn yet" ratio={wantedRatio} /> : null}
-            <FrameCard label={mode === 'before' ? 'Ends on' : 'Starts on'} uri={starts} busy={!starts && !edgeError} placeholder={edgeError ?? ''} ratio={wantedRatio} />
+            <FrameCard
+              label={mode === 'before' ? 'Ends on' : begin === 'still' && sheet ? 'Follows this storyboard' : 'Starts on'}
+              uri={starts}
+              busy={!starts && !edgeError}
+              placeholder={edgeError ?? ''}
+              ratio={begin === 'still' && sheet ? sheetLayout(plan?.shot.seconds ?? 5, wantedRatio).ratio : wantedRatio}
+              whole={begin === 'still' && Boolean(sheet)}
+            />
           </View>
         ) : null}
 
@@ -424,13 +442,13 @@ export default function Generate() {
   );
 }
 
-function FrameCard({ label, uri, busy, placeholder, ratio }: { label: string; uri?: string | null; busy?: boolean; placeholder?: string; ratio: string }) {
+function FrameCard({ label, uri, busy, placeholder, ratio, whole }: { label: string; uri?: string | null; busy?: boolean; placeholder?: string; ratio: string; whole?: boolean }) {
   const [w = 16, h = 9] = ratio.split(':').map(Number);
   return (
     <View style={w < h ? styles.uprightCard : styles.frameCard}>
       <View style={[styles.frameImage, { aspectRatio: w / h }]}>
         {uri ? (
-          <Image source={{ uri }} style={StyleSheet.absoluteFill} contentFit="cover" transition={150} />
+          <Image source={{ uri }} style={StyleSheet.absoluteFill} contentFit={whole ? 'contain' : 'cover'} transition={150} />
         ) : busy ? (
           <ActivityIndicator color={color.accent} />
         ) : (

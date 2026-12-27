@@ -24,8 +24,8 @@ import { boardEstimate } from '@/lib/board';
 import { castItems } from '@/lib/library';
 import { blockAt, LOOKS } from '@/lib/looks';
 import { usd } from '@/lib/pricing';
-import { plannedShots, shotsInHand, storyParts, type PlannedShot, type Scene, type Story } from '@/lib/story';
-import { PICTURE_USD } from '@/providers/openrouter';
+import { boardPicture, plannedShots, shotsInHand, storyParts, type PlannedShot, type Scene, type Story } from '@/lib/story';
+import { PICTURE_USD, SHEET_USD } from '@/providers/openrouter';
 import { useLibrary } from '@/state/library';
 
 type ShotState = 'planned' | 'making' | 'made';
@@ -57,9 +57,9 @@ export default function Board() {
   const planned = plannedShots(story);
   const made = new Set(clips.map((c) => c.story_shot).filter(Boolean));
   const inHand = shotsInHand(clips, items);
-  const undrawn = planned.filter((p) => !p.shot.still && !made.has(p.shot.id)).length;
+  const undrawn = planned.filter((p) => !boardPicture(p.shot) && !made.has(p.shot.id)).length;
   const unwritten = story?.scenes.filter((s) => !s.shots).slice(0, SCENES_AT_ONCE) ?? [];
-  const free = planned.filter((p) => p.shot.still && !inHand.has(p.shot.id));
+  const free = planned.filter((p) => boardPicture(p.shot) && !inHand.has(p.shot.id));
   const chosen = free.filter((p) => picked.has(p.shot.id));
   const plans = chosen.map(plan);
   const cost = plans.reduce((sum, p) => sum + (p?.cost ?? 0), 0);
@@ -172,14 +172,14 @@ export default function Board() {
         ) : chosen.length ? (
           <Button title={`Make ${chosen.length} ${chosen.length === 1 ? 'shot' : 'shots'}`} detail={cost ? usd(cost) : undefined} icon={Clapperboard} loading={loading} onPress={() => void make()} />
         ) : !story ? (
-          <Button title="See it as pictures" detail={`about ${usd(boardEstimate(film.minutes, PICTURE_USD))}`} disabled={elsewhere} onPress={draw} />
+          <Button title="See it as pictures" detail={`about ${usd(boardEstimate(film.minutes, PICTURE_USD, SHEET_USD))}`} disabled={elsewhere} onPress={draw} />
         ) : undrawn ? (
-          <Button title={`Draw ${undrawn} ${undrawn === 1 ? 'picture' : 'pictures'}`} detail={`about ${usd(undrawn * PICTURE_USD)}`} icon={Paintbrush} disabled={elsewhere} onPress={draw} />
+          <Button title={`Draw ${undrawn} ${undrawn === 1 ? 'storyboard' : 'storyboards'}`} detail={`about ${usd(undrawn * SHEET_USD)}`} icon={Paintbrush} disabled={elsewhere} onPress={draw} />
         ) : null}
         {!busy && free.length && !chosen.length ? (
           <>
             <Text variant="caption" tone="secondary" style={styles.centerText}>
-              Tick the pictures you want as video. You see the price first.
+              Tick the storyboards you want as video. You see the price first.
             </Text>
             <Button title={free.length === 1 ? 'Tick it' : `Tick all ${free.length}`} icon={Check} variant="secondary" onPress={() => setPicked(new Set(free.map((p) => p.shot.id)))} />
           </>
@@ -187,7 +187,7 @@ export default function Board() {
         {!busy && story && !undrawn && !chosen.length && unwritten.length ? (
           <Button
             title={unwritten.length === 1 ? 'Draw the last scene' : `Draw the next ${unwritten.length} scenes`}
-            detail={`about ${usd(boardEstimate(unwritten.reduce((sum, s) => sum + s.seconds, 0) / 60, PICTURE_USD))}`}
+            detail={`about ${usd(boardEstimate(unwritten.reduce((sum, s) => sum + s.seconds, 0) / 60, PICTURE_USD, SHEET_USD))}`}
             disabled={elsewhere}
             onPress={draw}
           />
@@ -291,6 +291,7 @@ function SceneBand({ film, scene, number, block, shots, picked, drawing, stateOf
 type CardProps = { planned: PlannedShot; width: number; height: number; ink: string; state: ShotState; drawing: boolean; picked: boolean; onOpen: () => void; onToggle: () => void };
 
 function ShotCard({ planned: { shot, number }, width, height, ink, state, drawing, picked, onOpen, onToggle }: CardProps) {
+  const picture = boardPicture(shot);
   return (
     <View style={{ width, gap: space.xs }}>
       <ScalePressable
@@ -300,16 +301,16 @@ function ShotCard({ planned: { shot, number }, width, height, ink, state, drawin
         onPress={onOpen}
         style={[styles.picture, { width, height }, picked && styles.picked]}
       >
-        {shot.still ? <Image source={{ uri: pictureUri(shot.still) }} style={StyleSheet.absoluteFill} contentFit="cover" transition={200} /> : null}
+        {picture ? <Image source={{ uri: pictureUri(picture) }} style={StyleSheet.absoluteFill} contentFit={shot.sheet ? 'contain' : 'cover'} transition={200} /> : null}
         {drawing ? (
           <View style={styles.veil}>
             <ActivityIndicator color={color.accent} />
           </View>
-        ) : shot.still ? null : (
+        ) : picture ? null : (
           <Paintbrush size={22} color={color.textTertiary} strokeWidth={2} />
         )}
       </ScalePressable>
-      {state === 'planned' && shot.still && !drawing ? (
+      {state === 'planned' && picture && !drawing ? (
         <ScalePressable
           accessibilityRole="checkbox"
           accessibilityLabel={`Make shot ${number} into video`}

@@ -18,6 +18,8 @@ export const API = 'https://openrouter.ai/api/v1';
 export const IMAGE_MODEL = 'google/gemini-nano-banana-3';
 /** About what one 1K picture costs: $0.00003 for each of its 1,100 to 1,300 tokens. */
 export const PICTURE_USD = 0.04;
+/** A storyboard sheet is drawn at 2K so its panels can be read; Google bills 2K about as 1K, rounded up here to be safe. */
+export const SHEET_USD = 0.06;
 
 const headers = (key: string) => ({
   Authorization: `Bearer ${key}`,
@@ -69,7 +71,7 @@ export async function videoLink(key: string, id: string) {
 export const downloadHeaders = (key: string, url: string) => (url.includes('openrouter.ai') ? { Authorization: `Bearer ${key}` } : undefined);
 
 /** One picture from words and any reference images, as a data: URL. The studio's request (moviecrew/image_studio.py). */
-export async function drawPicture(key: string, prompt: string, references: readonly string[] = [], ratio?: string, model = IMAGE_MODEL) {
+export async function drawPicture(key: string, prompt: string, references: readonly string[] = [], ratio?: string, model = IMAGE_MODEL, resolution: '1K' | '2K' = '1K') {
   const body = await fetchJson<{ data?: { b64_json?: string; media_type?: string }[] }>(`${API}/images`, {
     method: 'POST',
     headers: headers(key),
@@ -77,7 +79,7 @@ export async function drawPicture(key: string, prompt: string, references: reado
     body: JSON.stringify({
       model,
       prompt,
-      resolution: '1K',
+      resolution,
       ...(ratio ? { aspect_ratio: ratio } : {}),
       ...(references.length ? { input_references: references.map((url) => ({ type: 'image_url', image_url: { url } })) } : {}),
     }),

@@ -1,3 +1,4 @@
+import * as Crypto from 'expo-crypto';
 import { AppState } from 'react-native';
 
 import type { FilmItem } from '@/api/schema';
@@ -7,14 +8,15 @@ import { canvasResolution, newClip, type Placement } from '@/lib/sequence';
 import { toFrames } from '@/lib/timeline';
 import { landing, plannedShots } from '@/lib/story';
 import type { VideoJobRequest } from '@/lib/videoJobs';
-import { downloadHeaders, pollVideo, submitVideo } from '@/providers/openrouter';
+import { openingFromSheetPrompt } from '@/lib/board';
+import { downloadHeaders, drawPicture, pollVideo, submitVideo } from '@/providers/openrouter';
 import { modelLink, refuse, removeObject, uploadLink } from '@/providers/storage';
 
 import { getTimeline, listFilms, notify, placeClip, serial } from './films';
 import { openRouterKey, useKeys } from './keys';
-import { asDataUrl, downloadVideo, movementDataUrl, pictureUri, probeDuration, uploadVideo, type Part } from './media';
+import { asDataUrl, downloadVideo, keepPicture, movementDataUrl, pictureUri, probeDuration, saveDataUrl, uploadVideo, type Part } from './media';
 import { readDoc, writeDoc } from './store';
-import { getStory } from './story';
+import { editShot, getStory } from './story';
 
 /**
  * Generation jobs. A shot is started at OpenRouter from the phone; the job
@@ -36,6 +38,14 @@ export type ShotRequest = {
   first_frame?: string;
   /** The planned shot's still, by its picture's name, when the video starts on it. */
   still?: string;
+  /**
+   * The planned shot's storyboard sheet, by its picture's name. With
+   * `opening` unset it goes as the first reference and the model follows it;
+   * with `opening` set, the model can only start on a frame, so the sheet's
+   * first panel is drawn as one (once, and kept as the shot's still).
+   */
+  sheet?: string;
+  opening?: boolean;
   last_frame?: string;
   reference?: string;
   /** Library pictures to keep to, when no frame is pinned. */
@@ -52,7 +62,8 @@ export type Job = FilmItem & {
   /** `queued` waits its turn on the phone; nothing has been sent or paid for yet. */
   status: 'queued' | 'submitting' | 'running' | 'complete' | 'failed';
   job_id?: string;
-  request: Omit<ShotRequest, 'first_frame' | 'last_frame' | 'reference' | 'cast' | 'motion'>;
+  /** `cast` is kept only for a shot that follows a sheet, whose prompt numbers the faces after it. */
+  request: Omit<ShotRequest, 'first_frame' | 'last_frame' | 'reference' | 'motion'>;
   cost?: number | null;
   /** The recording in the person's storage, deleted once the shot is done. */
   upload?: string;
@@ -97,7 +108,8 @@ export async function startShot(film: string, request: ShotRequest): Promise<Job
 const messageOf = (e: unknown) => (e instanceof Error && e.message ? e.message : 'OpenRouter refused this shot.');
 
 function newJob(request: ShotRequest, status: Job['status']): Job {
-  const { first_frame: _f, last_frame: _l, reference: _r, cast: _c, motion: _m, ...kept } = request;
+  const { first_frame: _f, last_frame: _l, reference: _r, cast, motion: _m, ...rest } = request;
+  const kept = rest.sheet && !rest.opening && cast?.length ? { ...rest, cast } : rest;
   return {
     id: request.id,
     kind: 'video',
@@ -114,18 +126,21 @@ function newJob(request: ShotRequest, status: Job['status']): Job {
 
 /** Hands the shot to OpenRouter and keeps the job id it answers with. */
 async function send(film: string, job: Job, request: ShotRequest): Promise<Job> {
-  const { still, last_frame, reference, cast = [], motion } = request;
+  const { last_frame, reference, cast = [], motion, sheet } = request;
+  const still = sheet && request.opening ? await openingOf(film, request) : request.still;
   const first_frame = request.first_frame ?? (still && pictureUri(still));
+  const follows = sheet && !request.opening;
   const body: VideoJobRequest = {
     model: request.model,
-    prompt: withReferences(request.prompt, cast),
+    // A sheet's prompt already says which picture is which.
+    prompt: follows ? request.prompt : withReferences(request.prompt, cast),
     duration: request.duration_s,
     aspect_ratio: request.aspect_ratio,
     resolution: request.resolution,
     generate_audio: request.audio,
     first_frame: first_frame ? await asDataUrl(first_frame) : undefined,
     last_frame: last_frame ? await asDataUrl(last_frame) : undefined,
-    references: await Promise.all([...(reference ? [reference] : []), ...cast.map((c) => c.uri)].map(asDataUrl)),
+    references: await Promise.all([...(follows ? [pictureUri(sheet)] : []), ...(reference ? [reference] : []), ...cast.map((c) => c.uri)].map(asDataUrl)),
     motion: motion && ('url' in motion ? motion.url : await sendMotion(motion, job.upload)),
     task: request.task,
   };
@@ -134,13 +149,24 @@ async function send(film: string, job: Job, request: ShotRequest): Promise<Job> 
   return sent;
 }
 
+/** The shot's still, else its sheet's first panel drawn as a frame and kept as the still. */
+async function openingOf(film: string, request: ShotRequest) {
+  const shot = plannedShots(await getStory(film)).find((p) => p.shot.id === request.shot_id)?.shot;
+  if (shot?.still && shot.sheet === request.sheet) return shot.still;
+  const drawn = await drawPicture(openRouterKey(), openingFromSheetPrompt(), [await asDataUrl(pictureUri(request.sheet!))], request.aspect_ratio);
+  const still = Crypto.randomUUID();
+  await keepPicture(still, await saveDataUrl(`still-${request.shot_id ?? request.id}`, drawn));
+  if (request.shot_id && shot?.sheet === request.sheet) await editShot(film, request.shot_id, { still });
+  return still;
+}
+
 /* ---- several shots at once ------------------------------------------------- */
 
 /** OpenRouter holds the price of every running shot against the balance, so only a few run together. */
 const AT_ONCE = 2;
 
-/** Line up planned shots that start on their stills. They are sent as earlier ones finish, while the app is open. */
-export async function queueShots(film: string, requests: readonly (ShotRequest & { still: string })[]) {
+/** Line up planned shots that start on their sheets or stills. They are sent as earlier ones finish, while the app is open. */
+export async function queueShots(film: string, requests: readonly ShotRequest[]) {
   openRouterKey();
   for (const request of requests) await saveJob(film, newJob(request, 'queued'));
   wake();

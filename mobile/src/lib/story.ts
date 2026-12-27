@@ -65,8 +65,17 @@ export function jsonSchema(schema: z.ZodType) {
 
 /* ---- what the film keeps --------------------------------------------------- */
 
-/** `still` is the picture its video starts from, once drawn. */
-export type Shot = ShotList['shots'][number] & { id: string; still?: string };
+/**
+ * `sheet` is the shot's storyboard: one picture holding its whole take as a
+ * run of numbered, timed panels, which the video model follows. `still` is
+ * a single frame its video starts on: drawn by older versions in place of a
+ * sheet, or from the sheet's first panel for a model that can only start on
+ * a frame.
+ */
+export type Shot = ShotList['shots'][number] & { id: string; still?: string; sheet?: string };
+
+/** The picture the board shows for a shot, once one is drawn. */
+export const boardPicture = (shot: Pick<Shot, 'still' | 'sheet'>) => shot.sheet ?? shot.still;
 /** `shots` is null until the scene has been written. */
 export type Scene = Outline['scenes'][number] & { id: string; shots: Shot[] | null };
 export type Story = Omit<Outline, 'scenes'> & { scenes: Scene[]; cost_usd: number };
@@ -241,7 +250,7 @@ export function dressed(story: Story, cast: readonly Given[]): Story {
 }
 
 /** What the person can change about a planned shot. */
-export type ShotPatch = Partial<Pick<Shot, 'framing' | 'staging' | 'prompt' | 'camera' | 'light' | 'line' | 'still'>>;
+export type ShotPatch = Partial<Pick<Shot, 'framing' | 'staging' | 'prompt' | 'camera' | 'light' | 'line' | 'still' | 'sheet'>>;
 
 export function withShot(story: Story, shotId: string, patch: ShotPatch): Story {
   return {
