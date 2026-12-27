@@ -75,7 +75,7 @@ type Open = Panel | 'music' | { title: FilmTitle } | { into: string };
 export default function Timeline() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const insets = useSafeAreaInsets();
-  const { height } = useWindowDimensions();
+  const { width, height } = useWindowDimensions();
   const sequence = useSequence(id);
   const items = useFilmItems(id);
   const film = useFilm(id);
@@ -293,7 +293,7 @@ export default function Timeline() {
       </View>
 
       {primary.length || jobs.length ? <View style={styles.stage}>
-        <View style={w > h ? { aspectRatio: w / h } : styles.grow}>
+        <View style={w > h ? { height: (width * h) / w, flexShrink: 1 } : styles.grow}>
           <Preview
             sequence={shown ?? seq}
             frame={frame}

@@ -82,6 +82,7 @@ class FilmExporter(
     .setVideoMimeType(MimeTypes.VIDEO_H264)
     .setAudioMimeType(MimeTypes.AUDIO_AAC)
     .setPortraitEncodingEnabled(spec.upright)
+    .setMaxDelayBetweenMuxerSamplesMs(PATIENCE_MS)
     .setEncoderFactory(
       DefaultEncoderFactory.Builder(context)
         .setRequestedVideoEncoderSettings(VideoEncoderSettings.Builder().setBitrate(spec.videoBitrate).build())
@@ -172,6 +173,11 @@ class FilmExporter(
     val mixer = ChannelMixingAudioProcessor()
     for (channels in 1..2) mixer.putChannelMixingMatrix(ChannelMixingMatrix.createForConstantGain(channels, channels).scaleBy(volume))
     return listOf(mixer)
+  }
+
+  private companion object {
+    /** A slow phone can take many seconds over a few frames of a large film. Media3 would give up on it after ten. */
+    const val PATIENCE_MS = 60_000L
   }
 }
 
