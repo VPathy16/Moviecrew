@@ -73,6 +73,9 @@ export function Preview({ sequence, frame, playing, onFrame, onEnded, onFraming,
   const turns = useRef(0);
   /** Where the player was sent, in seconds, until it is there. Before that its time says nothing about the film. */
   const awaited = useRef<number | null>(null);
+  /** A video is being opened. The one before it stands still meanwhile, or it would run on past its cut. */
+  const opening = useRef(false);
+  const wanted = useRef(playing);
   const { rate, primary } = sequence;
   const { starts, total } = clipStarts(primary);
 
@@ -85,13 +88,19 @@ export function Preview({ sequence, frame, playing, onFrame, onEnded, onFraming,
   );
   /** Puts a video in the player at a moment of it. */
   const load = useCallback(
-    async (mediaId: string, seconds: number, play: boolean) => {
+    async (mediaId: string, seconds: number) => {
       const turn = ++turns.current;
       awaited.current = seconds;
-      await player.replaceAsync({ uri: mediaUri(mediaId) });
+      opening.current = true;
+      player.pause();
+      try {
+        await player.replaceAsync({ uri: mediaUri(mediaId) });
+      } finally {
+        if (turn === turns.current) opening.current = false;
+      }
       if (turn !== turns.current) return;
       goTo(seconds);
-      if (play) player.play();
+      if (wanted.current) player.play();
     },
     [goTo, player],
   );
@@ -123,7 +132,7 @@ export function Preview({ sequence, frame, playing, onFrame, onEnded, onFraming,
     const seconds = toSeconds(at.mediaFrame, rate);
     if (loaded.current?.mediaId !== mediaId) {
       loaded.current = { clipId: at.clip.id, mediaId };
-      void load(mediaId, seconds, playing);
+      void load(mediaId, seconds);
     } else {
       loaded.current = { clipId: at.clip.id, mediaId };
       goTo(seconds);
@@ -132,8 +141,9 @@ export function Preview({ sequence, frame, playing, onFrame, onEnded, onFraming,
   }, [frame, goTo, load, playing, primary, rate, total]);
 
   useEffect(() => {
-    if (playing) player.play();
-    else player.pause();
+    wanted.current = playing;
+    if (!playing) player.pause();
+    else if (!opening.current) player.play();
   }, [player, playing]);
 
   const there = (seconds: number) => awaited.current === null || Math.abs(seconds - awaited.current) < NEAR;
@@ -143,10 +153,10 @@ export function Preview({ sequence, frame, playing, onFrame, onEnded, onFraming,
     dress(player, speed, volume);
     // A place asked for before the video was open can be lost.
     if (awaited.current !== null && !there(player.currentTime)) seek(player, awaited.current);
-    if (playing) player.play();
+    if (playing && !opening.current) player.play();
   });
   useEventListener(player, 'playingChange', ({ isPlaying }) => {
-    if (!isPlaying && playing && awaited.current !== null) player.play();
+    if (!isPlaying && playing && awaited.current !== null && !opening.current) player.play();
   });
 
   useEventListener(player, 'timeUpdate', ({ currentTime }) => {
@@ -178,7 +188,7 @@ export function Preview({ sequence, frame, playing, onFrame, onEnded, onFraming,
         if (Math.abs(nextTake.source_in - mediaFrame) > 2) goTo(toSeconds(nextTake.source_in, rate));
         return;
       }
-      void load(nextTake.media_id, toSeconds(nextTake.source_in, rate), true);
+      void load(nextTake.media_id, toSeconds(nextTake.source_in, rate));
       return;
     }
     const timelineFrame = starts[index]! + offsetAt(clip, mediaFrame);
