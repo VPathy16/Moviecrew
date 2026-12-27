@@ -3,6 +3,8 @@ package app.moviecrew.filmvideo
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.media.MediaExtractor
+import android.media.MediaFormat
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Handler
@@ -79,7 +81,7 @@ class FilmVideoTest {
     MediaMetadataRetriever().use {
       it.setDataSource(film.path)
       val ms = it.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)!!.toLong()
-      assertTrue("lasted $ms ms", ms in 1_900..2_150)
+      assertTrue("lasted $ms ms", ms in 1_900..2_100)
       assertEquals("yes", it.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO))
       assertEquals("320", it.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH))
       assertEquals("180", it.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT))
@@ -176,6 +178,15 @@ class FilmVideoTest {
       assertTrue("lasted $ms ms", ms in 1_900..2_150)
       assertEquals("yes", it.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO))
     }
+    // Every frame of both: 48 at twice the speed, then 12 at half. The last ones are stored after the frame at the cut.
+    val times = MediaExtractor().run {
+      setDataSource(film.path)
+      selectTrack((0 until trackCount).first { getTrackFormat(it).getString(MediaFormat.KEY_MIME)!!.startsWith("video/") })
+      generateSequence { sampleTime.takeIf { it >= 0 }?.also { advance() } }.toList().sorted().also { release() }
+    }
+    assertEquals(60, times.size)
+    assertEquals(1_000_000f, times[48].toFloat(), 1_000f)
+    assertEquals(1_916_667f, times.last().toFloat(), 1_000f)
     // CSS gives red 21 percent of full and blue 7. Red, blue at twice the speed, then the slow red clip from one second in.
     for ((timeUs, grey) in listOf(300_000L to 54f, 800_000L to 18f, 1_300_000L to 54f, 1_800_000L to 54f)) {
       val pixel = FrameGrabber.grab(context, Uri.fromFile(film), timeUs)!!.at(0.5f, 0.5f)

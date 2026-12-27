@@ -165,5 +165,6 @@ class FilmVideoModule : Module() {
     }
   }
 
-  private fun micros(seconds: Double) = Math.round(seconds * 1_000_000)
+  /** Rounded down, as Media3 rounds frame times: a start rounded up would skip the frame it falls on. */
+  private fun micros(seconds: Double) = (seconds * 1_000_000).toLong()
 }

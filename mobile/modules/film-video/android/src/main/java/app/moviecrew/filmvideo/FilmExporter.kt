@@ -6,17 +6,12 @@ import android.os.Handler
 import android.os.Looper
 import androidx.annotation.OptIn
 import androidx.media3.common.C
-import androidx.media3.common.Effect
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.audio.ChannelMixingAudioProcessor
 import androidx.media3.common.audio.ChannelMixingMatrix
-import androidx.media3.common.audio.SpeedChangingAudioProcessor
-import androidx.media3.common.audio.SpeedProvider
-import androidx.media3.common.util.TimestampConsumer
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.effect.TimestampAdjustment
 import androidx.media3.transformer.Composition
 import androidx.media3.transformer.DefaultEncoderFactory
 import androidx.media3.transformer.EditedMediaItem
@@ -28,6 +23,7 @@ import androidx.media3.transformer.ProgressHolder
 import androidx.media3.transformer.Transformer
 import androidx.media3.transformer.VideoEncoderSettings
 import java.io.File
+import java.util.concurrent.atomic.AtomicLongArray
 
 /** One stretch of a video file. A null end plays to the end of the file. */
 data class ExportClip(
@@ -126,12 +122,19 @@ class FilmExporter(
   }
 
   private fun composition(): Composition {
-    val items = spec.clips.map { clip ->
+    val lengths = AtomicLongArray(spec.clips.size)
+    val items = spec.clips.mapIndexed { index, clip ->
       val range = MediaItem.ClippingConfiguration.Builder().setStartPositionUs(clip.startUs)
-      clip.endUs?.let { range.setEndPositionUs(it) }
+      clip.endUs?.let { range.setEndPositionUs(it + SPARE_US) }
+      val timing = Timing(lengths, index, clip.endUs?.minus(clip.startUs), clip.speed)
       EditedMediaItem.Builder(MediaItem.Builder().setUri(clip.uri).setClippingConfiguration(range.build()).build())
         .setRemoveAudio(clip.mute)
-        .setEffects(effects(clip))
+        .setEffects(
+          Effects(
+            timing.sound() + loudness(clip.volume),
+            listOfNotNull(timing, Placed(clip.placement, spec.width, spec.height), clip.colour?.let(::Recoloured))
+          )
+        )
         .build()
     }
     val sequence = EditedMediaItemSequence.Builder(setOf(C.TRACK_TYPE_VIDEO, C.TRACK_TYPE_AUDIO)).addItems(items).build()
@@ -143,32 +146,6 @@ class FilmExporter(
     val mixer = ChannelMixingAudioProcessor()
     for (channels in 1..2) mixer.putChannelMixingMatrix(ChannelMixingMatrix.createForConstantGain(channels, channels).scaleBy(volume))
     return listOf(mixer)
-  }
-
-  /**
-   * EditedMediaItem.setSpeed (Media3 1.9.1) also divides the time at which the clip starts in the film, so every
-   * clip after the first lands in the wrong place. This does the same work, but only stretches the clip itself.
-   */
-  private fun effects(clip: ExportClip): Effects {
-    val picture = listOfNotNull(Placed(clip.placement, spec.width, spec.height), clip.colour?.let(::Recoloured))
-    if (clip.speed == 1f) return Effects(loudness(clip.volume), picture)
-    val speed = Steady(clip.speed)
-    return Effects(listOf(SpeedChangingAudioProcessor(speed)) + loudness(clip.volume), listOf(TimestampAdjustment(Stretch(clip.speed), speed)) + picture)
-  }
-}
-
-private data class Steady(val speed: Float) : SpeedProvider {
-  override fun getSpeed(timeUs: Long) = speed
-  override fun getNextSpeedChangeTimeUs(timeUs: Long) = C.TIME_UNSET
-}
-
-/** Spreads frames out from the clip's first one, whose time is where the clip starts in the film. */
-private class Stretch(private val speed: Float) : TimestampAdjustment.TimestampMap {
-  private var firstUs = C.TIME_UNSET
-
-  override fun calculateOutputTimeUs(inputTimeUs: Long, outputTimeConsumer: TimestampConsumer) {
-    if (firstUs == C.TIME_UNSET) firstUs = inputTimeUs
-    outputTimeConsumer.onTimestamp(firstUs + ((inputTimeUs - firstUs) / speed.toDouble()).toLong())
   }
 }
 
