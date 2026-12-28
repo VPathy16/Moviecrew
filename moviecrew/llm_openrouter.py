@@ -42,7 +42,7 @@ import urllib.error
 import urllib.request
 from typing import Any, Callable, Optional
 
-from .llm import JSONParseError, LLMClient, parse_json_response
+from .llm import JSONParseError, LLMClient, LLMError, parse_json_response
 
 API_ROOT = "https://openrouter.ai/api/v1"
 API_KEY_ENV = "OPENROUTER_API_KEY"
@@ -70,10 +70,6 @@ _CORRECTION_INSTRUCTION = (
 # OpenRouter's own name for "the response was cut off by a token limit",
 # passed through from whichever provider actually served the request.
 _TRUNCATED_FINISH_REASON = "length"
-
-
-class LLMError(RuntimeError):
-    """A completion that could not be produced."""
 
 
 def _urllib_transport(

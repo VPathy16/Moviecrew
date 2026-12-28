@@ -19,6 +19,12 @@ def test_missing_provider_does_not_create_demo(monkeypatch,tmp_path):
     monkeypatch.setenv('ANTHROPIC_API_KEY','test-placeholder')
     assert portal._default_backend()=='anthropic'
     monkeypatch.setenv('OPENROUTER_API_KEY','test-placeholder')
+    # Text stays on Anthropic when both keys are set; media uses OpenRouter.
+    assert portal._default_backend()=='anthropic'
+    monkeypatch.setenv('MOVIECREW_TEXT_PROVIDER','openrouter')
+    assert portal._default_backend()=='openrouter'
+    monkeypatch.delenv('ANTHROPIC_API_KEY')
+    monkeypatch.setenv('MOVIECREW_TEXT_PROVIDER','anthropic')
     assert portal._default_backend()=='openrouter'
 
 
