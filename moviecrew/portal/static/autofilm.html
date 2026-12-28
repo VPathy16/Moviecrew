@@ -1,0 +1,275 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Logline to film · MovieCrew</title>
+<link rel="stylesheet" href="/studio.css">
+<style>
+  body { margin: 0; }
+  .af { max-width: 860px; margin: 0 auto; padding: 32px 20px 80px; }
+  .af header { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+  .af header a { color: var(--text-muted, inherit); }
+  .af .card { border: 1.5px solid var(--line, #d8d2c8); border-radius: 16px; padding: 20px 22px; margin-top: 20px; background: var(--surface, transparent); }
+  .af label { display: block; font-weight: 600; margin: 14px 0 6px; }
+  .af textarea, .af select, .af input { width: 100%; box-sizing: border-box; font: inherit; padding: 10px 12px; border-radius: 10px; border: 1.5px solid var(--line, #d8d2c8); background: var(--field, #fff); color: inherit; }
+  .af textarea { min-height: 84px; resize: vertical; }
+  .af .row { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
+  .af .actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px; align-items: center; }
+  .af button { font: inherit; font-weight: 650; padding: 10px 18px; border-radius: 999px; border: 1.5px solid var(--ink, #17191d); cursor: pointer; background: transparent; color: inherit; }
+  .af button.primary { background: var(--accent, #f27656); color: #fff; border-color: var(--accent, #f27656); }
+  .af button:disabled { opacity: .5; cursor: default; }
+  .af .muted { color: var(--text-muted, #6b665e); font-size: .92em; }
+  .af .error { color: #c2412b; margin-top: 10px; }
+  .af h2 { margin: 0 0 4px; }
+  .af ul.style { margin: 12px 0; padding-left: 20px; }
+  .af .facts { display: flex; flex-wrap: wrap; gap: 8px 18px; margin: 10px 0 16px; font-weight: 600; }
+  .af ol.shots { padding-left: 0; list-style: none; margin: 0; }
+  .af ol.shots li { padding: 10px 0; border-top: 1px solid var(--line, #e6e0d6); }
+  .af ol.shots .time { font-variant-numeric: tabular-nums; font-weight: 650; margin-right: 8px; }
+  .af .stages { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; margin: 12px 0; }
+  .af .stage { border: 1.5px solid var(--line, #d8d2c8); border-radius: 10px; padding: 8px 10px; font-size: .9em; }
+  .af .stage.now { border-color: var(--accent, #f27656); font-weight: 650; }
+  .af .stage.done { opacity: .6; }
+  .af .log { max-height: 220px; overflow: auto; font-size: .9em; margin-top: 10px; }
+  .af .log div { padding: 3px 0; }
+  .af video { width: 100%; border-radius: 12px; margin-top: 12px; background: #000; }
+  .af .meter { height: 8px; border-radius: 99px; background: var(--line, #e6e0d6); overflow: hidden; margin-top: 6px; }
+  .af .meter span { display: block; height: 100%; background: var(--accent, #f27656); }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main class="af">
+  <header>
+    <h1>Logline to film</h1>
+    <a href="/">Back to the studio</a>
+  </header>
+
+  <section class="card" id="start">
+    <p class="muted">Type one line. The crew writes a shot-by-shot plan with a price. Nothing is spent until you approve it.</p>
+    <label for="logline">Your logline</label>
+    <textarea id="logline" maxlength="2000" placeholder="A shy barista freezes time to leave a note for the girl at the window, only to find she can stop time too."></textarea>
+    <div class="row">
+      <div><label for="flow">Kind of film</label>
+        <select id="flow">
+          <option value="short_film">Short film (16:9)</option>
+          <option value="micro_drama">Micro drama (9:16)</option>
+          <option value="creator">Content creator (9:16)</option>
+          <option value="ugc">UGC ad (9:16)</option>
+          <option value="ad">Ad</option>
+          <option value="film">Film</option>
+        </select></div>
+      <div><label for="length">Length</label>
+        <select id="length"><option value="30">30 seconds</option><option value="60" selected>60 seconds</option><option value="90">90 seconds</option></select></div>
+      <div><label for="cap">Spend up to (USD)</label><input id="cap" type="number" min="0.5" step="0.5" value="10"></div>
+    </div>
+    <div class="row">
+      <div><label for="video-model">Video model</label><select id="video-model"></select></div>
+      <div><label for="image-model">Image model (sheets and frames)</label><select id="image-model"></select></div>
+    </div>
+    <div class="actions"><button class="primary" id="plan-button">Write the plan</button><span class="muted" id="start-note"></span></div>
+    <div class="error" id="start-error" hidden></div>
+  </section>
+
+  <section class="card" id="planning" hidden>
+    <h2>Writing the plan…</h2>
+    <p class="muted" id="planning-note">The director is reading your logline.</p>
+  </section>
+
+  <section class="card" id="plan" hidden>
+    <div class="muted">Generation plan</div>
+    <h2 id="plan-title"></h2>
+    <div class="muted" id="plan-sub"></div>
+    <ul class="style" id="plan-style"></ul>
+    <div class="facts" id="plan-facts"></div>
+    <ol class="shots" id="plan-shots"></ol>
+    <label for="music">Music (optional)</label>
+    <div class="row">
+      <select id="music"><option value="">No music</option></select>
+      <input id="music-file" type="file" accept="audio/*">
+    </div>
+    <p class="muted">“Generate the film” lets the crew generate on your behalf up to your spending cap. Counts and cost may come out a little different from the estimate. <a id="open-studio" href="#">Open the plan in the studio</a> to change shots first.</p>
+    <div class="actions">
+      <button class="primary" id="go-full">Generate the film</button>
+      <button id="go-refs">Preview cast and places only</button>
+    </div>
+    <div class="error" id="plan-error" hidden></div>
+  </section>
+
+  <section class="card" id="run" hidden>
+    <h2 id="run-title">Making your film</h2>
+    <div class="stages" id="stages"></div>
+    <div><span id="spent"></span><div class="meter"><span id="spent-bar" style="width:0"></span></div></div>
+    <div class="error" id="run-error" hidden></div>
+    <div class="actions">
+      <button id="pause">Pause</button>
+      <button class="primary" id="resume" hidden>Resume</button>
+      <label for="new-cap" style="margin:0" id="new-cap-label" hidden>Cap (USD)</label>
+      <input id="new-cap" type="number" min="0.5" step="0.5" style="width:110px" hidden>
+      <a id="open-editor" href="#">Open in the editor</a>
+    </div>
+    <video id="film" controls hidden></video>
+    <div class="log" id="log"></div>
+  </section>
+</main>
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const STAGES = [['sheets', 'Cast and places'], ['frames', 'Start frames'], ['clips', 'Clips'], ['timeline', 'Timeline'], ['export', 'Export']];
+  let project = new URLSearchParams(location.search).get('project') || '';
+  let timer = null;
+
+  async function api(path, method = 'GET', body) {
+    const options = {method, headers: {}};
+    if (body instanceof Blob) { options.body = body; }
+    else if (body !== undefined) { options.headers['Content-Type'] = 'application/json'; options.body = JSON.stringify(body); }
+    const response = await fetch(path, options);
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.detail || data.error || ('Request failed (' + response.status + ')'));
+    return data;
+  }
+  function show(id, on) { $(id).hidden = !on; }
+  function fail(id, error) { $(id).textContent = error ? (error.message || String(error)) : ''; show(id, !!error); }
+  function money(value) { return value == null ? 'unknown' : '$' + Number(value).toFixed(2); }
+  function clock(seconds) { const s = Math.round(seconds); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); }
+  function add(parent, tag, text, cls) { const el = document.createElement(tag); if (text != null) el.textContent = text; if (cls) el.className = cls; parent.appendChild(el); return el; }
+
+  async function loadModels() {
+    try {
+      const videos = await api('/api/render/models');
+      const select = $('video-model');
+      const preferred = ['alibaba/happywan', 'meta/muse-video-2', 'google/veo-3.1-fast', 'alibaba/wan-3.0'];
+      const models = videos.models.slice().sort((a, b) => (preferred.indexOf(b.id) > -1) - (preferred.indexOf(a.id) > -1));
+      for (const m of models) { const o = add(select, 'option', m.name || m.id); o.value = m.id; }
+      if (!videos.live) $('start-note').textContent = 'No video connection: this makes a free offline preview.';
+    } catch (e) { fail('start-error', e); }
+    try {
+      const images = await api('/api/image-models');
+      for (const m of images.models) { const o = add($('image-model'), 'option', m.name || m.id); o.value = m.id; }
+    } catch (e) { const o = add($('image-model'), 'option', 'Offline preview'); o.value = 'offline'; }
+  }
+
+  $('plan-button').addEventListener('click', async () => {
+    fail('start-error');
+    const logline = $('logline').value.trim();
+    if (logline.length < 3) return fail('start-error', 'Type a logline first.');
+    $('plan-button').disabled = true;
+    try {
+      const result = await api('/api/autofilm', 'POST', {logline, flow: $('flow').value, length_s: Number($('length').value),
+        video_model: $('video-model').value, image_model: $('image-model').value, cap_usd: Number($('cap').value) || 10,
+        backend: new URLSearchParams(location.search).has('demo') ? 'mock' : ''});
+      project = result.project;
+      history.replaceState(null, '', '/autofilm?project=' + encodeURIComponent(project) + (new URLSearchParams(location.search).has('demo') ? '&demo' : ''));
+      poll();
+    } catch (e) { fail('start-error', e); }
+    finally { $('plan-button').disabled = false; }
+  });
+
+  async function loadMusic() {
+    try {
+      const audio = await api('/api/projects/' + project + '/audio');
+      const select = $('music'), keep = select.value;
+      select.replaceChildren();
+      add(select, 'option', 'No music').value = '';
+      for (const item of (audio.items || []).filter(i => i.status === 'complete')) add(select, 'option', item.name || 'Sound').value = item.id;
+      select.value = keep;
+    } catch (e) { /* music is optional */ }
+  }
+  $('music-file').addEventListener('change', async () => {
+    const file = $('music-file').files[0];
+    if (!file) return;
+    try {
+      const item = await api('/api/projects/' + project + '/audio?name=' + encodeURIComponent(file.name), 'POST', file);
+      await loadMusic();
+      $('music').value = item.id;
+    } catch (e) { fail('plan-error', e); }
+  });
+
+  async function go(mode) {
+    fail('plan-error'); fail('run-error');
+    try {
+      const body = {mode, music_id: $('music').value};
+      const cap = Number($('new-cap').value);
+      if (!$('new-cap').hidden && cap > 0) body.cap_usd = cap;
+      await api('/api/projects/' + project + '/autofilm/run', 'POST', body);
+      poll();
+    } catch (e) { fail($('run').hidden ? 'plan-error' : 'run-error', e); }
+  }
+  $('go-full').addEventListener('click', () => go('full'));
+  $('go-refs').addEventListener('click', () => go('references'));
+  $('resume').addEventListener('click', () => go(lastState && lastState.mode === 'references' && lastState.stage !== 'references_ready' ? 'references' : 'full'));
+  $('pause').addEventListener('click', async () => { try { await api('/api/projects/' + project + '/autofilm/pause', 'POST'); } catch (e) { fail('run-error', e); } });
+
+  let lastState = null;
+  function renderPlan(card) {
+    $('plan-title').textContent = card.title || 'Untitled';
+    $('plan-sub').textContent = clock(card.length_s) + ', ' + card.aspect_ratio + (card.logline ? ' · ' + card.logline : '');
+    $('plan-style').replaceChildren();
+    for (const line of card.style || []) add($('plan-style'), 'li', line);
+    if ((card.cast || []).length) add($('plan-style'), 'li', 'Consistent ' + card.cast.map(c => c.name).join(', '));
+    const facts = $('plan-facts'); facts.replaceChildren();
+    const est = card.estimate || {};
+    add(facts, 'span', 'Estimated images: ' + card.images);
+    add(facts, 'span', 'Estimated clips: ' + card.clips + ' (' + card.clip_mode + ')');
+    add(facts, 'span', 'Estimated cost: ' + (est.unknown && est.unknown.includes('clips') ? 'unknown for this model' : money(est.low_usd) + ' to ' + money(est.high_usd)));
+    const list = $('plan-shots'); list.replaceChildren();
+    card.shots.forEach((shot, i) => {
+      const li = add(list, 'li');
+      add(li, 'span', 'Shot ' + (i + 1) + ' (' + clock(shot.start) + '–' + clock(shot.end) + ')', 'time');
+      add(li, 'span', shot.description);
+    });
+    $('open-studio').href = '/?project=' + encodeURIComponent(project);
+  }
+
+  function renderRun(state) {
+    const stage = state.stage;
+    $('run-title').textContent = {running: 'Making your film', paused: 'Paused', failed: 'Stopped', interrupted: 'Stopped when the app restarted',
+      done: 'Your film is ready', references_ready: 'Cast and places are ready'}[stage] || 'Making your film';
+    const stages = $('stages'); stages.replaceChildren();
+    const at = STAGES.findIndex(s => s[0] === state.step);
+    STAGES.forEach(([key, label], i) => {
+      let text = label;
+      if (key === 'clips') { const c = Object.values(state.clips || {}); text += ' ' + c.filter(x => x.status === 'complete').length + ' of ' + state.plan.clips; }
+      add(stages, 'div', text, 'stage' + (stage === 'done' || i < at ? ' done' : i === at ? ' now' : ''));
+    });
+    $('spent').textContent = 'Spent ' + money(state.spent_usd) + ' of your ' + money(state.cap_usd) + ' cap';
+    $('spent-bar').style.width = Math.min(100, 100 * state.spent_usd / state.cap_usd) + '%';
+    fail('run-error', state.error && stage !== 'running' ? state.error : null);
+    const stopped = ['paused', 'failed', 'interrupted', 'references_ready'].includes(stage);
+    show('pause', stage === 'running'); show('resume', stopped);
+    $('resume').textContent = stage === 'references_ready' ? 'Generate the film' : 'Resume';
+    show('new-cap', stopped); show('new-cap-label', stopped);
+    if (stopped && !$('new-cap').value) $('new-cap').value = state.cap_usd;
+    $('open-editor').href = '/edit?project=' + encodeURIComponent(project);
+    if (state.export_url && $('film').getAttribute('src') !== state.export_url) { $('film').src = state.export_url; }
+    show('film', !!state.export_url);
+    const log = $('log'); log.replaceChildren();
+    for (const entry of (state.log || []).slice().reverse()) add(log, 'div', new Date(entry.t * 1000).toLocaleTimeString() + '  ' + entry.text);
+  }
+
+  async function poll() {
+    clearTimeout(timer);
+    if (!project) return;
+    let state;
+    try { state = await api('/api/projects/' + project + '/autofilm'); }
+    catch (e) { fail('start-error', e); show('start', true); return; }
+    lastState = state;
+    const stage = state.stage;
+    show('start', false);
+    show('planning', stage === 'planning');
+    if (stage === 'planning') $('planning-note').textContent = state.plan.shot_count ? 'Planning ' + state.plan.shot_count + ' shots…' : 'The crew is writing scenes and shots.';
+    show('plan', stage === 'plan_ready');
+    show('run', !['planning', 'plan_ready'].includes(stage) && stage !== 'failed' || (stage === 'failed' && state.mode));
+    if (stage === 'failed' && !state.mode) { show('start', true); fail('start-error', state.error || 'Planning failed'); return; }
+    if (state.plan && state.plan.shots) { if (stage === 'plan_ready') { renderPlan(state.plan); loadMusic(); } }
+    if (!$('run').hidden) renderRun(state);
+    if (['planning', 'running'].includes(stage)) timer = setTimeout(poll, 1500);
+  }
+
+  loadModels();
+  if (project) poll();
+})();
+</script>
+</body>
+</html>

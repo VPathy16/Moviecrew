@@ -1728,6 +1728,9 @@ app.include_router(edit_page_router)
 from .world import router as world_router
 app.include_router(world_router)
 
+from .autofilm import router as autofilm_router
+app.include_router(autofilm_router)
+
 
 @app.get("/editor.js")
 def editor_script():

@@ -153,6 +153,68 @@ def _cost_of(payload: dict[str, Any]) -> Optional[float]:
     return float(cost) if isinstance(cost, (int, float)) else None
 
 
+# Words in a `pricing_skus` key that name an output resolution. A key without
+# one is the model's default price.
+_RESOLUTION_TOKENS = ("360p", "480p", "720p", "768p", "1080p", "2k", "4k")
+# Per-image charges, added once for every picture the request carries.
+_PER_IMAGE_SKUS = ("reference_images", "reference_input_images", "cents_per_image_input")
+_MINIMUM_SKU = "minimum_cents_per_generation"
+
+
+def _usd(key: str, value: Any) -> Optional[float]:
+    try:
+        price = float(value)
+    except (TypeError, ValueError):
+        return None
+    if price < 0:
+        return None
+    return price / 100 if "cents" in key.lower().split("_") else price
+
+
+def price_per_second(
+    skus: dict[str, Any], *, resolution: str, audio: bool, references: bool
+) -> Optional[float]:
+    """The USD price of one second of output for this request, or None.
+
+    OpenRouter names its per-second SKUs freely (`duration_seconds_720p`,
+    `cents_per_second_output_high_1080p`, `video_output_seconds_720p`,
+    `duration_seconds_with_audio`), so this reads the words in each key: a
+    resolution word picks the row for that resolution (a key with none is
+    the default), `with_audio` / `without_audio` pick by sound, and a
+    `reference` row applies when the request carries reference images. Input
+    and continuation rows bill for something other than generated output and
+    are skipped. When two rows still fit (a low and a high quality tier),
+    the dearer one is used, so the estimate errs high, never low. None means
+    the model prices some other way (per video token, per megapixel) and the
+    caller must show the cost as unknown.
+    """
+    rows = []
+    for key, value in (skus or {}).items():
+        k = key.lower()
+        if "second" not in k or any(w in k for w in ("input", "continuation", "megapixel", "hdr")):
+            continue
+        if k.startswith("long_"):
+            continue
+        usd = _usd(k, value)
+        if usd is None:
+            continue
+        words = k.split("_")
+        res = next((t for t in _RESOLUTION_TOKENS if t in words), None)
+        sound = True if "with_audio" in k else False if "without_audio" in k else None
+        rows.append({"usd": usd, "res": res, "sound": sound, "ref": "reference" in k})
+    if not rows:
+        return None
+    ref_rows = [r for r in rows if r["ref"]]
+    rows = ref_rows if references and ref_rows else [r for r in rows if not r["ref"]] or rows
+    if any(r["sound"] is not None for r in rows):
+        rows = [r for r in rows if r["sound"] in (audio, None)] or rows
+    wanted = (resolution or "").lower()
+    picked = [r for r in rows if r["res"] == wanted] or [r for r in rows if r["res"] is None]
+    if not picked:
+        return None
+    return max(r["usd"] for r in picked)
+
+
 def _lists_video_input(modalities: Any) -> bool:
     """Whether a catalogue entry's `input_modalities` names video (as a string or a typed entry)."""
     if not isinstance(modalities, (list, tuple)):
@@ -322,6 +384,32 @@ class OpenRouterRenderClient(RenderClient):
             ),
             cost_model=CostModel(unit=unit, amount=amount),
         )
+
+    def estimate_cost(self, spec: ShotSpec, *, model: str) -> Optional[float]:
+        """What `spec` should cost on `model`, from the catalogue's own prices.
+
+        Per-second models are priced as seconds x the matching SKU, plus any
+        per-image charge, raised to the model's minimum. Models billed per
+        video token or per megapixel return None (unknown), never a guess:
+        these renders bill real money.
+        """
+        skus = self._model_entry(model).get("pricing_skus") or {}
+        images = len(spec.reference_images) + bool(spec.first_frame) + bool(spec.last_frame)
+        per_second = price_per_second(
+            skus,
+            resolution=spec.resolution,
+            audio=bool(spec.generate_audio or model in ALWAYS_AUDIO_MODELS),
+            references=bool(spec.reference_images),
+        )
+        if per_second is None:
+            return None
+        total = per_second * spec.duration_s
+        for key in _PER_IMAGE_SKUS:
+            if key in skus and images:
+                total += (_usd(key, skus[key]) or 0.0) * images
+        if _MINIMUM_SKU in skus:
+            total = max(total, _usd(_MINIMUM_SKU, skus[_MINIMUM_SKU]) or 0.0)
+        return round(total, 4)
 
     # ------------------------------------------------------------------ #
     # Submit / poll / fetch                                               #
