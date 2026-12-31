@@ -1,0 +1,28 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'app.moviecrew.filmvideo'
+version = '1.0.0'
+
+// Keep in step with node_modules/expo-video/android/build.gradle: Media3 libraries must share one version.
+def media3Version = '1.9.1'
+
+android {
+  namespace 'app.moviecrew.filmvideo'
+  defaultConfig {
+    versionCode 1
+    versionName '1.0.0'
+    testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
+  }
+}
+
+dependencies {
+  implementation "androidx.media3:media3-common:$media3Version"
+  implementation "androidx.media3:media3-effect:$media3Version"
+  implementation "androidx.media3:media3-transformer:$media3Version"
+
+  androidTestImplementation 'androidx.test:runner:1.6.2'
+  androidTestImplementation 'androidx.test.ext:junit:1.2.1'
+}
